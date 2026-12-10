@@ -1,6 +1,6 @@
 # Conveno brand lock: deliverables spec
 
-Direction: **Minutes**. Mark: the lowercase c (`mark.svg`): a heavy spine with two arms forming a c (the record and its entries), and the accent point sitting in the opening (the lead / the decision).
+Direction: **Minutes**. Mark: the lowercase c (`mark.svg`): a heavy spine with two arms forming a c (the record and its entries), and the accent point sitting in the opening (the decision).
 Everything below derives from the mark's grid and the Minutes tokens.
 
 ## 0. Foundations (locked first)
@@ -9,9 +9,9 @@ Everything below derives from the mark's grid and the Minutes tokens.
 - Type: Schibsted Grotesk (display), IBM Plex Sans (body), IBM Plex Mono (mono, timestamps, terminal).
 
 ## 1. Custom icon set
-One family drawn from the mark's language: 24×24 grid (also checked at 16 and 20), 1.5px stroke at 24, flat cut ends, square joins, the point uses currentColor by default; entry blue only on the orchestrator, live and status-orchestrator icons (see tokens.color.accentDiscipline). Outline style by default, plus a solid state for "active". Each icon has an SVG file, a name, and a one-line meaning. No vendor logos anywhere.
+One family drawn from the mark's language: 24×24 grid (also checked at 16 and 20), 1.5px stroke at 24, flat cut ends, square joins, the point uses currentColor by default; entry blue only on the live icon (see tokens.color.accentDiscipline). Outline style by default, plus a solid state for "active". Each icon has an SVG file, a name, and a one-line meaning. No vendor logos anywhere.
 
-**Concepts:** session, lead (claim / held), peer, spawn, handoff, message send, inbox, unread, ack, question to owner, decision.
+**Concepts:** session, peer, helper, spawn, stop, handoff, message send, inbox, unread, ack, question to the person, decision.
 
 **Delivery tiers:** live, next turn, ACP, inbox.
 
@@ -30,14 +30,14 @@ One family drawn from the mark's language: 24×24 grid (also checked at 16 and 2
   2. Logo idle "listening" loop for loading states, subtle and stoppable.
   3. Handoff: an entry travels from session A's rule to session B's and lands in their record.
   4. Message sealed: the entry text resolves into a ciphertext block (E2E).
-  5. Lead claim: the point moves to a new session.
+  5. Helper finished: the point lands in the record of the session that started the helper.
   6. Working indicator: the timestamp ticks and an entry line draws.
   7. Session joins / leaves the record.
   8. Success / error confirmations.
 - Terminal motion: spinner frames using ASCII-safe glyphs, plus an ASCII fallback for conhost.
 
 ## 3. Components and elements
-- Session chip (name, CLI monogram, status, tier), lead marker, delivery-tier badges, message entry row (timestamp · speaker · text), handoff card, device row, pairing code display (6 words / QR frame), sealed-entry pair (what you see vs what the relay sees).
+- Session chip (name, CLI monogram, status, tier), helper marker, delivery-tier badges, message entry row (timestamp · speaker · text), handoff card, device row, pairing code display (6 words / QR frame), sealed-entry pair (what you see vs what the relay sees).
 - Pattern and texture: a ruled-margin background, a section divider, a timestamp gutter.
 - Buttons, inputs, focus ring, toggles (for the account page), using tokens only.
 

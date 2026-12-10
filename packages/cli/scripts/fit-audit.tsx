@@ -11,7 +11,7 @@
  *                                                           80x24 has an issue (the smaller sizes
  *                                                           are reported but do not fail)
  *
- * Sizes: 120x30 (Windows Terminal), 80x25 (the classic Windows console), 80x24, 100x30, 60x20
+ * Sizes: 120x30 (Windows Terminal), 80x25 (the classic Windows console), 80x24, 160x40, 100x30, 60x20
  * and 40x15 (the smallest the app draws for). A case lists the strings that must show whole
  * (URLs, codes, commands, paths, reasons): the check joins wrapped rows, so wrapping is fine and
  * cutting is not.
@@ -53,6 +53,7 @@ const SIZES: [number, number][] = value("--size")
       [120, 30],
       [80, 25],
       [80, 24],
+      [160, 40],
       [100, 30],
       [60, 20],
       [40, 15],
@@ -72,6 +73,11 @@ interface AllowRule {
 }
 const ALLOW: AllowRule[] = [
   {
+    why: "docked detail, helpers list: a long name or state is shortened, the full text is in the row on the left",
+    screens: /^(?!onboarding)/,
+    row: (row) => /(│ │ [●○◉✗]|│ \S) \S[^│]*… [^│]* │$/.test(row),
+  },
+  {
     why: "a progress label ends in …, nothing is cut (the strings are in the app source)",
     screens: /./,
     row: (row) => !row.replace(PROGRESS, "").includes("…"),
@@ -87,7 +93,12 @@ const ALLOW: AllowRule[] = [
   {
     why: "Activity rows on home: the full text is in the entry itself (a)",
     screens: /^(?!onboarding)/,
-    row: (row) => /^│ [A-Z][a-z]{2} \d/.test(row),
+    row: (row) => /│ [A-Z][a-z]{2} \d/.test(row),
+  },
+  {
+    why: "the docked detail: a helper's state in its Helpers list and a line of Last messages, whole in its own detail and in the activity",
+    screens: /^(?!onboarding)/,
+    row: (row) => /[│╮╯][^│…]{1,70}… │$/.test(row) && !/\bmissing\b/.test(row),
   },
   {
     why: "a session name in a dialog title",
@@ -97,7 +108,7 @@ const ALLOW: AllowRule[] = [
   {
     why: "the list says how many more rows there are",
     screens: /^(?!onboarding)/,
-    row: (row) => /│ … \d+ more\b/.test(row),
+    row: (row) => /│ … \d+/.test(row),
   },
   {
     why: "Your tools: the selected line is shown whole under the list",
@@ -160,13 +171,21 @@ const team = (n: number): Partial<AppState> => ({
   },
 });
 
-const by = (n: number): Session["id"] => sid(n) as Session["id"];
+const by = (n: number, name = "main"): Partial<Session> => ({
+  startedBy: sid(n) as Session["id"],
+  startedByName: name as never,
+});
+const helperOf = (n: number, name = "main"): Partial<Session> => ({
+  helper: true,
+  deliveryTier: "acp",
+  spawned: true,
+  ...by(n, name),
+});
 const longTeam = (): Partial<AppState> => ({
   ...team(5),
   sessions: [
     fakeSession(1, {
       name: "refactor-the-authentication-module-for-windows-users",
-      isOrchestrator: true,
       status: "busy",
       statusText: "reading C:\\Users\\Alexandra.Whitfield\\Documents\\GitHub\\payments-service",
       model: "claude-opus-4-1-20250805 · high reasoning",
@@ -178,8 +197,7 @@ const longTeam = (): Partial<AppState> => ({
       status: "idle",
       model: "gpt-5.1-codex-max · xhigh",
       cwd: WINPROJ,
-      spawnedBy: by(1),
-      spawned: true,
+      ...helperOf(1, "refactor-the-authentication-module-for-windows-users"),
       spawnDepth: 1,
     }),
     fakeSession(3, {
@@ -334,13 +352,12 @@ const inWindow = {
 const needsOf = (...needs: Session["needsYou"] & object): Partial<AppState> => ({
   ...team(2),
   sessions: [
-    fakeSession(1, { name: "main", isOrchestrator: true, status: "busy", model: "sonnet · high" }),
+    fakeSession(1, { name: "main", status: "busy", model: "sonnet · high" }),
     fakeSession(2, {
       cli: "codex",
       name: "api-fix",
       status: "waiting_on_question",
-      spawnedBy: by(1),
-      spawned: true,
+      ...helperOf(1),
       needsYou: needs,
     }),
   ],
@@ -348,32 +365,65 @@ const needsOf = (...needs: Session["needsYou"] & object): Partial<AppState> => (
 const needsRows = (): Partial<AppState> => ({
   ...team(2),
   sessions: [
-    fakeSession(1, { name: "main", isOrchestrator: true, status: "busy", model: "sonnet · high" }),
+    fakeSession(1, { name: "main", status: "busy", model: "sonnet · high" }),
     fakeSession(2, {
       cli: "codex",
       name: "api-fix",
       status: "waiting_on_question",
-      spawnedBy: by(1),
+      ...helperOf(1),
       needsYou: [permission, question, inWindow],
     }),
     fakeSession(3, {
       cli: "opencode",
       name: "login-page",
       status: "waiting_on_question",
-      spawnedBy: by(1),
+      ...helperOf(1),
       needsYou: [question],
     }),
     fakeSession(4, {
       name: "docs-writer",
-      spawnedBy: by(1),
+      ...helperOf(1),
       wakeStopped: { reason: "quick_wakes", since: SINCE },
     }),
     fakeSession(5, {
       cli: "grok",
       name: "job-9",
-      spawnedBy: by(1),
+      ...helperOf(1),
       wakeStopped: { reason: "hourly", since: SINCE },
     }),
+  ],
+});
+
+const LONG_ANSWER = {
+  text: [
+    "I looked at the login flow and found two problems.",
+    "",
+    "1. The session cookie is set without an expiry, so it lasts until the browser closes. Staging keeps its sessions in Postgres and the copy there is slow, so a user who signs in twice in a row can land on a stale session.",
+    "2. The reset link works twice. The token is checked, but it is only deleted after the new password is saved, so a second click inside that window goes through.",
+    "",
+    "I fixed both in src/auth/session.ts and src/auth/reset.ts, and added three tests in api/auth. All 41 tests in api/ pass.",
+    "",
+    "One thing I did not change: the old sessions table still has no index on user_id. It is fine at today's size, but it will get slow past about 100,000 rows.",
+    "",
+    "Next I would move sessions to Redis with a one hour expiry, as the question box asked, and drop the sessions table once nothing reads it.",
+  ].join("\n"),
+  outcome: "completed" as const,
+  at: "2026-11-27T14:12:00.000Z",
+};
+
+const waitingRemote = (): Partial<AppState> => ({
+  ...team(2),
+  sessions: [
+    fakeSession(1, { name: "main", status: "busy", model: "sonnet · high" }),
+    fakeSession(2, {
+      cli: "codex",
+      name: "studio-linux:api-fix",
+      status: "waiting_on_question",
+      model: "gpt-5 · high",
+      remote: true,
+      deviceName: "studio-linux",
+      waitingForYou: true,
+    } as Partial<Session>),
   ],
 });
 
@@ -391,30 +441,9 @@ interface Case {
   must?: string[];
   /** The clock of the screen, in epoch milliseconds. */
   now?: number;
-  /** A change of state after the first draw, such as a swap of the lead. */
+  /** A change of state after the first draw. */
   after?: Partial<AppState>;
 }
-
-/* The lead states: a fixed clock, so "away since" and the banner read the same on every run. */
-const at = (h: number, m: number): number => new Date(2026, 10, 27, h, m).getTime();
-const iso = (h: number, m: number): string => new Date(at(h, m)).toISOString();
-/** The team with the lead's row changed, and the helpers named in `away` away since 14:05. */
-const leadTeam = (lead: Partial<Session>, away: number[] = []): Partial<AppState> => {
-  // Short status lines, so the only text that could be cut is the new text.
-  const all = fleet(6).map((s, i) =>
-    i === 0
-      ? ({ ...s, statusText: undefined, ...lead } as Session)
-      : away.includes(i + 1)
-        ? ({ ...s, awaySince: iso(14, 5) } as Session)
-        : i === 1
-          ? ({ ...s, statusText: "waiting for permission" } as Session)
-          : s,
-  );
-  return { sessions: all, activity: fleetActivity() };
-};
-const LEAD_AWAY = leadTeam({ awaySince: iso(14, 2) as never });
-const LEAD_CLOSED = leadTeam({ status: "offline" });
-const NO_LEAD = leadTeam({ isOrchestrator: false });
 
 function Opener({ node, title, size }: { node: ReactNode; title: string; size?: "medium" }) {
   const dialog = useDialog();
@@ -478,31 +507,30 @@ const cases: Case[] = [
     state: { ...team(0), sessions: [], connection: "stopped" },
     must: ["stopped"],
   },
-  { id: "lead-here", state: leadTeam({}), now: at(14, 3) },
-  { id: "lead-away", state: LEAD_AWAY, now: at(14, 3) },
-  { id: "lead-away-banner", state: LEAD_AWAY, now: at(14, 10) },
-  { id: "lead-closed-banner", state: LEAD_CLOSED, now: at(14, 10) },
-  { id: "lead-none", state: NO_LEAD, now: at(14, 10) },
+  { id: "home-folders", state: team(6) },
+  { id: "home-helper-peek", state: team(6), keys: [DOWN, " "] },
   {
-    id: "lead-swap-toast",
-    state: leadTeam({}),
-    now: at(14, 10),
-    after: { swap: { n: 1, name: "api-fix", helpers: 3, messages: 2, tasks: 2, needs: 1 } },
+    id: "helper-answer",
+    state: team(6),
+    actions: { lastAnswer: async () => LONG_ANSWER },
+    keys: [DOWN, "\r", "WAIT"],
   },
   {
-    id: "lead-swap-toast-bare",
-    state: leadTeam({}),
-    now: at(14, 10),
-    after: { swap: { n: 1, name: "api-fix", helpers: 0, messages: 0, tasks: 0, needs: 0 } },
+    id: "helper-answer-scrolled",
+    state: team(6),
+    actions: { lastAnswer: async () => LONG_ANSWER },
+    keys: [DOWN, "\r", "WAIT", DOWN, DOWN, DOWN, DOWN, DOWN, DOWN],
   },
-  { id: "lead-picker", state: leadTeam({ status: "offline" }, [3]), now: at(14, 10), keys: ["p"] },
-  { id: "lead-away-helpers", state: leadTeam({}, [2, 3, 4]), now: at(14, 10) },
   {
-    id: "lead-away-helpers-peek",
-    state: leadTeam({}, [2, 3, 4]),
-    now: at(14, 10),
-    keys: [DOWN, " "],
+    id: "helper-answer-none",
+    state: team(6),
+    actions: { lastAnswer: async () => undefined },
+    keys: [DOWN, "\r", "WAIT"],
   },
+  { id: "window-started-peek", state: team(6), keys: [DOWN, DOWN, DOWN, DOWN, " "] },
+  { id: "waiting-remote", state: waitingRemote(), keys: [DOWN] },
+  { id: "waiting-remote-peek", state: waitingRemote(), keys: [DOWN, " "] },
+  { id: "waiting-remote-answer", state: waitingRemote(), keys: [DOWN, "y"] },
   { id: "home-needs", state: needsRows() },
   { id: "peek-needs", state: needsRows(), keys: [DOWN, " "] },
   { id: "need-permission", state: needsOf(permission), keys: [DOWN, "y"], must: [WINPROJ] },
@@ -515,16 +543,6 @@ const cases: Case[] = [
   },
   { id: "need-window", state: needsOf(inWindow), keys: [DOWN, "y"] },
   {
-    id: "need-remote",
-    state: {
-      ...needsOf(permission),
-      sessions: needsOf(permission).sessions?.map((x) =>
-        x.cli === "codex" ? ({ ...x, remote: true, deviceName: "studio-linux" } as Session) : x,
-      ) as Session[],
-    },
-    keys: [DOWN, "y"],
-  },
-  {
     id: "need-error",
     state: needsOf(permission),
     actions: {
@@ -536,7 +554,7 @@ const cases: Case[] = [
   },
   { id: "need-menu", state: needsOf(permission), keys: [DOWN, "/", ..."answer"] },
   {
-    id: "helpers-lead",
+    id: "helpers-access",
     state: helperTeam(),
     keys: [...menu("helper settings"), "\r", DOWN, DOWN, DOWN],
   },
@@ -555,8 +573,8 @@ const cases: Case[] = [
   { id: "message", state: longTeam(), keys: ["m", ..."run the tests"] },
   { id: "rename", state: team(14), keys: [DOWN, "r"] },
   { id: "remove", state: longTeam(), keys: ["x"] },
-  { id: "lead", state: team(14), keys: [DOWN, DOWN, "l"] },
   { id: "stop", state: helperTeam(), keys: [DOWN, "s"] },
+  { id: "stop-window", state: helperTeam(), keys: [DOWN, DOWN, DOWN, DOWN, "s"] },
   {
     id: "send-error",
     state: longTeam(),

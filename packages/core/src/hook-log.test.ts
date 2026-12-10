@@ -2,14 +2,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import {
-  appendHookLog,
-  HOOK_LOG_MAX_BYTES,
-  hookLogLine,
-  hookLogPath,
-  leadLogLine,
-  leadLogPath,
-} from "./hook-log.js";
+import { appendHookLog, HOOK_LOG_MAX_BYTES, hookLogLine, hookLogPath } from "./hook-log.js";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -20,19 +13,6 @@ const tmp = (): string => {
   dirs.push(d);
   return d;
 };
-
-describe("lead log line", () => {
-  it("has the time, the new lead, the previous one and how it changed", () => {
-    const at = new Date("2026-12-02T10:00:00.000Z");
-    expect(leadLogLine({ at, lead: "a@repo", previous: null, via: "home" })).toBe(
-      "2026-12-02T10:00:00.000Z lead=a@repo previous=none via=home\n",
-    );
-    expect(leadLogLine({ at, lead: null, previous: "a@repo", via: "departed" })).toContain(
-      "lead=none previous=a@repo via=departed",
-    );
-    expect(leadLogPath("/d")).toMatch(/logs.lead\.log$/);
-  });
-});
 
 describe("hook log line", () => {
   it("keeps ids that share a prefix apart", () => {

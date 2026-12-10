@@ -17,24 +17,24 @@ import {
 import type { ElicitRequestFormParams, ElicitResult } from "@modelcontextprotocol/sdk/types.js";
 
 /** Most needs one `show_need` call shows, one after another. */
-export const SHOW_NEED_MAX = 5;
+const SHOW_NEED_MAX = 5;
 /** Longest one `show_need` call stays open. */
-export const SHOW_NEED_MAX_MS = 10 * 60_000;
+const SHOW_NEED_MAX_MS = 10 * 60_000;
 /** A box the host closes faster than this was refused by the host, not by the person. */
-export const FORM_REFUSED_FAST_MS = 1_000;
+const FORM_REFUSED_FAST_MS = 1_000;
 /** Host refusals in a row after which this window stops taking question boxes. */
 export const FORM_REFUSALS_OFF = 2;
 /** How long each wait on the daemon lasts before it asks again. */
 const WAIT_STEP_MS = 60_000;
 
 export const SHOW_NEED_DESCRIPTION =
-  "Show the user a question or permission request from another session as a question box in this window. Call it when a Conveno note says a session is waiting for the user. Takes no answer: only the user answers, in the box.";
+  "Show the user a question or permission request from a helper you started, as a question box in this window. Call it when a Conveno note says your helper is waiting for the user. You can't answer it: only the user does, in the box. You only learn whether it was answered, allowed or denied.";
 
 type Presentation = NonNullable<IpcResult<"needs.present">["presentation"]>;
 type Asker = Presentation["from"];
 
 /** How one box ended, as the AI may know it. Never the person's words. */
-export type BoxOutcome =
+type BoxOutcome =
   | { kind: "answered"; effect: "allow_once" | "allow_always" | "deny" | "other" }
   | { kind: "elsewhere" }
   | { kind: "lost" }
@@ -115,7 +115,7 @@ const EFFECT_WORDS = {
 } as const;
 
 /** One line for the AI about one box. */
-export function outcomeLine(from: Asker, o: BoxOutcome): string {
+function outcomeLine(from: Asker, o: BoxOutcome): string {
   const name = who(from);
   switch (o.kind) {
     case "answered":
@@ -229,7 +229,7 @@ async function waitNeed(
 
 /**
  * Show one need as a box, while waiting on it in the daemon. The first to finish wins: an answer
- * elsewhere closes the box, and an answer in the box goes to the daemon as `lead-form`.
+ * elsewhere closes the box, and an answer in the box goes to the daemon as `box`.
  */
 async function showOne(
   deps: ShowNeedDeps,
@@ -286,7 +286,7 @@ async function showOne(
         sessionId: pres.from.sessionId,
         id: pres.need.id,
         answer,
-        via: "lead-form",
+        via: "box",
         presentationId: pres.id,
       });
     } catch (e) {

@@ -114,7 +114,6 @@ describe("pendingHookContext", () => {
 const turn = (over: Partial<TurnDelivery> = {}): TurnDelivery => ({
   messages: [],
   remaining: 0,
-  orchestrator: null,
   ...over,
 });
 
@@ -219,7 +218,7 @@ describe("maxChars and deadline", () => {
 
   it("passes the budget to the daemon", async () => {
     const deliver = vi.fn(async (_p: unknown) => ({ messages: [], remaining: 0 }));
-    const end = vi.fn(async (_p: unknown) => ({ messages: [], remaining: 0, orchestrator: null }));
+    const end = vi.fn(async (_p: unknown) => ({ messages: [], remaining: 0 }));
     const client = {
       "session.byHost": async () => ({ session }) as never,
       "message.deliver": deliver,
@@ -273,7 +272,7 @@ describe("maxChars and deadline", () => {
         "turn.end": async (p: unknown) => {
           ends.push(p);
           now = 3_000;
-          return { messages: ends.length === 1 ? [m] : [], remaining: 0, orchestrator: null };
+          return { messages: ends.length === 1 ? [m] : [], remaining: 0 };
         },
         "message.requeue": requeue,
       } as unknown as ConvenoClient;

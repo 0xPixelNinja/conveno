@@ -49,7 +49,7 @@ describe("conveno spawn against the real daemon", () => {
   let bin: string;
   let work: string;
   let env: Record<string, string>;
-  let orchestrator: FakeSession | undefined;
+  let starter: FakeSession | undefined;
   const hostPids: number[] = [];
 
   /** Run the built `conveno` with the fake `claude` first on PATH. Stdin is not a terminal. */
@@ -94,21 +94,21 @@ describe("conveno spawn against the real daemon", () => {
         // Already gone.
       }
     }
-    await orchestrator?.close();
+    await starter?.close();
     await daemon?.stop();
     if (t) await removeEnv(t);
   });
 
   it("refuses a spawn_session folder outside the home folder", async () => {
-    orchestrator = await startFakeSession(t, "codex", work, { PATH: env.PATH ?? "" });
-    const outside = await orchestrator.call("spawn_session", {
+    starter = await startFakeSession(t, "codex", work, { PATH: env.PATH ?? "" });
+    const outside = await starter.call("spawn_session", {
       cli: "claude",
       cwd: t.root,
       task: "x",
     });
     expect(outside.isError).toBe(true);
     expect(outside.text).toContain("outside your home folder");
-    expect(nameOf((await orchestrator.call("whoami")).text)).not.toBe("");
+    expect(nameOf((await starter.call("whoami")).text)).not.toBe("");
   });
 
   const hasTmux = ((): boolean => {

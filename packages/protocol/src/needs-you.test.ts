@@ -75,14 +75,14 @@ describe("needs methods", () => {
     expect(req("needs.set", { sessionId, need: { ...rest, id: "q-7" } }).ok).toBe(true);
   });
 
-  it("only takes an answer that says it came from the screen or a lead's question box", () => {
+  it("only takes an answer that says it came from the screen or a question box", () => {
     const base = { sessionId, id: "perm-1", answer: { optionId: "allow" } };
     expect(req("needs.answer", { ...base, via: "tui" }).ok).toBe(true);
     expect(req("needs.answer", base).ok).toBe(false);
     expect(req("needs.answer", { ...base, via: "mcp" }).ok).toBe(false);
     const presentationId = "a".repeat(24);
-    expect(req("needs.answer", { ...base, via: "lead-form", presentationId }).ok).toBe(true);
-    expect(req("needs.answer", { ...base, via: "lead-form", presentationId: "x" }).ok).toBe(false);
+    expect(req("needs.answer", { ...base, via: "box", presentationId }).ok).toBe(true);
+    expect(req("needs.answer", { ...base, via: "box", presentationId: "x" }).ok).toBe(false);
   });
 
   it("presents a need without any answer in its params", () => {

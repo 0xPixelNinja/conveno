@@ -17,7 +17,6 @@ import { rawMessage, writeErrorLog } from "./errorLog.js";
 import { closest, cmd, fail, PromptCancelled, tilde } from "./fmt.js";
 import { runHook } from "./hook.js";
 import { runInit, runSetup } from "./init.js";
-import { runLead } from "./lead.js";
 import { runRename } from "./rename.js";
 import { runSend } from "./send.js";
 import { runSpawn, runSpawnRun } from "./spawn.js";
@@ -126,8 +125,6 @@ async function dispatch(name: string, rest: string[], ctx: Ctx): Promise<number>
       return runSend(ctx, rest);
     case "rename":
       return runRename(ctx, rest);
-    case "lead":
-      return runLead(ctx, rest);
     case "spawn":
       return runSpawn(ctx, rest);
     // Loaded on demand: the ACP SDK is only needed here, and hooks start conveno on every turn.

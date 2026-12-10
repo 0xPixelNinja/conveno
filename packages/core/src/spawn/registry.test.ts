@@ -9,6 +9,7 @@ import {
   type SpawnRecord,
   spawnDir,
   spawnRecordPath,
+  stopRequestPath,
   updateSpawnRecord,
   writeSpawnRecord,
 } from "./registry.js";
@@ -63,6 +64,12 @@ describe("spawn records", () => {
 
   it("reports nothing when there is no spawn folder yet", () => {
     expect(activeSpawnRecords(join(dir, "missing"), () => true, 0)).toEqual([]);
+  });
+});
+
+describe("stopRequestPath", () => {
+  it("sits next to the record, as <name>.stop", () => {
+    expect(stopRequestPath(spawnRecordPath("/d", "agy-1"))).toBe(join("/d", "spawn", "agy-1.stop"));
   });
 });
 

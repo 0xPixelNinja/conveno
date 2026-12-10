@@ -20,7 +20,6 @@ import {
   SPAWN_TABLE,
   SpawnError,
   signedInAccountApi,
-  spawnRecordOfSession,
   spawnSession,
   writeModelMenu,
   writeSettings,
@@ -44,7 +43,6 @@ import {
   type RelayStatus,
   type Store,
 } from "./contract.js";
-import { shortName } from "./names.js";
 import { answerErrorText } from "./needs.js";
 import { cancelPair, confirmPair, pairStatus, startPair } from "./pair.js";
 import { applyFix, getExtras, loadCheckup, loadSetup, planFix, setHelpers } from "./setup-data.js";
@@ -85,8 +83,8 @@ function upsert<T extends { id: string }>(list: T[], item: T): T[] {
   return next;
 }
 
-/** Open and away sessions show in the app, and the lead too when its window is closed. */
-const shown = (s: Session): boolean => s.status !== "offline" || s.isOrchestrator;
+/** Open and away sessions show in the app. */
+const shown = (s: Session): boolean => s.status !== "offline";
 const online = (list: Session[]): Session[] => list.filter(shown);
 
 export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<Store> {
@@ -102,7 +100,6 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
   let reconnecting = false;
   const timers = new Set<ReturnType<typeof setInterval>>();
   const tracker = createActivityTracker();
-  let lastEpoch: number | undefined;
 
   const set = (patch: Partial<AppState>): void => {
     state = { ...state, ...patch };
@@ -142,25 +139,6 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
         if (e.data.change === "unregistered" || !shown(s)) {
           patch.sessions = state.sessions.filter((x) => x.id !== s.id);
         } else patch.sessions = upsert(state.sessions, s);
-        break;
-      }
-      case "orchestrator.changed": {
-        const id = e.data.orchestrator;
-        patch.sessions = online(state.sessions.map((s) => ({ ...s, isOrchestrator: s.id === id })));
-        const { previous, epoch, moved } = e.data;
-        const to = id ? patch.sessions.find((s) => s.id === id) : undefined;
-        // One toast per swap: a later event with the same epoch is the same swap.
-        if (to && previous && previous !== id && (epoch === undefined || epoch !== lastEpoch)) {
-          if (epoch !== undefined) lastEpoch = epoch;
-          patch.swap = {
-            n: (state.swap?.n ?? 0) + 1,
-            name: shortName(to.name),
-            helpers: moved?.helpers ?? 0,
-            messages: moved?.messages ?? 0,
-            tasks: moved?.tasks ?? 0,
-            needs: moved?.needs ?? 0,
-          };
-        }
         break;
       }
     }
@@ -289,16 +267,6 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
     async send(to, text) {
       await live()["owner.send"]({ to, text });
     },
-    async setLead(sessionId) {
-      await live()["orchestrator.claim"]({ sessionId: sessionId as never, via: "home" });
-      set({
-        sessions: online(state.sessions.map((s) => ({ ...s, isOrchestrator: s.id === sessionId }))),
-      });
-    },
-    async clearLead() {
-      await live()["orchestrator.clear"]({});
-      set({ sessions: online(state.sessions.map((s) => ({ ...s, isOrchestrator: false }))) });
-    },
     async rename(sessionId, name) {
       const res = await live()["session.rename"]({ sessionId: sessionId as never, name });
       set({ sessions: upsert(state.sessions, res.session as Session) });
@@ -353,11 +321,13 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
       const s = state.sessions.find((x) => x.id === sessionId);
       if (!s) throw new Error("That one is gone already.");
       if (s.remote) throw new Error("That one is on another computer. Stop it there.");
-      const rec = spawnRecordOfSession(ctx.dataDir, sessionId);
-      if (!rec) throw new Error("Conveno didn't start that one, so it can't stop it.");
-      if (!rec.acp)
+      if (!s.helper)
         throw new Error("That one runs in its own window. Close the window to stop it.");
-      await (await import("../acp.js")).stopWorker(ctx, rec);
+      await live()["helper.stop"]({ target: s.id });
+    },
+    async lastAnswer(sessionId) {
+      const r = await live()["helper.lastAnswer"]({ sessionId: sessionId as SessionId });
+      return r.answer;
     },
     getCheckup: () => loadCheckup(ctx),
     async refreshSetup() {
@@ -431,14 +401,6 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
     },
     async setLimits(choice) {
       saveLimits(ctx, choice);
-    },
-    async getLeadAnswers() {
-      return (
-        readSettings(dataPaths(ctx.platform, ctx.dataDir).settings).leadAnswersHelpers === true
-      );
-    },
-    async setLeadAnswers(on) {
-      writeSettings(dataPaths(ctx.platform, ctx.dataDir).settings, { leadAnswersHelpers: on });
     },
     async answerNeed(sessionId, needId, answer) {
       try {

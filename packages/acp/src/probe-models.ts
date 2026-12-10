@@ -19,7 +19,7 @@ import {
 import { type AgentProcess, startAgentProcess } from "./process.js";
 
 /** How long the CLI gets to answer `initialize` and `session/new` when it starts from a PATH program. */
-export const PROBE_TIMEOUT_MS = 60_000;
+const PROBE_TIMEOUT_MS = 60_000;
 
 export interface ProbeOptions {
   cli: string;

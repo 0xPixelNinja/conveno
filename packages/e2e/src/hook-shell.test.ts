@@ -2,7 +2,7 @@ import { existsSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { NOT_FROM_USER_NOTICE } from "@conveno/core";
+import { peerNotice } from "@conveno/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   type DaemonProc,
@@ -67,7 +67,9 @@ describe.skipIf(process.platform === "win32")(
       };
       expect(json.hookSpecificOutput.hookEventName).toBe("UserPromptSubmit");
       expect(json.hookSpecificOutput.additionalContext).toContain("reached through sh");
-      expect(json.hookSpecificOutput.additionalContext).toContain(NOT_FROM_USER_NOTICE);
+      expect(json.hookSpecificOutput.additionalContext).toContain(
+        peerNotice(nameOf((await sender.call("whoami")).text)),
+      );
     });
   },
 );

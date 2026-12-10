@@ -35,7 +35,7 @@
  *   inactivity, runs `Stopped`. Then `Listen` waits in the background for work while the session is
  *   idle. An execution that a newer one superseded, or that a shutdown cut off, does nothing.
  *   Both carry the agent's last answer (the text parts of its newest assistant message, from
- *   \`session.text.ended\`) and how the turn ended, so a task's result goes back to the lead.
+ *   \`session.text.ended\`) and how the turn ended, so the daemon can tell a helper's starter when it finishes.
  * - A prompt the user sends (the `prompt` hook sees an admission without our metadata) runs
  *   `Start` when its execution starts, or at once when the session is already busy: the session is
  *   busy and a new chain of messages begins.

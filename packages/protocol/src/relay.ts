@@ -216,14 +216,22 @@ export type RelayErrorCode = (typeof RELAY_ERROR_CODES)[number];
 
 export const RELAY_MAX_PUBLISHED_SESSIONS = 200;
 
-/** A session as published to the owner's other devices. Process ids stay on their machine. */
+/**
+ * A session as published to the owner's other devices. Process ids stay on their machine, and so
+ * do needs: only `waiting` says the session waits for the person there.
+ */
 export const PublishedSession = Session.omit({
   pid: true,
   hostPid: true,
   hostPids: true,
   nativeId: true,
+  needsYou: true,
+  startedByName: true,
+  waitingForYou: true,
 }).extend({
   name: SessionName,
+  /** It waits for the person on its own computer. Nothing about the question is sent. */
+  waiting: z.literal(true).optional(),
 });
 export type PublishedSession = z.infer<typeof PublishedSession>;
 

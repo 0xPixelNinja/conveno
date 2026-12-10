@@ -14,18 +14,48 @@ import {
   hostAlive,
   ownSession,
   parseCliVersion,
-  pruneIfNew,
   startTurnContext,
   type TurnEndNote,
   type TurnReport,
   waitForWork,
 } from "@conveno/core";
-import { applyEdits, modify, type ParseError, parse, printParseErrorCode } from "jsonc-parser";
+import {
+  applyEdits,
+  findNodeAtLocation,
+  getNodeValue,
+  modify,
+  type Node,
+  type ParseError,
+  parse,
+  parseTree,
+  printParseErrorCode,
+} from "jsonc-parser";
 import { formNeed, type MappedNeed, type NeedAnswer, permissionNeed } from "./needs.js";
 import { PLUGIN_MARKER_PREFIX, pluginSource, tuiPluginSource } from "./plugin.js";
 
 const SERVER_NAME = "conveno";
 const FORMAT = { insertSpaces: true, tabSize: 2, eol: "\n" } as const;
+
+/**
+ * Set or delete one key in the file's own text. Inserting or deleting a key with formatting on
+ * reformats the whole line it sits on, so `format` is only for text we wrote: a new file or a
+ * replaced entry. Everything else of the user's stays byte for byte.
+ */
+function editKey(text: string, path: string[], value: unknown, format: boolean): string {
+  return applyEdits(text, modify(text, path, value, format ? { formattingOptions: FORMAT } : {}));
+}
+
+/** Delete `path`, then each parent left empty by it (they were only there for our entry). */
+function removeKey(text: string, path: string[]): string {
+  let out = editKey(text, path, undefined, false);
+  for (let n = path.length - 1; n > 0; n--) {
+    const parent = path.slice(0, n);
+    const value = getNodeValue(findNodeAtLocation(parseTree(out) as Node, parent) as Node);
+    if (Object.keys(value as object).length > 0) break;
+    out = editKey(out, parent, undefined, false);
+  }
+  return out;
+}
 
 interface ConfigFile {
   path: string;
@@ -44,7 +74,6 @@ interface ServerEntry {
  * or 2.1.x releases; OpenCode 1 is not supported.
  */
 export const MIN_VERSION: readonly [number, number, number] = [2, 2, 1];
-const MIN_TEXT = MIN_VERSION.join(".");
 
 /**
  * The global config directory: `OPENCODE_CONFIG_DIR` when it is an absolute path (OpenCode then
@@ -277,7 +306,7 @@ async function planPlugin(
   if (version === undefined) return [];
   const changes: ConfigChange[] = [];
   const old = await readText(oldPluginPath(env));
-  if (old !== null && old.startsWith(PLUGIN_MARKER_PREFIX)) {
+  if (old?.startsWith(PLUGIN_MARKER_PREFIX)) {
     changes.push({
       component: "hooks",
       kind: "update",
@@ -351,12 +380,11 @@ async function planMcp(env: AdapterEnv): Promise<ConfigChange[]> {
   const current = servers(config)?.[SERVER_NAME];
   const legacy = legacyEntry(config);
   if (sameEntry(current, want) && legacy === undefined) return [];
-  let text = file.text === null || file.text.trim() === "" ? "{}\n" : file.text;
+  const fresh = file.text === null || file.text.trim() === "";
+  let text = fresh ? "{}\n" : (file.text as string);
   // Keep exactly one conveno entry: drop the one an OpenCode 1 setup wrote under `mcp`.
-  if (legacy !== undefined) {
-    text = applyEdits(text, modify(text, LEGACY_PATH, undefined, { formattingOptions: FORMAT }));
-  }
-  let after = applyEdits(text, modify(text, ENTRY_PATH, want, { formattingOptions: FORMAT }));
+  if (legacy !== undefined) text = editKey(text, LEGACY_PATH, undefined, fresh);
+  let after = editKey(text, ENTRY_PATH, want, fresh || current !== undefined);
   if (!after.endsWith("\n")) after += "\n";
   const kind = current !== undefined || legacy !== undefined ? "update" : "add";
   return [
@@ -379,11 +407,11 @@ async function uninstallMcp(env: AdapterEnv): Promise<ConfigChange[]> {
   let text = file.text;
   const removed: string[] = [];
   if (servers(config)?.[SERVER_NAME] !== undefined) {
-    text = applyEdits(text, modify(text, ENTRY_PATH, undefined, { formattingOptions: FORMAT }));
+    text = removeKey(text, ENTRY_PATH);
     removed.push(`mcp.servers.${SERVER_NAME}`);
   }
   if (legacyEntry(config) !== undefined) {
-    text = applyEdits(text, modify(text, LEGACY_PATH, undefined, { formattingOptions: FORMAT }));
+    text = removeKey(text, LEGACY_PATH);
     removed.push(`mcp.${SERVER_NAME}`);
   }
   if (removed.length === 0) return [];
@@ -495,8 +523,7 @@ async function hook(event: string, input: unknown, ctx: HookContext): Promise<Ho
     return EMPTY;
   }
   if (event === "Start") {
-    // The turn the person started also gets what waits for a next turn (held notices such as the
-    // lead role changing), which OpenCode has no prompt hook to add: the plugin sends it as a
+    // The turn the person started also gets what waits for a next turn (held notices), which OpenCode has no prompt hook to add: the plugin sends it as a
     // steered prompt.
     const started: string[] = [];
     const text = await startTurnContext(

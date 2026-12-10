@@ -52,6 +52,20 @@ async function codexSession(c: RawClient, nativeId: string) {
 }
 
 describe("observers", () => {
+  it("tells the sender when Codex's folder path is too long for its background server", async () => {
+    const c = await setup({ ...fakeObserver(), pathTooLong: () => true });
+    const peer = (await register(c, { name: "peer" })).session;
+    const cx = (await register(c, { name: "cx", cli: "codex" })).session;
+    if (h) h.clock.ms += 10_000;
+    const sent = await c.call("message.send", {
+      sessionId: peer.id,
+      to: cx.id,
+      kind: "text",
+      body: { text: "hi" },
+    });
+    expect(sent.deliveredTo).toMatchObject({ awaitsFirstMessage: true, pathTooLong: true });
+  });
+
   it("watches the conversations of online sessions of its CLI, and stops on close", async () => {
     const o = fakeObserver();
     const c = await setup(o);

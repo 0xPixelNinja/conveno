@@ -72,6 +72,8 @@ export async function makeEnv(): Promise<TestEnv> {
     // Running these tests from inside a `claude -p` session sets this, and the idle-wake listener
     // then exits at once (there is no idle state to wake in a one-shot run).
     CLAUDE_CODE_ENTRYPOINT: "",
+    // Fake Claude windows must not share the conversation id of the session running the tests.
+    CLAUDE_CODE_SESSION_ID: "",
   };
   const merged = { ...process.env, ...env } as Record<string, string>;
   return {

@@ -12,7 +12,6 @@ export function fakeSession(n: number, over: Partial<Session> = {}): Session {
     deviceId: "dev",
     cwd: "/work",
     status: "idle",
-    isOrchestrator: false,
     deliveryTier: "live",
     spawned: false,
     spawnDepth: 0,
@@ -24,16 +23,25 @@ export function fakeSession(n: number, over: Partial<Session> = {}): Session {
 
 /**
  * A team of `n` sessions (at least 2; 2, 5, 6, 12 or 14 read best) like the design mockups: a
- * lead on this computer with helpers under it (one waiting for permission, one denied), loose sessions, and at 14 two on
- * other computers.
+ * session on this computer with helpers under it (one waiting for permission, one denied), a
+ * window another session started, a helper the person started, loose sessions in a second folder,
+ * and at 14 two on other computers (one waiting for you there).
  */
-const by = (n: number): Session["id"] => sid(n) as Session["id"];
+const by = (n: number, name: string): Partial<Session> => ({
+  startedBy: sid(n) as Session["id"],
+  startedByName: name as never,
+});
+const helper = (n: number, name: string): Partial<Session> => ({
+  helper: true,
+  deliveryTier: "acp",
+  spawned: true,
+  ...by(n, name),
+});
 
 export function fleet(n: number): Session[] {
   const all: Session[] = [
     fakeSession(1, {
       name: "main",
-      isOrchestrator: true,
       status: "busy",
       statusText: "reviewing api/auth",
       model: "sonnet · high",
@@ -45,8 +53,7 @@ export function fleet(n: number): Session[] {
       status: "waiting_on_question",
       statusText: "waiting for permission: pnpm test --filter api",
       model: "gpt-5 · high",
-      spawnedBy: by(1),
-      spawned: true,
+      ...helper(1, "main"),
       unreadCount: 2,
       cwd: "/code/api",
     }),
@@ -55,41 +62,75 @@ export function fleet(n: number): Session[] {
       name: "login-page",
       status: "busy",
       model: "kimi-k2",
-      spawnedBy: by(1),
+      ...helper(1, "main"),
+      cwd: "/code/api",
     }),
     fakeSession(4, {
       cli: "antigravity",
       name: "web-1",
       statusText: "denied: rm -rf dist",
       model: "gemini-3",
-      spawnedBy: by(1),
+      ...helper(1, "main"),
+      cwd: "/code/api",
     }),
-    fakeSession(5, { cli: "grok", name: "docs", unreadCount: 1, model: "grok-4" }),
+    fakeSession(5, {
+      cli: "grok",
+      name: "docs",
+      unreadCount: 1,
+      model: "grok-4",
+      spawned: true,
+      ...by(1, "main"),
+      cwd: "/code/api",
+    }),
     fakeSession(6, {
       cli: "claude",
-      name: "job-7",
+      name: "notes",
       status: "busy",
       model: "haiku",
-      spawnedBy: by(2),
+      helper: true,
+      deliveryTier: "acp",
+      spawned: true,
+      cwd: "/code/docs",
     }),
-    fakeSession(7, { cli: "codex", name: "job-8", model: "gpt-5 · med", spawnedBy: by(2) }),
-    fakeSession(8, { cli: "opencode", name: "job-9", model: "kimi-k2", spawnedBy: by(2) }),
-    fakeSession(9, { cli: "antigravity", name: "job-10", status: "busy", model: "gemini-3" }),
+    fakeSession(7, {
+      cli: "codex",
+      name: "job-8",
+      model: "gpt-5 · med",
+      ...helper(2, "api-fix"),
+      cwd: "/code/api",
+    }),
+    fakeSession(8, {
+      cli: "opencode",
+      name: "job-9",
+      model: "kimi-k2",
+      ...helper(2, "api-fix"),
+      cwd: "/code/api",
+    }),
+    fakeSession(9, {
+      cli: "antigravity",
+      name: "job-10",
+      status: "busy",
+      model: "gemini-3",
+      ...helper(2, "api-fix"),
+      cwd: "/code/api",
+    }),
     fakeSession(10, {
       cli: "grok",
       name: "job-11",
       status: "waiting_on_question",
       statusText: "waiting for permission: write src/auth/session.ts",
       model: "grok-4",
+      cwd: "/code/docs",
     }),
-    fakeSession(11, { cli: "claude", name: "job-12", model: "sonnet" }),
-    fakeSession(12, { cli: "antigravity", name: "job-14", model: "gemini-3" }),
+    fakeSession(11, { cli: "claude", name: "job-12", model: "sonnet", cwd: "/code/docs" }),
+    fakeSession(12, { cli: "antigravity", name: "job-14", model: "gemini-3", cwd: "/code/docs" }),
     fakeSession(13, {
       name: "studio-linux:review",
       status: "busy",
       model: "sonnet · high",
       remote: true,
       deviceName: "studio-linux",
+      waitingForYou: true,
     } as Partial<Session>),
     fakeSession(14, {
       cli: "codex",
@@ -122,7 +163,7 @@ export function fleetActivity(): ActivityEntry[] {
   }));
 }
 
-export function fakeState(over: Partial<AppState> = {}): AppState {
+function fakeState(over: Partial<AppState> = {}): AppState {
   return { connection: "ready", sessions: [], activity: [], ...over };
 }
 
@@ -143,14 +184,13 @@ export function fakeStore(
   const listeners = new Set<() => void>();
   const all: AppActions = {
     send: none,
-    setLead: none,
-    clearLead: none,
     rename: none,
     remove: none,
     spawn: async () => ({}),
     canOpenWindow: () => false,
     workFolder: () => "~/code",
     stop: none,
+    lastAnswer: async () => undefined,
     getCheckup: async () => ({ groups: [] }),
     refreshSetup: none,
     planFix: async () => ({ files: [] }),
@@ -169,8 +209,6 @@ export function fakeStore(
     setWorkerAccess: none,
     getLimits: async () => ({ turns: 300, hops: 100 }),
     setLimits: async () => undefined,
-    getLeadAnswers: async () => false,
-    setLeadAnswers: none,
     answerNeed: none,
     getWorkerModels: async () => ({ clis: [], choices: {}, menus: {} }),
     setWorkerModels: none,

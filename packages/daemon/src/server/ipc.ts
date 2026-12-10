@@ -17,8 +17,8 @@ import { type Conn, DAEMON_VERSION, type Daemon } from "./context.js";
 import { report, status } from "./delivery.js";
 import { helperNote, notifyWhenDone } from "./done.js";
 import { subscribe } from "./events.js";
+import { helperLastAnswer, helperStop } from "./helpers.js";
 import { hostWake } from "./hosted.js";
-import { claim, clearLead } from "./lead.js";
 import { ack, deliver, inbox, ownerSend, recent, sendMessage } from "./messaging.js";
 import {
   needsAnswer,
@@ -30,7 +30,7 @@ import {
   releaseConn,
   setForms,
 } from "./needs.js";
-import { permissionAnswer, permissionAsk } from "./permissions.js";
+import { permissionAsk } from "./permissions.js";
 import { relayCall } from "./relay.js";
 import {
   heartbeat,
@@ -88,7 +88,7 @@ export function send(conn: Conn, obj: unknown, flushed?: () => void): void {
   }
 }
 
-export async function onFrame(
+async function onFrame(
   daemon: Daemon,
   conn: Conn,
   frame: ReturnType<ReturnType<typeof createLineDecoder>["push"]>[number],
@@ -149,7 +149,7 @@ export async function onFrame(
   }
 }
 
-export function sendError(daemon: Daemon, conn: Conn, id: RpcId, method: string, e: unknown): void {
+function sendError(daemon: Daemon, conn: Conn, id: RpcId, method: string, e: unknown): void {
   if (e instanceof ConvenoError) {
     send(conn, makeError(id, e.code, e.message, e.reason ? { reason: e.reason } : undefined));
   } else {
@@ -165,11 +165,7 @@ export function sendError(daemon: Daemon, conn: Conn, id: RpcId, method: string,
   }
 }
 
-export function dispatch(
-  daemon: Daemon,
-  conn: Conn,
-  req: ParsedIpcRequest,
-): unknown | Promise<unknown> {
+function dispatch(daemon: Daemon, conn: Conn, req: ParsedIpcRequest): unknown | Promise<unknown> {
   switch (req.method) {
     case "hello":
       return hello(daemon, conn, req.params);
@@ -226,14 +222,12 @@ export function dispatch(
       return hostWake(daemon, req.params);
     case "daemon.shutdown":
       return { ok: true as const };
-    case "orchestrator.claim":
-      return claim(daemon, req.params.sessionId, req.params.via ?? "unknown");
-    case "orchestrator.clear":
-      return clearLead(daemon, conn);
     case "permission.ask":
       return permissionAsk(daemon, req.params);
-    case "permission.answer":
-      return permissionAnswer(daemon, req.params);
+    case "helper.stop":
+      return helperStop(daemon, conn, req.params);
+    case "helper.lastAnswer":
+      return helperLastAnswer(daemon, conn, req.params);
     case "message.send":
       return sendMessage(daemon, req.params);
     case "owner.send":
@@ -288,7 +282,7 @@ export function dispatch(
   }
 }
 
-export function hello(daemon: Daemon, conn: Conn, p: IpcParams<"hello">) {
+function hello(daemon: Daemon, conn: Conn, p: IpcParams<"hello">) {
   if (conn.challenge !== undefined) {
     throw new ConvenoError(
       RpcErrorCode.Conflict,
@@ -301,7 +295,6 @@ export function hello(daemon: Daemon, conn: Conn, p: IpcParams<"hello">) {
       `Protocol version "${p.protocolVersion}" is not supported. This daemon speaks "${PROTOCOL_VERSION}". Update the client or the daemon so the versions match.`,
     );
   }
-  conn.kind = p.client;
   conn.challenge = newAuthNonce();
   conn.client = p.client;
   return {
@@ -313,7 +306,7 @@ export function hello(daemon: Daemon, conn: Conn, p: IpcParams<"hello">) {
   };
 }
 
-export function auth(daemon: Daemon, conn: Conn, p: IpcParams<"auth">) {
+function auth(daemon: Daemon, conn: Conn, p: IpcParams<"auth">) {
   if (conn.challenge === undefined) {
     throw new ConvenoError(RpcErrorCode.Unauthorized, unauthorizedMessage);
   }

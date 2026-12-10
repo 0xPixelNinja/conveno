@@ -234,7 +234,7 @@ describe("an answer belongs to the request it answered", () => {
     });
   });
 
-  it("a watching wait (the lead's box) does not use up the answer the adapter still waits for", async () => {
+  it("a watching wait (the starter's box) does not use up the answer the adapter still waits for", async () => {
     const a = await h.authed("adapter");
     const w = (await register(a, { name: "w5", cli: "claude", spawned: true })).session;
     const q = { id: "q8", kind: "question", text: "Which?", allowText: true, answerable: "here" };

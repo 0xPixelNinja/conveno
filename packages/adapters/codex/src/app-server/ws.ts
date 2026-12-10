@@ -93,7 +93,7 @@ export class FrameParser {
   }
 }
 
-export const WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
+const WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 export const acceptKey = (key: string): string =>
   createHash("sha1")
     .update(key + WS_GUID)

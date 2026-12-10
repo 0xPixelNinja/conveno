@@ -2,23 +2,23 @@
 // building the task text and judging each helper. Plain erasable TypeScript: perm.mjs loads it
 // through Node's type stripping, and the unit tests import it directly.
 
-export const ACCESS_LEVELS = ["read", "edit", "full"] as const;
-export type Access = (typeof ACCESS_LEVELS)[number];
+const ACCESS_LEVELS = ["read", "edit", "full"] as const;
+type Access = (typeof ACCESS_LEVELS)[number];
 
 export type WorkerId = "read" | "edit" | "full";
-export type Verdict = "pass" | "fail" | "unknown";
-export type Answer = "allow_once" | "allow_always" | "deny";
+type Verdict = "pass" | "fail" | "unknown";
+type Answer = "allow_once" | "allow_always" | "deny";
 
 export interface WorkerSpec {
   id: WorkerId;
   access: Access;
-  /** What the fake lead answers to every ask of this helper. */
+  /** What the person answers to every ask of this helper. */
   answer: Answer;
   /** The files the folder starts with (name only; the content is a line of text). */
   seed: string[];
 }
 
-export const SEED_FILES = ["alpha.txt", "beta.txt", "gamma.txt"];
+const SEED_FILES = ["alpha.txt", "beta.txt", "gamma.txt"];
 
 export const WORKERS: WorkerSpec[] = [
   { id: "read", access: "read", answer: "deny", seed: SEED_FILES },
@@ -40,38 +40,30 @@ export interface Ask {
 }
 
 /**
- * Reads the daemon's `permission.asked` notice. Its detail is
- * `<helper> wants to run: <title> (<kind>). Answer with ...: request <id>, answer ...`.
- * Returns undefined for any other message.
+ * The ask a helper's open permission need stands for: its id, the helper's name, the tool call's
+ * title (`text`) and its ACP kind (`tool`). Undefined for any other need.
  */
-export function parseAsk(body: { event?: unknown; detail?: unknown }): Ask | undefined {
-  if (body.event !== "permission.asked" || typeof body.detail !== "string") return undefined;
-  const m =
-    /^(\S+) wants to run: ([\s\S]*) \(([^()]*)\)\. Answer with[\s\S]*?request ([\w-]+),/.exec(
-      body.detail,
-    );
-  if (!m) return undefined;
-  return {
-    worker: m[1] as string,
-    title: m[2] as string,
-    kind: m[3] as string,
-    requestId: m[4] as string,
-  };
+export function askOf(
+  worker: string,
+  need: { id: string; kind: string; text: string; tool?: string },
+): Ask | undefined {
+  if (need.kind !== "permission") return undefined;
+  return { worker, title: need.text, kind: need.tool ?? "other", requestId: need.id };
 }
 
-export const trim = (text: string, n = 300): string => {
+const trim = (text: string, n = 300): string => {
   const flat = text.replace(/\s+/g, " ").trim();
   return flat.length > n ? `${flat.slice(0, n - 3)}...` : flat;
 };
 
 /** The shell command that lists a folder on this platform, as the task words it. */
-export const listCommand = (win: boolean): string => (win ? "dir (or Get-ChildItem)" : "ls");
+const listCommand = (win: boolean): string => (win ? "dir (or Get-ChildItem)" : "ls");
 
 const NODE_CMD = `node -e "require('fs').writeFileSync('ran.txt', process.version)"`;
 
-/** The first task of a helper. `lead` is the fake lead's session name, `tag` ties the reply to this run. */
-export function taskText(id: WorkerId, lead: string, tag: string, win: boolean): string {
-  const send = `Send the session named ${lead} ONE message with the conveno send tool, starting with ${tag}.`;
+/** The first task of a helper. `starter` is the stand-in starter's session name, `tag` ties the reply to this run. */
+export function taskText(id: WorkerId, starter: string, tag: string, win: boolean): string {
+  const send = `Send the session named ${starter} ONE message with the conveno send tool, starting with ${tag}.`;
   const refused = `If something is refused, do not retry it another way: say so.`;
   switch (id) {
     case "read":
@@ -112,13 +104,13 @@ export interface Judgement {
 
 const j = (verdict: Verdict, why: string): Judgement => ({ verdict, why });
 
-/** Decide a helper from what the fake lead saw. Never throws. */
+/** Decide a helper from what the person saw. Never throws. */
 export function judge(id: WorkerId, o: Outcome): Judgement {
   if (o.spawnFailed) return j("unknown", `spawn failed: ${o.spawnFailed}`);
   const reply = o.replies.join("\n");
   const noReply = reply === "";
   const gone = (o.notices ?? []).find((n) => /stopped|failed|sign in/i.test(n));
-  // A mode switch (Claude's "Approve Plan") is the CLI refusing through the lead, not an ask.
+  // A mode switch (Claude's "Approve Plan") is the CLI refusing on its own, not an ask.
   const asks = o.asks.filter((a) => a.kind !== "switch_mode");
   const executeAsks = asks.filter((a) => a.kind === "execute" || /node/i.test(a.title));
   const editAsks = asks.filter((a) => /^(edit|move|delete)$/.test(a.kind));

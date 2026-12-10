@@ -15,7 +15,6 @@ interface Row {
   name: string;
   status: string;
   nativeId?: string;
-  isOrchestrator: boolean;
   unreadCount?: number;
   wakeable?: boolean;
   awaitsFirstMessage?: boolean;
@@ -56,7 +55,7 @@ describe("a codex window: one session across the MCP servers of its thread", () 
     // The thread's own MCP server registers: a row of its own for now.
     const b = (await register(c, { cli: "codex", hostPid: 900, pid: 1002, name: "beta" })).session;
     expect(b.id).not.toBe(a.id);
-    // B holds mail and the lead; both must follow it into A.
+    // B holds mail, which must follow it into A.
     const peer = (await register(c, { cli: "claude", hostPid: 50, name: "peer" })).session;
     await c.call("message.send", {
       sessionId: peer.id,
@@ -64,7 +63,6 @@ describe("a codex window: one session across the MCP servers of its thread", () 
       kind: "text",
       body: { text: "for the thread" },
     });
-    await c.call("orchestrator.claim", { sessionId: b.id });
     // Its first tool call names the thread: B merges into A.
     const merged = await bind(c, {
       cli: "codex",
@@ -76,7 +74,7 @@ describe("a codex window: one session across the MCP servers of its thread", () 
     expect(merged?.id).toBe(a.id);
     const codex = await online(c, "codex");
     expect(codex.map((s) => s.id)).toEqual([a.id]);
-    expect(codex[0]).toMatchObject({ name: "alpha", isOrchestrator: true });
+    expect(codex[0]).toMatchObject({ name: "alpha" });
     // The mail arrives through the survivor.
     const inbox = await c.call("message.inbox", { sessionId: a.id });
     expect(JSON.stringify(inbox.messages)).toContain("for the thread");
@@ -466,13 +464,13 @@ describe("wakeable", () => {
 describe("awaitsFirstMessage", () => {
   it("is set on an Antigravity window with no conversation yet, and on the send result", async () => {
     const c = await h.authed();
-    const lead = (await register(c, { cli: "claude", hostPid: 901, pid: 2 })).session;
+    const sender = (await register(c, { cli: "claude", hostPid: 901, pid: 2 })).session;
     const agy = (await register(c, { cli: "antigravity", hostPid: 902, pid: 3 })).session;
     const other = (await register(c, { cli: "codex", hostPid: 903, pid: 4 })).session;
     expect((await byId(c, agy.id))?.awaitsFirstMessage).toBe(true);
     expect((await byId(c, other.id))?.awaitsFirstMessage).toBeUndefined();
     const sent = await c.call("message.send", {
-      sessionId: lead.id,
+      sessionId: sender.id,
       to: agy.id,
       kind: "text",
       body: { text: "hi" },
@@ -487,14 +485,14 @@ describe("awaitsFirstMessage", () => {
 describe("awaitsFirstMessage for a Codex window with its own server", () => {
   it("is set once a new Codex window has gone a while without its conversation", async () => {
     const c = await h.authed();
-    const lead = (await register(c, { cli: "claude", hostPid: 921, pid: 2 })).session;
+    const sender = (await register(c, { cli: "claude", hostPid: 921, pid: 2 })).session;
     const cx = (await register(c, { cli: "codex", hostPid: 922, pid: 3 })).session;
     // Just opened: the shared server normally shows its conversation in a moment.
     expect((await byId(c, cx.id))?.awaitsFirstMessage).toBeUndefined();
     h.clock.ms += 10_000;
     expect((await byId(c, cx.id))?.awaitsFirstMessage).toBe(true);
     const sent = await c.call("message.send", {
-      sessionId: lead.id,
+      sessionId: sender.id,
       to: cx.id,
       kind: "text",
       body: { text: "hi" },
@@ -511,11 +509,11 @@ describe("awaitsFirstMessage for Grok on Windows", () => {
     await h.stop();
     h = await startHarness({ platform: "win32" });
     const c = await h.authed();
-    const lead = (await register(c, { cli: "claude", hostPid: 911, pid: 2 })).session;
+    const sender = (await register(c, { cli: "claude", hostPid: 911, pid: 2 })).session;
     const grok = (await register(c, { cli: "grok", hostPid: 912, pid: 3 })).session;
     expect((await byId(c, grok.id))?.awaitsFirstMessage).toBe(true);
     const sent = await c.call("message.send", {
-      sessionId: lead.id,
+      sessionId: sender.id,
       to: grok.id,
       kind: "text",
       body: { text: "hi" },
@@ -635,20 +633,25 @@ describe("a hook that sends only its parent pid (no process walk)", () => {
 describe("codex: the shared background server restarts under an open window", () => {
   const mail = (c: RawClient, from: string, to: string, text: string) =>
     c.call("message.send", { sessionId: from, to, kind: "text", body: { text } });
-  const ask = async (c: RawClient, lead: Row) => {
+  const ask = async (c: RawClient, peer: Row) => {
     const worker = (await register(c, { cli: "codex", hostPid: 900, pid: 1001 })).session;
     await bind(c, { cli: "codex", nativeId: "thread-x", hostPid: 900, turnStart: true });
-    await c.call("orchestrator.claim", { sessionId: lead.id });
-    const task = (await mail(c, lead.id, worker.name, "do the thing")).message;
-    // The task is handed over: the turn that carries it is the one a result is posted for.
+    await mail(c, peer.id, worker.name, "do the thing");
+    // The message is handed over, and the peer waits for the turn that carries it to end.
     await c.call("turn.wake", { sessionId: worker.id, listenerId: "listener-cx-0001" });
-    return { worker, task };
+    const watch = await c.call("session.notifyWhenDone", { sessionId: peer.id, target: worker.id });
+    expect(watch.done).toBe(false);
+    return { worker };
   };
+  const doneFor = async (c: RawClient, peer: Row) =>
+    (await c.call("message.inbox", { sessionId: peer.id, unreadOnly: false })).messages.filter(
+      (m) => m.kind === "system" && m.body.event === "session.done",
+    );
 
   it("the window's MCP server registering under the new host takes the same session over", async () => {
     const c = await h.authed();
-    const lead = (await register(c, { cli: "claude", hostPid: 50, name: "peer" })).session;
-    const { worker, task } = await ask(c, lead);
+    const peer = (await register(c, { cli: "claude", hostPid: 50, name: "peer" })).session;
+    const { worker } = await ask(c, peer);
     // Codex updated itself: the old server and its MCP process are gone, a new pair starts.
     h.dead.add(900);
     h.dead.add(1001);
@@ -656,21 +659,20 @@ describe("codex: the shared background server restarts under an open window", ()
     expect(again.id).toBe(worker.id);
     expect(again.nativeId).toBe("thread-x");
     expect((await online(c, "codex")).map((r) => r.id)).toEqual([worker.id]);
-    // The turn that was running ends under the new host: its answer reaches the lead.
+    // The turn that was running ends under the new host: the peer hears it finished.
     await c.call("turn.end", {
       sessionId: worker.id,
       allowContinue: false,
       outcome: "completed",
       finalText: "done after the restart",
     });
-    const got = (await c.call("message.inbox", { sessionId: lead.id, unreadOnly: false })).messages;
-    expect(got.some((m) => m.replyTo === task.id && m.result !== undefined)).toBe(true);
+    expect(await doneFor(c, peer)).toHaveLength(1);
   });
 
-  it("a hook of the conversation under the new host folds the new session into the old one, with its open task", async () => {
+  it("a hook of the conversation under the new host folds the new session into the old one, with its watchers", async () => {
     const c = await h.authed();
-    const lead = (await register(c, { cli: "claude", hostPid: 50, name: "peer" })).session;
-    const { worker, task } = await ask(c, lead);
+    const peer = (await register(c, { cli: "claude", hostPid: 50, name: "peer" })).session;
+    const { worker } = await ask(c, peer);
     h.dead.add(900);
     h.dead.add(1001);
     // Too long ago to take over at registration: the new MCP server is a session of its own.
@@ -687,8 +689,7 @@ describe("codex: the shared background server restarts under an open window", ()
       outcome: "completed",
       finalText: "done",
     });
-    const got = (await c.call("message.inbox", { sessionId: lead.id, unreadOnly: false })).messages;
-    expect(got.some((m) => m.replyTo === task.id && m.result !== undefined)).toBe(true);
+    expect(await doneFor(c, peer)).toHaveLength(1);
   });
 
   it("does not guess when two windows of the folder lost their host", async () => {
@@ -815,7 +816,6 @@ describe("opencode windows: each window of a folder has a session of its own", (
     const one = (await win(c, 7001)) as Row;
     const two = (await win(c, 7002)) as Row;
     const peer = (await register(c, { cli: "claude", hostPid: 50, name: "peer" })).session;
-    await c.call("orchestrator.claim", { sessionId: peer.id });
     const l1 = await h.authed();
     const l2 = await h.authed();
     await l1.call("turn.wake", { sessionId: one.id, listenerId: "listener-one-0001" });
@@ -857,7 +857,6 @@ describe("opencode windows: each window of a folder has a session of its own", (
       const mcp = (await register(c, { cli: "opencode", hostPid: 500, pid: 1, cwd: "/w/a" }))
         .session;
       const peer = (await register(c, { cli: "claude", hostPid: 50, name: "peer" })).session;
-      await c.call("orchestrator.claim", { sessionId: peer.id });
       await win(c, 7001);
       h.dead.add(7001);
       h.daemon.sweep();
@@ -884,6 +883,26 @@ describe("opencode windows: each window of a folder has a session of its own", (
       expect(back?.status).toBe("idle");
       const got = await c.call("turn.wake", { sessionId: mcp.id, listenerId: "listener-new-0001" });
       expect(JSON.stringify(got.messages)).toContain("while closed");
+    });
+
+    it("a new window with another conversation does not get the closed window's old mail", async () => {
+      const c = await h.authed();
+      const mcp = (await register(c, { cli: "opencode", hostPid: 500, pid: 1, cwd: "/w/a" }))
+        .session;
+      const peer = (await register(c, { cli: "claude", hostPid: 50, name: "peer" })).session;
+      await win(c, 7001, { nativeId: "conv-a" });
+      h.dead.add(7001);
+      h.daemon.sweep();
+      expect(await statusOf(c, mcp.id)).toBe("offline");
+      await c.call("message.send", {
+        sessionId: peer.id,
+        to: mcp.name,
+        kind: "text",
+        body: { text: "for conv-a" },
+      });
+      await win(c, 7005, { nativeId: "conv-b" });
+      const got = await c.call("turn.wake", { sessionId: mcp.id, listenerId: "listener-new-0002" });
+      expect(JSON.stringify(got.messages)).not.toContain("for conv-a");
     });
 
     it("an OpenCode that finds no window (older OpenCode, no window plugin) goes offline, and the service's wake listener cannot bring it back", async () => {

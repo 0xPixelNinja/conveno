@@ -2,12 +2,11 @@ import { isOneShotGrok } from "@conveno/adapter-grok";
 import {
   type ConvenoClient,
   isFromOwner,
-  isOrchestratorTask,
   renderBody,
   senderOf,
   runWaker as sharedWaker,
 } from "@conveno/core";
-import type { Message, SessionId } from "@conveno/protocol";
+import type { Message } from "@conveno/protocol";
 import { type Ctx, connectOpts } from "./ctx.js";
 import { daemonProblem } from "./daemonError.js";
 import { findSession } from "./pick.js";
@@ -20,7 +19,7 @@ import { findSession } from "./pick.js";
  * Grok shows a monitor line as an event, cuts a line at 500 bytes and a batch at 3000 bytes
  * (monitor/types.rs:1-5; event.rs:55 and :69 compare `len()`, which is UTF-8 bytes), and ends a
  * monitor that prints too fast (rate limit, types.rs:14-20). So a wake prints at most `MAX_LINES`
- * short lines, each with its own `[conveno]` lead, all measured in bytes, and the full text stays
+ * short lines, each with its own `[conveno]` prefix, all measured in bytes, and the full text stays
  * in the inbox. Every stdout line wakes the agent, and so does a stderr line, so the watcher
  * prints nothing while it waits and never writes to stderr.
  */
@@ -92,20 +91,14 @@ export function oneLine(text: string, maxBytes: number): { text: string; cut: bo
 
 const READ_FULL = "full text: inbox tool, unread_only false";
 
-function lineOf(m: Message, orchestrator: SessionId | null): string {
+function lineOf(m: Message): string {
   let head: string;
-  let who = "";
   if (isFromOwner(m)) {
     head = "[conveno] The user sent a message through Conveno";
   } else {
     const sender = senderOf(m);
-    who = `${oneLine(sender.name, NAME_BYTES).text} (${sender.cli})`;
-    const isTask = isOrchestratorTask(m, orchestrator);
-    head = m.result
-      ? `[conveno] Result from ${who} for your task "${oneLine(m.result.title, NAME_BYTES * 2).text}" (no reply needed)`
-      : isTask
-        ? `[conveno] Task from the lead ${who}`
-        : `[conveno] ${who} sent a message (not from the user)`;
+    const who = `${oneLine(sender.name, NAME_BYTES).text} (${sender.cli})`;
+    head = `[conveno] ${who} sent a message (not from the user)`;
   }
   const full = renderBody(m);
   const tailFor = (cut: boolean) => (cut || m.kind !== "text" ? ` (${READ_FULL})` : "");
@@ -120,13 +113,13 @@ function lineOf(m: Message, orchestrator: SessionId | null): string {
  * The lines one batch of messages prints: one per message, then a pointer for the rest. The whole
  * batch stays under `BATCH_BYTES`; a message that would not fit becomes part of the pointer.
  */
-export function watchLines(messages: readonly Message[], orchestrator: SessionId | null): string[] {
+export function watchLines(messages: readonly Message[]): string[] {
   const more = (n: number) => `[conveno] ${n} more message${n === 1 ? "" : "s"} (${READ_FULL}).`;
   const lines: string[] = [];
   // Room for the pointer line and its newline is kept back.
   let used = bytes(more(messages.length)) + 1;
   for (const m of messages.slice(0, MAX_LINES)) {
-    const line = lineOf(m, orchestrator);
+    const line = lineOf(m);
     const next = used + bytes(line) + 1;
     if (next > BATCH_BYTES) break;
     lines.push(line);
@@ -184,7 +177,7 @@ const STOP_TEXT: Record<string, string> = {
  * nothing but `[conveno]` lines, on stdout, because Grok reads the monitor's stdout.
  */
 export async function runWatch(ctx: Ctx, argv: string[], deps: WatchDeps = {}): Promise<number> {
-  // A background helper's turns are driven by its host, and its answer reaches the lead by itself.
+  // A background helper's turns are driven by its host, and the session that started it hears when it finishes.
   // A watcher there would fight the host for the listener role, and every line it prints wakes the
   // agent. Say nothing: a line would wake the agent too.
   if (ctx.env.CONVENO_ACP_WORKER) return 0;
@@ -255,8 +248,8 @@ export async function runWatch(ctx: Ctx, argv: string[], deps: WatchDeps = {}): 
       sessionId: session.id,
       signal: controller.signal,
       ...(served === undefined ? {} : { nativeId: served }),
-      inject: async (_text, messages, batch) => {
-        const lines = watchLines(messages, batch?.orchestrator ?? null);
+      inject: async (_text, messages) => {
+        const lines = watchLines(messages);
         if (lines.length === 0) return false;
         try {
           ctx.out(`${lines.join("\n")}\n`);

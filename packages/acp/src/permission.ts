@@ -1,8 +1,6 @@
 // Answers to `session/request_permission` (reference/src/acp/docs/protocol/v1/tool-calls.mdx,
 // "Requesting Permission"). A helper is denied what its access preset and allow list do not cover.
 
-import { OWNER_SESSION_ID } from "@conveno/protocol";
-
 /** The option kinds of ACP's `PermissionOption`. */
 type PermissionOptionKind = "allow_once" | "allow_always" | "reject_once" | "reject_always";
 
@@ -23,14 +21,14 @@ export type PermissionOutcome =
 export interface PermissionDecision {
   allowed: boolean;
   outcome: PermissionOutcome;
-  /** Why, for the helper's log and the note to the spawner. */
+  /** Why, for the helper's log and the note to the starter. */
   reason: string;
-  /** For a denial: the short why for the note to the spawner ("denied by lead", "no answer in 60 s"). */
+  /** For a denial: the short why for the note to the starter ("denied by the user", "no answer in 60 s"). */
   why?: string;
 }
 
 /**
- * Decides one permission request. The default is `AskSpawnerPolicy` over an `AllowListPolicy` whose predicate is `accessAllows(spec.access, call)`; `signal` is aborted when the
+ * Decides one permission request. The default is `AskPersonPolicy` over an `AllowListPolicy` whose predicate is `accessAllows(spec.access, call)`; `signal` is aborted when the
  * prompt turn is cancelled.
  */
 export interface PermissionPolicy {
@@ -65,11 +63,9 @@ const CONVENO_TOOLS = [
   "ack",
   "rename",
   "set_status",
-  "become_lead",
-  "orchestrate",
   "handoff",
   "spawn_session",
-  "answer_permission",
+  "stop_helper",
   "message_status",
 ] as const;
 
@@ -205,24 +201,20 @@ export const ASK_TIMEOUT_MS = 1_800_000;
 const waitText = (ms: number): string =>
   ms >= 60_000 && ms % 60_000 === 0 ? `${ms / 60_000} min` : `${Math.round(ms / 1000)} s`;
 
-export interface AskSpawnerDeps {
-  /** Ask the spawner (the daemon's `permission.ask`). Resolves when it answers or the time is up. */
+export interface AskPersonDeps {
+  /** Ask the person (the daemon's `permission.ask`). Resolves when they answer or the time is up. */
   ask(p: {
     title?: string;
     kind?: string;
     timeoutMs: number;
     unanswered: "deny" | "allow";
   }): Promise<{
-    answer: "allow_once" | "allow_always" | "deny" | "unanswered" | "worker_offline" | "no_spawner";
-    /** Who answered: the person (the owner's id) or the spawner, when the user lets it. */
-    by?: string;
+    answer: "allow_once" | "allow_always" | "deny" | "unanswered" | "worker_offline";
   }>;
-  /** The spawner's name, for the reason when the spawner (not the person) answered. */
-  spawnerName: string;
   /** What happens when nobody answers. */
   unanswered: "deny" | "allow";
   timeoutMs?: number;
-  /** Show or clear "waiting for permission" while the spawner is asked. */
+  /** Show or clear "waiting for permission" while the person is asked. */
   waiting?(title: string | null): void | Promise<void>;
   /** The turn was cancelled while the person was asked: take the request off their screen. */
   cancelled?(): void | Promise<void>;
@@ -231,16 +223,16 @@ export interface AskSpawnerDeps {
 
 /**
  * What the inner policy denies goes to the person through the daemon, which shows it on Conveno's
- * screen (and tells the spawner only when the user lets the lead answer). The answer decides; with
+ * screen. The answer decides; with
  * no answer in time, `unanswered` does. "Always" is remembered for this policy's lifetime, per kind and exact
  * title. The agent only ever gets allow-once or reject-once (see `answer`).
  */
-export class AskSpawnerPolicy implements PermissionPolicy {
+export class AskPersonPolicy implements PermissionPolicy {
   private readonly always = new Set<string>();
 
   constructor(
     private readonly inner: PermissionPolicy,
-    private readonly deps: AskSpawnerDeps,
+    private readonly deps: AskPersonDeps,
   ) {}
 
   async decide(ask: PermissionAsk, signal: AbortSignal): Promise<PermissionDecision> {
@@ -254,7 +246,7 @@ export class AskSpawnerPolicy implements PermissionPolicy {
     const { deps } = this;
     const timeoutMs = deps.timeoutMs ?? ASK_TIMEOUT_MS;
     await deps.waiting?.(ask.title ?? what);
-    let reply: Awaited<ReturnType<AskSpawnerDeps["ask"]>> | null;
+    let reply: Awaited<ReturnType<AskPersonDeps["ask"]>> | { answer: "unreachable" } | null;
     try {
       reply = await Promise.race([
         deps
@@ -265,8 +257,8 @@ export class AskSpawnerPolicy implements PermissionPolicy {
             unanswered: deps.unanswered,
           })
           .catch((e: unknown) => {
-            deps.log?.(`could not ask the spawner: ${e instanceof Error ? e.message : String(e)}`);
-            return { answer: "no_spawner" as const };
+            deps.log?.(`could not ask the person: ${e instanceof Error ? e.message : String(e)}`);
+            return { answer: "unreachable" as const };
           }),
         new Promise<null>((r) => {
           if (signal.aborted) r(null);
@@ -280,18 +272,17 @@ export class AskSpawnerPolicy implements PermissionPolicy {
       await Promise.resolve(deps.cancelled?.()).catch(() => undefined);
       return { allowed: false, outcome: { outcome: "cancelled" }, reason: `cancelled ${what}` };
     }
-    const by = reply.by === OWNER_SESSION_ID ? "the user" : deps.spawnerName;
     switch (reply.answer) {
       case "allow_once":
-        return this.allow(ask, what, `allowed ${what}: ${by} said yes`);
+        return this.allow(ask, what, `allowed ${what}: the user said yes`);
       case "allow_always":
         if (key !== undefined) this.always.add(key);
-        return this.allow(ask, what, `allowed ${what}: ${by} said always`);
+        return this.allow(ask, what, `allowed ${what}: the user said always`);
       case "deny":
-        return this.deny(ask, what, `denied by ${by}`);
+        return this.deny(ask, what, "denied by the user");
       case "unanswered":
       case "worker_offline":
-      case "no_spawner": {
+      case "unreachable": {
         const why =
           reply.answer === "unanswered"
             ? `no answer in ${waitText(timeoutMs)}`

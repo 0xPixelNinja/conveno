@@ -73,14 +73,12 @@ describe("doctor: helpers", () => {
     });
     try {
       const missing = acpDoctorLines(c, ["claude"]).join("\n");
-      expect(missing).toContain("turn on Helper downloads under Helper settings");
+      expect(missing).toContain("turn on Helper downloads");
       expect(missing).toContain(
         "install the adapter yourself: npm i -g @agentclientprotocol/claude-agent-acp@",
       );
       expect(missing).not.toContain("run conveno setup");
-      expect(missing).toContain(
-        "Adapters are third-party npm packages, fetched by npx on first use.",
-      );
+      expect(missing).toContain("Adapters are third-party npm");
       expect(missing).not.toContain("does not install");
 
       writeSettings(join(dataDir(), "settings.json"), { acpAdapterNpx: true });

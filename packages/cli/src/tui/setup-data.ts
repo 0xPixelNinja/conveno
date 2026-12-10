@@ -304,7 +304,7 @@ export async function loadCheckup(ctx: Ctx): Promise<Checkup> {
  * `init:<cli>` sets a CLI up or fixes it. `init:<cli>:<id>,<id>` also says yes to those optional
  * setups (`Adapter.optional`), as `conveno init --accept` does. `uninstall:<cli>` removes Conveno.
  */
-export type FixKind = "init" | "uninstall";
+type FixKind = "init" | "uninstall";
 
 export function parseFixId(
   fixId: string,

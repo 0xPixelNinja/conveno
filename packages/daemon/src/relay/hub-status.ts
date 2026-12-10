@@ -26,7 +26,7 @@ export async function status(hub: RelayHub): Promise<IpcResult<"relay.status">> 
   return out;
 }
 
-export function deviceInfos(hub: RelayHub): DeviceInfo[] {
+function deviceInfos(hub: RelayHub): DeviceInfo[] {
   const s = hub.chainState;
   if (!s?.members.has(hub.identity.deviceId)) {
     const self = hub.record();

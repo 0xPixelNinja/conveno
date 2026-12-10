@@ -72,8 +72,6 @@ export const HOOK_EVENTS = [
   "SessionEnd",
 ] as const;
 type HookEvent = (typeof HOOK_EVENTS)[number];
-/** Events of older versions that this one no longer installs; uninstall still removes them. */
-const LEGACY_HOOK_EVENTS = [] as const;
 /** Seconds. Hooks run before the model turn, so keep this short. */
 export const HOOK_TIMEOUT_SECONDS = 5;
 /**
@@ -396,7 +394,7 @@ async function plan(env: AdapterEnv): Promise<ConfigChange[]> {
         });
       }
     }
-    const installed = [...HOOK_EVENTS, ...LEGACY_HOOK_EVENTS].some((e) =>
+    const installed = HOOK_EVENTS.some((e) =>
       groupsOf(hooks, e).some(
         (g) => isObject(g) && Array.isArray(g.hooks) && g.hooks.some(isOurHook),
       ),
@@ -457,7 +455,7 @@ async function uninstallPlan(env: AdapterEnv, baseline?: Baseline): Promise<Conf
   const next: JsonObject = { ...hooks };
   const edits: JsonEdit[] = [];
   const before = baseline?.get(p.settings);
-  for (const e of [...HOOK_EVENTS, ...LEGACY_HOOK_EVENTS]) {
+  for (const e of HOOK_EVENTS) {
     const groups = groupsOf(hooks, e);
     const stripped = stripOurHooks(groups);
     if (sameJson(groups, stripped)) continue;
@@ -673,7 +671,7 @@ async function clearPendingTurn(input: unknown): Promise<void> {
 /**
  * Whether a listener armed by this SessionStart may listen. A window that has just started is
  * woken before its first prompt unless the user turned that off (`wakeBeforeFirstPrompt: false`)
- * and the lead did not start it. Every other start (resume, clear, compact, fork) and every Stop
+ * and no session started it. Every other start (resume, clear, compact, fork) and every Stop
  * listens.
  */
 async function mayListen(ctx: HookContext, input: unknown): Promise<boolean> {
@@ -688,7 +686,7 @@ async function mayListen(ctx: HookContext, input: unknown): Promise<boolean> {
     // Unreadable settings count as the default: on.
     return true;
   }
-  // A session the lead started is not left waiting for a first prompt. Its session may register
+  // A session another session started is not left waiting for a first prompt. Its session may register
   // a moment after this hook starts.
   for (let i = 0; i < 20; i++) {
     const session = await ownSession(ctx).catch(() => null);

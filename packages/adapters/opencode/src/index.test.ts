@@ -1,11 +1,11 @@
-import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AdapterEnv, ConvenoClient } from "@conveno/core";
 import { parse } from "jsonc-parser";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { MIN_VERSION, opencodeAdapter, turnReport } from "./index.js";
+import { adapterContract } from "../../claude/src/contract-kit.js";
+import opencodeDefault, { MIN_VERSION, opencodeAdapter, turnReport } from "./index.js";
 import { PLUGIN_MARKER, pluginSource, tuiPluginSource } from "./plugin.js";
 
 let home: string;
@@ -53,10 +53,41 @@ function at(root: unknown, ...path: string[]): unknown {
   return cur;
 }
 
+adapterContract({
+  name: "opencode",
+  adapter: opencodeAdapter,
+  defaultExport: opencodeDefault,
+  binary: "opencode",
+  versionOutput: "2.4.2\n",
+  version: "2.4.2",
+  env: (h, over = {}) => ({ ...envFor(), ...over, home: h, cwd: h }),
+  configPaths: (h) => [join(h, ".config", "opencode", "opencode.json")],
+  components: ["mcp", "hooks"],
+  existing: [
+    {
+      ".config/opencode/opencode.jsonc": `{
+  // my theme
+  "theme": "x", /* inline */
+  "mcp": {
+    "servers": {
+      // keep me
+      "other": { "type": "local", "command": ["a"] },
+    },
+  },
+}
+`,
+    },
+  ],
+  malformed: [{ ".config/opencode/opencode.json": '{"mcp": {' }],
+});
+
 describe("opencodeAdapter", () => {
-  it("has the expected identity", () => {
-    expect(opencodeAdapter.cli).toBe("opencode");
-    expect(opencodeAdapter.deliveryTier).toBe("inbox");
+  it("uninstall leaves opencode.json byte for byte", async () => {
+    const text = '{ "theme": "x" }\n';
+    const p = await seed("opencode.json", text);
+    await writeFile(p, (await mcpOnly(envFor()))[0]?.after ?? "");
+    const [c] = await opencodeAdapter.uninstallPlan(envFor());
+    expect(c?.after).toBe(text);
   });
 
   it("creates opencode.json when no config exists", async () => {
@@ -99,23 +130,8 @@ describe("opencodeAdapter", () => {
     expect(at(parsed(c?.after), "mcp", "servers", "conveno")).toEqual(ENTRY);
   });
 
-  it("is idempotent when already installed", async () => {
-    await seed("opencode.json", JSON.stringify({ mcp: { servers: { conveno: ENTRY } } }));
-    expect(await mcpOnly(envFor())).toEqual([]);
-  });
-
-  it("rewrites a stale conveno entry", async () => {
-    await seed(
-      "opencode.json",
-      JSON.stringify({ mcp: { servers: { conveno: { type: "local", command: ["old"] } } } }),
-    );
-    const [c] = await opencodeAdapter.plan(envFor());
-    expect(at(parsed(c?.after), "mcp", "servers", "conveno")).toEqual(ENTRY);
-  });
-
-  it("refuses a malformed config without changing it", async () => {
+  it("refuses to uninstall from a malformed config", async () => {
     await seed("opencode.json", '{"mcp": {');
-    await expect(opencodeAdapter.plan(envFor())).rejects.toThrow(/Cannot read .*opencode\.json/);
     await expect(opencodeAdapter.uninstallPlan(envFor())).rejects.toThrow(/Cannot read/);
   });
 
@@ -139,18 +155,6 @@ describe("opencodeAdapter", () => {
     expect(await opencodeAdapter.uninstallPlan(envFor())).toEqual([]);
     await seed("opencode.json", "{}");
     expect(await opencodeAdapter.uninstallPlan(envFor())).toEqual([]);
-  });
-
-  it("detect reads the version and handles a missing binary", async () => {
-    const d = await opencodeAdapter.detect(envFor());
-    expect(d).toMatchObject({ installed: true, version: "2.4.2" });
-    const missing = await opencodeAdapter.detect(
-      envFor(async () => {
-        throw new Error("ENOENT");
-      }),
-    );
-    expect(missing.installed).toBe(false);
-    expect(missing.configPaths.length).toBe(1);
   });
 
   it("honours XDG_CONFIG_HOME", async () => {
@@ -589,10 +593,6 @@ describe("uninstall", () => {
 });
 
 describe("change component and kind", () => {
-  it("marks a first install as an addition of the MCP server", async () => {
-    const changes = await mcpOnly(envFor());
-    expect(changes.map((c) => [c.component, c.kind])).toEqual([["mcp", "add"]]);
-  });
   it("marks a stale conveno entry as an update", async () => {
     await seed(
       "opencode.json",
@@ -608,11 +608,6 @@ describe("change component and kind", () => {
     );
     const changes = await mcpOnly(envFor());
     expect(changes.map((c) => [c.component, c.kind])).toEqual([["mcp", "update"]]);
-  });
-  it("marks an uninstall change as a removal", async () => {
-    await seed("opencode.json", `{"mcp":{"servers":{"conveno":${JSON.stringify(ENTRY)}}}}`);
-    const changes = await opencodeAdapter.uninstallPlan(envFor());
-    expect(changes.map((c) => [c.component, c.kind])).toEqual([["mcp", "remove"]]);
   });
 });
 
@@ -658,7 +653,6 @@ describe("hook (run by the plugin)", () => {
   const turn = (messages: Message[]) => ({
     messages,
     remaining: 0,
-    orchestrator: null,
   });
 
   it("Idle prints the continuation prompt as plain text", async () => {
@@ -850,14 +844,14 @@ describe("hook (run by the plugin)", () => {
         from: "daemon",
         to: session.id,
         kind: "system",
-        body: { event: "orchestrator.granted", detail: "You are now the lead." },
+        body: { event: "helper.note", detail: "A helper stopped." },
         urgent: false,
         createdAt: "2026-12-08T00:00:00.000Z",
       };
       const client = {
         "session.bind": async () => ({ session }),
         "turn.start": async () => ({}),
-        "message.deliver": async () => ({ messages: [notice], remaining: 0, orchestrator: null }),
+        "message.deliver": async () => ({ messages: [notice], remaining: 0 }),
       } as unknown as ConvenoClient;
       const out = await opencodeAdapter.hook(
         "Start",
@@ -866,7 +860,7 @@ describe("hook (run by the plugin)", () => {
       );
       expect(out.exitCode).toBe(0);
       expect(out.stdout).toMatch(/^#conveno-ids 01HZ0000000000000000000001\n/);
-      expect(out.stdout).toContain("You are now the lead.");
+      expect(out.stdout).toContain("A helper stopped.");
     });
 
     it("Start does nothing when no session owns the process", async () => {

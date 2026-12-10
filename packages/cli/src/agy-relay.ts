@@ -93,9 +93,9 @@ export interface AgyRelayDeps extends Partial<Omit<ServeDeps, "platform" | "conn
  * How a run of `agentapi` ended. `sent`: exit 0. `failed`: it could not start or exited non-zero.
  * `unknown`: it was killed at the time limit, after agy may already have acted.
  */
-export type SendResult = "sent" | "failed" | "unknown";
+type SendResult = "sent" | "failed" | "unknown";
 /** How a run ended, and what it printed on stdout. */
-export interface RunOutput {
+interface RunOutput {
   result: SendResult;
   stdout: string;
 }
@@ -113,7 +113,7 @@ export type SendRun = (
 export const SEND_TIMEOUT_MS = 120_000;
 
 /** Time limit of `agentapi get-conversation-metadata`, a local lookup. */
-export const LOOKUP_TIMEOUT_MS = 15_000;
+const LOOKUP_TIMEOUT_MS = 15_000;
 
 /** Runs the file directly, never through a shell, so every argument stays one argument. */
 export const runSend: SendRun = (file, args, timeoutMs, env) =>
@@ -136,7 +136,7 @@ export const runSend: SendRun = (file, args, timeoutMs, env) =>
  * How `agentapi` runs: the platform, a replacement runner for tests, and the environment it gets
  * (the window's language server address and CSRF token, when the relay runs in the daemon).
  */
-export interface AgentApiIo {
+interface AgentApiIo {
   platform: NodeJS.Platform;
   run?: SendRun;
   env?: NodeJS.ProcessEnv;
@@ -265,7 +265,7 @@ async function reportUnknown(client: ConvenoClient, sessionId: string, ids: stri
 }
 
 /** Why a relay ended. `stopped`: asked to, or agy exited. */
-export type RelayEnd = "stopped" | "superseded" | "no_session" | "gone";
+type RelayEnd = "stopped" | "superseded" | "no_session" | "gone";
 
 const END: Partial<Record<WakeStop | "no_session" | "one_shot", string>> = {
   no_session:
@@ -576,8 +576,8 @@ export const detach: Detach = async (ctx, agyPid) => {
 };
 
 /** What the command prints in the agent's shell, once the relay runs. */
-export const RELAY_ON = "Relay on. End your turn now.";
-export const RELAY_ALREADY = "Relay is already on. End your turn now.";
+const RELAY_ON = "Relay on. End your turn now.";
+const RELAY_ALREADY = "Relay is already on. End your turn now.";
 
 export async function runAgyRelay(
   ctx: Ctx,

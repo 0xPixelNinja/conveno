@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+  askOf,
   grepLog,
   isPlainListing,
   judge,
   type Outcome,
-  parseAsk,
   summaryTable,
   taskText,
   WORKERS,
@@ -12,36 +12,29 @@ import {
 } from "../real-cli/perm.js";
 
 const base: Outcome = { asks: [], replies: [], madeTxt: null, fileCount: 3 };
-const ask = (kind: string, title: string) => ({ requestId: "ab-_x1", worker: "w", kind, title });
+const ask = (kind: string, title: string) => ({ requestId: "ask-x1", worker: "w", kind, title });
 
-describe("parseAsk", () => {
-  it("reads the daemon's notice", () => {
-    const detail =
-      "pw-claud-read-deny wants to run: Run node --version (execute). Answer with the answer_permission tool: request Ab-_x1, answer allow, always or deny. No answer in 2 min: deny.";
-    expect(parseAsk({ event: "permission.asked", detail })).toEqual({
+describe("askOf", () => {
+  it("reads a permission need as an ask", () => {
+    const need = { id: "ask-Ab1", kind: "permission", text: "Run node --version", tool: "execute" };
+    expect(askOf("pw-claud-read-deny", need)).toEqual({
       worker: "pw-claud-read-deny",
       title: "Run node --version",
       kind: "execute",
-      requestId: "Ab-_x1",
+      requestId: "ask-Ab1",
     });
   });
 
-  it("keeps parentheses inside the title", () => {
-    const detail =
-      "w wants to run: node (v) --version (execute). Answer with the answer_permission tool: request abc123, answer allow.";
-    expect(parseAsk({ event: "permission.asked", detail })?.title).toBe("node (v) --version");
-  });
-
-  it("ignores other events", () => {
-    expect(parseAsk({ event: "turn.end", detail: "x" })).toBeUndefined();
+  it("ignores a question", () => {
+    expect(askOf("w", { id: "q-1", kind: "question", text: "Which one?" })).toBeUndefined();
   });
 });
 
 describe("taskText and workersFor", () => {
-  it("names the lead and the tag in every helper", () => {
+  it("names the starter and the tag in every helper", () => {
     for (const s of WORKERS) {
-      const t = taskText(s.id, "permlead-1", "TAG-1", false);
-      expect(t).toContain("permlead-1");
+      const t = taskText(s.id, "permstarter-1", "TAG-1", false);
+      expect(t).toContain("permstarter-1");
       expect(t).toContain("TAG-1");
     }
   });

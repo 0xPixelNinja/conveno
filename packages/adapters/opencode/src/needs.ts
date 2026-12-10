@@ -18,14 +18,14 @@ export interface NeedAnswer {
 }
 
 /** One choice of a need (`NeedOption` in `@conveno/protocol`). */
-export interface NeedOption {
+interface NeedOption {
   id: string;
   label: string;
   effect: "allow_once" | "allow_always" | "deny" | "other";
 }
 
 /** What the plugin sends with `needs.set` (the daemon fills in `since`). */
-export interface NeedRequest {
+interface NeedRequest {
   id: string;
   kind: "permission" | "question";
   text: string;
@@ -36,7 +36,7 @@ export interface NeedRequest {
 }
 
 /** The reply the plugin hands to OpenCode. */
-export type OpenCodeReply =
+type OpenCodeReply =
   | { permission: { decision: "once" | "always" | "reject"; message?: string } }
   | { form: { answer: Record<string, string | number | boolean | string[]> } };
 

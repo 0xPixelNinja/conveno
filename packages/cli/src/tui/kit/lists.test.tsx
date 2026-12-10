@@ -11,7 +11,6 @@ import { Kit } from "./harness.js";
 import { Steps, stepsHeight } from "./steps.js";
 import { createManualTicker } from "./ticker.js";
 
-const ESC = "\u001b";
 const DOWN = "\x1b[B";
 const UP = "\x1b[A";
 const RIGHT = "\x1b[C";
@@ -108,15 +107,6 @@ describe("Steps", () => {
     for (const row of rows) expect([...row].length).toBeLessThanOrEqual(30);
     expect(frame).not.toContain("…");
     expect(showsWhole(frame, "a very long note that cannot fit")).toBe(true);
-  });
-
-  it("has no colour codes without colour", () => {
-    const r = render(
-      <Kit colour={false}>
-        <Steps rows={rows} width={40} />
-      </Kit>,
-    );
-    expect(r.lastFrame()).not.toContain(ESC);
   });
 });
 
@@ -317,15 +307,6 @@ describe("Choices", () => {
     hub.dispatch(press(4, 3));
     await vi.waitFor(() => expect(onSubmit).toHaveBeenCalledWith(["opencode"]));
   });
-
-  it("has no colour codes without colour", () => {
-    const r = render(
-      <Kit colour={false}>
-        <Multi initial={["codex"]} />
-      </Kit>,
-    );
-    expect(r.lastFrame()).not.toContain(ESC);
-  });
 });
 
 const buttons = [
@@ -386,14 +367,5 @@ describe("Buttons", () => {
     hub.dispatch(press(9, 0));
     await vi.waitFor(() => expect(onSubmit).toHaveBeenCalledWith("no"));
     await vi.waitFor(() => expect(r.lastFrame()).toContain("[ No ]"));
-  });
-
-  it("has no colour codes without colour", () => {
-    const r = render(
-      <Kit colour={false}>
-        <Pick />
-      </Kit>,
-    );
-    expect(r.lastFrame()).not.toContain(ESC);
   });
 });

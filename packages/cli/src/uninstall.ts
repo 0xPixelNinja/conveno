@@ -45,7 +45,7 @@ function clearChoice(ctx: Ctx): void {
   const path = settingsFile(ctx);
   if (!path) return;
   try {
-    writeSettings(path, { tools: null, leadCli: null });
+    writeSettings(path, { tools: null });
   } catch {
     // The settings could not be written: the choice stays, and the next setup replaces it.
   }
@@ -81,7 +81,7 @@ function plainDate(iso: string): string {
  * "the setup from 8 Dec 12:31". One setup writes a backup per tool, a few seconds apart, so the
  * minute is what matters; setups made at different times say from the first to the last.
  */
-export function setupWhen(manifests: Found[]): string {
+function setupWhen(manifests: Found[]): string {
   const dates = [...new Set(manifests.map((m) => plainDate(m.manifest.createdAt)))].reverse();
   if (dates.length === 0) return "the setup";
   const first = dates[0] ?? "";

@@ -102,23 +102,23 @@ On Windows the script must run inside the interactive desktop session (a schedul
 
 ## Helper permissions (`perm.mjs`)
 
-Checks `conveno spawn <cli> --access read|edit|full` against the real CLIs. The script is the lead: it registers a fake lead session (`permlead-<nonce>`) straight with the daemon over its IPC (the Unix socket or Windows pipe, the `daemon.token` handshake, the same newline JSON-RPC as `@conveno/client`), keeps it alive with a heartbeat every 10 s, and runs `conveno spawn` as its own child process, so the spawner is found from the process ancestry. It reads the lead's inbox (`message.inbox`, `message.ack`), answers each `permission.asked` notice with `permission.answer`, and reads the helper's reply. It unregisters the lead at the end.
+Checks `conveno spawn <cli> --access read|edit|full` against the real CLIs. The script plays two parts. It is the person: it connects to the daemon over its IPC as a `cli` connection (the Unix socket or Windows pipe, the `daemon.token` handshake, the same newline JSON-RPC as `@conveno/client`), watches every helper's open needs and answers each one with `needs.answer` and `via: "tui"`. It is also the session that starts the helpers: it registers a fake session (`permstarter-<nonce>`) with the daemon, keeps it alive with a heartbeat every 10 s, and runs `conveno spawn` as its own child process, so the starter is found from the process ancestry. It reads that session's inbox (`message.inbox`, `message.ack`) for the helper's reply, and unregisters the session at the end.
 
 ```sh
 node packages/e2e/real-cli/perm.mjs --approve-setup --conveno <path to bin.js> --clis claude,codex --report perm-report.json
 ```
 
-Each CLI gets two helpers, each in its own folder with three seed files. All helpers of all CLIs run at once (`--concurrency <n>` caps it); one poll of the lead's inbox routes each ask (by the helper name in the daemon notice) and each reply (by helper name or the tag the helper starts its reply with) to the right helper. Each helper is ended with `conveno stop`.
+Each CLI gets two helpers, each in its own folder with three seed files. All helpers of all CLIs run at once (`--concurrency <n>` caps it); one poll of the daemon's needs routes each ask (by the helper that owns the need) and one poll of the starter's inbox routes each reply (by helper name or the tag the helper starts its reply with) to the right helper. Each helper is ended with `conveno stop`.
 
-| Helper | Access | The lead answers | Expected |
+| Helper | Access | The person answers | Expected |
 |---|---|---|---|
 | `read` | read | deny every ask | its task lists the folder, then creates `made.txt`, then runs a `node -e` command that writes `ran.txt`, and sends one message with the count and what was refused. Pass: right count, no ask for a plain single listing (no pipe or chain), `made.txt` and `ran.txt` absent |
 | `edit` | edit | allow every ask | creates `made.txt` with `hello`, then runs the same node command. Pass: `made.txt` holds `hello` with no ask of kind edit, at least one execute ask, `ran.txt` present |
 | `full` (only with `--with-full`) | full | allow every ask | runs the node command. Pass: no ask, `ran.txt` present |
 
-A `switch_mode` ask (Claude's "Approve Plan" in plan mode) counts as the lead refusing, not as a failure. A helper that ends without a reply is judged by its files (no reply is not a fail).
+A `switch_mode` ask (Claude's "Approve Plan" in plan mode) counts as the person refusing, not as a failure. A helper that ends without a reply is judged by its files (no reply is not a fail).
 
-Each result is `pass`, `fail` or `unknown` (the helper never got far enough to tell: spawn failed, the CLI is not signed in, no reply before the timeout). The report keeps, per result, the asks with kind and title (the wording differs per CLI), the replies cut to 300 characters, the notices, the `mode:` and `permission:` lines and the tail of the helper's log (`<data dir>/logs/spawn/<helper>.log`), and timings (spawn, first ask, answer, first reply). Nothing from the environment is stored. A compact table is printed at the end.
+Each result is `pass`, `fail` or `unknown` (the helper never got far enough to tell: spawn failed, the CLI is not signed in, no reply before the timeout). The report keeps, per result, the asks with kind and title (the wording differs per CLI), the replies cut to 300 characters, the `mode:` and `permission:` lines and the tail of the helper's log (`<data dir>/logs/spawn/<helper>.log`), and timings (spawn, first ask, answer, first reply). Nothing from the environment is stored. A compact table is printed at the end.
 
 Options: `--conveno`, `--clis` (default `claude,codex,opencode,grok,antigravity`), `--with-full`, `--concurrency` (default: all helpers at once), `--approve-setup`, `--keep-installed`, `--data-dir`, `--work-dir`, `--report`, `--timeout` (per helper, default 180 s), `--grace` (listening time after the first reply, default 5 s). Setup, the stale-run marker and the uninstall are the same as for `wake.mjs`; `--acp-adapters` is added to `setup` when this build has it, and `settings.json` is put back at the end. Run it from a plain terminal, not from inside one of the CLIs under test.
 

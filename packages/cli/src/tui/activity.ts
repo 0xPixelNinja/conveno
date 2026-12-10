@@ -24,6 +24,15 @@ export function firstLine(text: string): string {
   return [...line].length > LINE_MAX ? `${[...line].slice(0, LINE_MAX - 1).join("")}…` : line;
 }
 
+/** A helper's finished note puts its answer after the "finished:" line: show the answer's start. */
+function startOfAnswer(text: string): string {
+  const [head = "", ...rest] = text.split(/\r?\n/);
+  const first = rest.find((l) => l.trim() !== "");
+  return /^\S+ finished:(.* What it wrote:)?$/.test(head) && first !== undefined
+    ? `${head} ${first}`
+    : text;
+}
+
 interface ActivityResult {
   entries: ActivityEntry[];
   /**
@@ -53,7 +62,7 @@ export function createActivityTracker(): ActivityTracker {
   const entry = (at: number, text: string): ActivityEntry => ({ id: ++seq, at, text });
 
   const line = (from: string, to: string, said: string): string => {
-    const l = firstLine(said);
+    const l = firstLine(startOfAnswer(said));
     return `${from} → ${to}${l ? ` "${l}"` : ""}`;
   };
 
@@ -78,15 +87,11 @@ export function createActivityTracker(): ActivityTracker {
           const m = e.data.message;
           if (m.kind === "system") return { entries: [] };
           const sender = before.find((s) => s.id === m.from);
-          const lead = before.find((s) => s.isOrchestrator);
           let target: Session | undefined;
           let toLabel: string;
           if (m.to === "you") toLabel = "you";
           else {
-            target =
-              m.to === "lead" || m.to === "orchestrator"
-                ? lead
-                : before.find((s) => s.id === m.to || s.name === m.to);
+            target = before.find((s) => s.id === m.to || s.name === m.to);
             toLabel = target ? sessionLabel(target, before) : m.to;
           }
           const fromLabel = sender
@@ -183,14 +188,6 @@ export function createActivityTracker(): ActivityTracker {
             }
           }
           return { entries: [] };
-        }
-        case "orchestrator.changed": {
-          const id = e.data.orchestrator;
-          if (!id || id === e.data.previous) return { entries: [] };
-          const who = before.find((s) => s.id === id);
-          return {
-            entries: who ? [entry(now, `${sessionLabel(who, before)} is now in charge`)] : [],
-          };
         }
         default:
           return { entries: [] };

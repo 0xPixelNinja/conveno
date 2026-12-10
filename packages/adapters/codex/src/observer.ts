@@ -13,7 +13,11 @@ import type {
   WakeOutcome,
 } from "@conveno/core";
 import { RpcClient, RpcClosedError, RpcError, RpcTimeoutError } from "./app-server/rpc.js";
-import { connectDefault, defaultConnectEnv } from "./app-server/transport.js";
+import {
+  connectDefault,
+  defaultConnectEnv,
+  SocketPathTooLongError,
+} from "./app-server/transport.js";
 import type { Transport } from "./app-server/ws.js";
 import { fitQueueText } from "./queue-text.js";
 
@@ -68,7 +72,7 @@ function toObserved(nativeId: string, status: Status): ObservedThread {
  * (title helpers), a subagent or other child thread, a thread another tool started (an IDE), or
  * one with no folder.
  */
-export function windowOf(t: Record<string, unknown>): OpenedThread | undefined {
+function windowOf(t: Record<string, unknown>): OpenedThread | undefined {
   if (typeof t.id !== "string" || t.id === "") return undefined;
   if (typeof t.cwd !== "string" || t.cwd === "") return undefined;
   if (t.ephemeral !== false || t.threadSource !== "user") return undefined;
@@ -133,6 +137,7 @@ export function createCodexObserver(deps: CodexObserverDeps = {}): CodexObserver
     }
   };
   const log = (line: string) => safe((s) => s.log(line));
+  let pathTooLong = false;
   const noteState = (state: string, line: string) => {
     if (state === lastState) return;
     lastState = state;
@@ -280,7 +285,13 @@ export function createCodexObserver(deps: CodexObserverDeps = {}): CodexObserver
       transport = await connectFn();
     } catch (e) {
       failures++;
-      noteState("unreachable", `codex app-server: cannot connect (${errText(e)})`);
+      pathTooLong = e instanceof SocketPathTooLongError;
+      noteState(
+        pathTooLong ? "too-long" : "unreachable",
+        pathTooLong
+          ? `codex app-server: ${errText(e)}`
+          : `codex app-server: cannot connect (${errText(e)})`,
+      );
       scheduleRetry();
       return undefined;
     }
@@ -322,6 +333,7 @@ export function createCodexObserver(deps: CodexObserverDeps = {}): CodexObserver
     const c: Conn = { rpc };
     conn = c;
     failures = 0;
+    pathTooLong = false;
     noteState("connected", "codex app-server: connected");
     rpc.onNotification((m, p) => onNotification(c, m, p));
     rpc.onClose(() => lost(c));
@@ -533,6 +545,8 @@ export function createCodexObserver(deps: CodexObserverDeps = {}): CodexObserver
     start(s) {
       sink = s;
     },
+
+    pathTooLong: () => pathTooLong,
 
     watch(ids, ctx) {
       if (stopped) return;

@@ -1,5 +1,5 @@
 // The permission policy of a helper Conveno drives over ACP. By default a helper may do anything
-// (`*`); a narrowing list from the owner or the lead limits it to the kinds named, and
+// (`*`); a narrowing list from the person or the starting session limits it to the kinds named, and
 // `session/request_permission` for anything else is denied.
 // Tool kinds are ACP's `ToolKind` (reference/src/acp/docs/protocol/v1/tool-calls.mdx).
 

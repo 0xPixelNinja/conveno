@@ -2,7 +2,8 @@
 import type { Session } from "@conveno/protocol";
 import { Box, Text } from "ink";
 import type { ReactNode } from "react";
-import type { ActivityEntry } from "../contract.js";
+import { startedByLabel } from "../../started-by.js";
+import type { ActivityEntry, HelperAnswer } from "../contract.js";
 import {
   type Cell,
   type Column,
@@ -18,7 +19,7 @@ import { sessionLabel, sessionTool, shortName } from "../names.js";
 import { needLine, wakeStopText } from "../needs.js";
 import { plain, ScrollView } from "../ui.js";
 import { age, parentOf, type SessionRow } from "./layout.js";
-import { clock, isGone, leadBadge, needsYou, stateText, stateWord, wasDenied } from "./util.js";
+import { clock, isGone, needsYou, stateGroup, stateText, stateWord, wasDenied } from "./util.js";
 
 /** How long a row shows the arrow of a message it sent (→) or got (←). */
 export const FLASH_MS = 1500;
@@ -48,38 +49,51 @@ function stateTone(s: Session): Tone | undefined {
   return "quiet";
 }
 
-/** "Codex api-fix", plus "lead" for the lead. Its STATE says when it is away or closed. */
+const GROUP_ORDER = ["working", "needs you", "denied", "waking up"];
+const groupRank = (group: string): number => {
+  const i = GROUP_ORDER.indexOf(group);
+  return i < 0 ? GROUP_ORDER.length : i;
+};
+
+/** "Codex api-fix". Its STATE says when it is away or closed. */
 function sessionName(s: Session): string {
-  return `${sessionTool(s)} ${shortName(s.name)}${s.isOrchestrator ? "  lead" : ""}`;
+  return `${sessionTool(s)} ${shortName(s.name)}`;
 }
 
+/** How it started, as the STARTED column and the detail say it. */
+const startedText = (s: Session, short = false): string => startedByLabel(s, short) ?? "";
+
+/** The ways to say it, longest first, for a SESSION cell that may be short. */
+const startedTails = (s: Session): string[] => {
+  const full = startedText(s);
+  return full ? [full, startedText(s, true), s.helper ? "helper" : ""] : [];
+};
+
 /**
- * The table's columns. Narrow windows lose AGE first, then MODEL (`drop`); MODEL is left out when
- * no session has one, so STATE gets its room. The tree prefix gets two cells a level under 80
- * columns.
+ * The table's columns: the state glyph, SESSION (its name, and how it started in quiet words after
+ * it), STATE, which takes all the room left, and AGE at the right edge. A narrow window loses
+ * AGE first, and then the end of how a session started. The tree prefix gets two cells a level
+ * under 80 columns.
  */
 export function sessionColumns(opts: {
   ascii: boolean;
   compact: boolean;
   flash?: Flash | undefined;
   now?: number;
-  /** The rows, so SESSION and MODEL ask for no more width than their longest cell. */
+  /** The rows, so SESSION asks for no more width than its longest cell. */
   rows?: readonly SessionRow[];
 }): Column<SessionRow>[] {
   const { ascii, compact, flash } = opts;
   const sessions = (opts.rows ?? []).flatMap((r) => (r.kind === "session" ? [r] : []));
   const longest = (f: (r: (typeof sessions)[number]) => string, fallback: number): number =>
     sessions.length ? Math.max(...sessions.map((r) => cellWidth(f(r)))) : fallback;
-  const nameW = longest(
-    (r) => `${treePrefix(r.lasts, { ascii, compact })}${sessionName(r.session)} ->`,
-    32,
-  );
-  const modelW = longest((r) => r.session.model ?? "", 16);
-  // No session reports a model: the column would only take room from STATE.
-  const hasModel = sessions.length === 0 || sessions.some((r) => r.session.model);
+  const nameW = longest((r) => {
+    const started = startedText(r.session);
+    return `${treePrefix(r.lasts, { ascii, compact })}${sessionName(r.session)} ->${started ? `  ${started}` : ""}`;
+  }, 32);
   const only = (row: SessionRow): Session | undefined =>
     row.kind === "session" ? row.session : undefined;
-  const cols: Column<SessionRow>[] = [
+  return [
     {
       id: "icon",
       min: 1,
@@ -93,7 +107,7 @@ export function sessionColumns(opts: {
       id: "session",
       head: "session",
       min: 20,
-      ideal: Math.min(40, nameW),
+      ideal: Math.min(64, nameW),
       cell: (row) => {
         if (row.kind !== "session") return "";
         const s = row.session;
@@ -107,11 +121,13 @@ export function sessionColumns(opts: {
                 ? " <-"
                 : " ←"
               : "";
-        const text = `${treePrefix(row.lasts, { ascii, compact })}${sessionName(s)}${arrow}`;
-        if (arrow) return { text, tone: "entry", bold: true };
-        // A session that is away or closed is dimmed, the lead badge still bold.
-        if (isGone(s)) return { text, tone: "quiet", ...(s.isOrchestrator ? { bold: true } : {}) };
-        return s.isOrchestrator ? { text, bold: true } : text;
+        const tail = startedTails(s);
+        const named = `${treePrefix(row.lasts, { ascii, compact })}${sessionName(s)}${arrow}`;
+        const text = named;
+        const more = tail.length > 0 ? { tail } : {};
+        if (arrow) return { text, tone: "entry", bold: true, ...more };
+        // A session that is away or closed is dimmed.
+        return isGone(s) ? { text, tone: "quiet", ...more } : { text, ...more };
       },
     },
     {
@@ -130,27 +146,18 @@ export function sessionColumns(opts: {
       },
     },
     {
-      id: "model",
-      head: "model",
-      min: Math.min(14, Math.max(8, modelW)),
-      ideal: Math.min(24, Math.max(10, modelW)),
-      eager: true,
-      drop: 2,
-      cell: (row) => ({ text: only(row)?.model ?? "", tone: "quiet" }),
-    },
-    {
       id: "age",
       head: "age",
       min: 4,
       ideal: 5,
-      drop: 3,
+      drop: 1,
+      align: "right",
       cell: (row) => {
         const s = only(row);
         return { text: s ? age(s.startedAt, opts.now) : "", tone: "quiet" };
       },
     },
   ];
-  return hasModel ? cols : cols.filter((c) => c.id !== "model");
 }
 
 /** The activity list, newest last, following new lines until you scroll up. */
@@ -233,8 +240,11 @@ export function DetailBody({
   width,
   height,
   now,
+  answer,
 }: {
   session: Session;
+  /** A helper's last answer, when it has given one. */
+  answer?: HelperAnswer | undefined;
   all: readonly Session[];
   activity: readonly ActivityEntry[];
   width: number;
@@ -244,9 +254,13 @@ export function DetailBody({
 }) {
   const k = useKit();
   const icon = stateIcon(s, k.ascii);
-  const spawner = s.spawnedBy ? all.find((o) => o.id === s.spawnedBy) : undefined;
   const workers = all.filter((o) => parentOf(o) === s.id);
-  const busy = workers.filter((w) => w.status === "busy").length;
+  const counts = new Map<string, number>();
+  for (const w of workers) counts.set(stateGroup(w), (counts.get(stateGroup(w)) ?? 0) + 1);
+  const helperCounts = [...counts]
+    .sort(([a], [b]) => groupRank(a) - groupRank(b))
+    .map(([group, n]) => `${n} ${group}`)
+    .join(", ");
   const label = sessionLabel(s, all);
   const mine = activity.filter((e) => e.text.includes(label)).slice(-4);
   const where = `${s.remote ? (s.deviceName ?? "another computer") : "this computer"} · ${s.cwd}`;
@@ -259,19 +273,16 @@ export function DetailBody({
     ? `idle${(s.unreadCount ?? 0) > 0 ? ` · ${s.unreadCount} unread` : ""}`
     : asking
       ? stateWord(s)
-      : stateText(plainState, now);
+      : stateText(plainState, now, true);
 
   const field = (key: string, value: string, tone?: Tone): ReactNode[] =>
     fieldRows(k, { key, label: key, value, width, ...(tone ? { tone } : {}) });
   const fields: ReactNode[] = [
-    ...(s.isOrchestrator ? field("role", `${k.ascii ? "*" : "◆"} ${leadBadge(s)}`, "entry") : []),
     ...field("state", `${icon.text} ${stateField}`, icon.tone),
-    ...(s.model ? field("model", s.model) : []),
+    ...(s.helper && s.model ? field("model", s.model) : []),
     ...field("where", where),
-    ...(spawner ? field("spawned", `by ${sessionLabel(spawner, all)}`) : []),
-    ...(workers.length > 0
-      ? field("helpers", `${workers.length} (${busy} working, ${workers.length - busy} idle)`)
-      : []),
+    ...(startedText(s) ? field("started", startedText(s)) : []),
+    ...(workers.length > 0 ? field("helpers", `${workers.length} (${helperCounts})`) : []),
     ...((s.unreadCount ?? 0) > 0 ? field("unread", String(s.unreadCount)) : []),
   ];
 
@@ -285,7 +296,17 @@ export function DetailBody({
       </Text>
     ));
   const needs = s.needsYou ?? [];
-  if (needs.length > 0) {
+  if (s.waitingForYou) {
+    sections.push({
+      title: "Waiting on you",
+      tone: "warn",
+      rows: lines(
+        `It is waiting for you on ${s.deviceName ?? "that computer"}. Answer it there.`,
+        "warn",
+        "waiting",
+      ),
+    });
+  } else if (needs.length > 0) {
     sections.push({
       title: "Waiting on you",
       tone: "warn",
@@ -315,6 +336,17 @@ export function DetailBody({
       title: "Not waking itself",
       tone: "warn",
       rows: lines(wakeStopText(s.wakeStopped.reason, s.deliveryTier), "warn"),
+    });
+  }
+  if (answer && answer.text.trim() !== "") {
+    sections.push({
+      title: "Last answer",
+      rows: wrapRows(plain(answer.text, k.ascii), Math.max(1, width - 2)).map((line, i) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: wrapped lines of one text
+        <Text key={`answer:${i}`} wrap="truncate" {...k.ink}>
+          {`  ${line}`}
+        </Text>
+      )),
     });
   }
   if (mine.length > 0) {

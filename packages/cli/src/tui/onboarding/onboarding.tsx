@@ -28,24 +28,14 @@ import {
 } from "../kit/index.js";
 import { strong, tint, useKit } from "../kit/util.js";
 import { plain, ScrollView, useTheme } from "../ui.js";
-import {
-  FIRST_RUN_APPROVALS,
-  SAMPLE_TASK,
-  SHORT_NAMES,
-  TOOL_ORDER,
-  toolName,
-  WELCOME_LINES,
-} from "./copy.js";
+import { FIRST_RUN_APPROVALS, TOOL_ORDER, toolName, WELCOME_LINE } from "./copy.js";
 import type { OnboardingDeps } from "./deps.js";
 import type { OnboardingProps } from "./props.js";
 import {
   type Action,
-  activeTools,
   connectedRows,
   didSomething,
   initialState,
-  lastLead,
-  leadLost,
   progress,
   type Row,
   reduce,
@@ -84,7 +74,7 @@ function buttonKeys(
   o: { list?: boolean; back?: boolean; extra?: KeyHint[] } = {},
 ): KeyHint[] {
   const label = items.find((b) => b.id === focus.button)?.label ?? "ok";
-  const keys: KeyHint[] = [hint("enter", label.toLowerCase(), ENTER, 4)];
+  const keys: KeyHint[] = [hint("enter", label.charAt(0).toLowerCase() + label.slice(1), ENTER, 4)];
   if (o.list) keys.push(hint("↑", "list", UP, 3));
   else if (items.length > 1) keys.push(hint("←→", "choose", undefined, 3));
   keys.push(...(o.extra ?? []));
@@ -203,12 +193,11 @@ function Welcome({ s, dispatch }: { s: State; dispatch(a: Action): void }) {
   const { rows } = useViewport();
   const inner = useInner();
   const count = useRows();
-  const [first = "", second = ""] = WELCOME_LINES;
   const focus = useCardFocus({
     buttons: ["go"],
     onPress: () => dispatch({ type: "begin" }),
   });
-  const text = count(first) + count(second) + 2;
+  const text = count(WELCOME_LINE) + 2;
   // The mark needs its rows and a gap, and the card its borders, header, dots and key bar.
   const mark = rows >= text + markHeight(k.ascii) + 1 + 9;
   const items = [{ id: "go", label: "Let's set it up" }];
@@ -223,10 +212,7 @@ function Welcome({ s, dispatch }: { s: State; dispatch(a: Action): void }) {
             <Gap />
           </>
         ) : null}
-        <Para centred>{first}</Para>
-        <Para tone="quiet" centred>
-          {second}
-        </Para>
+        <Para centred>{WELCOME_LINE}</Para>
         <Gap />
         <Choice items={items} focus={focus} centred />
       </Box>
@@ -328,38 +314,6 @@ const LIST_KEYS: KeyHint[] = [
   hint("enter", "choose", ENTER, 4),
   hint("esc", "back", ESC, 1),
 ];
-
-function LeadStep({ s, dispatch }: { s: State; dispatch(a: Action): void }) {
-  const count = useRows();
-  const tools = activeTools(s);
-  const sub = "Who hands out the work? You can change this later.";
-  const [pick, setPick] = useState<string[]>(s.lead ? [s.lead] : []);
-  const choose = (cli: CliKind | undefined): void => {
-    if (cli) dispatch({ type: "chooseLead", cli });
-  };
-  const focus = useCardFocus({
-    items: tools.length,
-    start: Math.max(
-      0,
-      tools.findIndex((t) => t.cli === s.lead),
-    ),
-    onPress: () => {},
-    onItem: (i) => choose(tools[i]?.cli),
-  });
-  return (
-    <Page s={s} title="Who's in charge?" keys={LIST_KEYS} need={count(sub) + 1 + tools.length}>
-      <Para tone="quiet">{sub}</Para>
-      <Gap />
-      <Choices
-        items={tools.map((t) => ({ id: t.cli, label: t.name }))}
-        value={pick}
-        onChange={setPick}
-        onSubmit={(ids) => choose((ids[0] ?? s.lead) as CliKind | undefined)}
-        {...focus.list}
-      />
-    </Page>
-  );
-}
 
 function AccessStep({ s, dispatch }: { s: State; dispatch(a: Action): void }) {
   const count = useRows();
@@ -656,7 +610,7 @@ function AccountStep({
   );
 }
 
-const ACCOUNT_TEXT = "Have another computer? Sign in and its tools join your team.";
+const ACCOUNT_TEXT = "Have another computer? Sign in and its tools join this one.";
 
 function AccountAsk({ s, signIn, later }: { s: State; signIn(): void; later(): void }) {
   const count = useRows();
@@ -722,26 +676,6 @@ function AccountWaiting({ s, cancel }: { s: State; cancel(): void }) {
   );
 }
 
-/** What the person should try, in two parts: the line, and the example (in the entry colour). */
-function tryParts(s: State): { text: string; example?: string } {
-  const rows = connectedRows(s);
-  const lead = lastLead(s);
-  if (!lead) return { text: "" };
-  const name = toolName(lead);
-  const other = rows.find((r) => r.cli !== lead);
-  if (other) {
-    return {
-      text: `Open ${name} as usual and try:`,
-      example: `"ask ${SHORT_NAMES[other.cli]} to ${SAMPLE_TASK}"`,
-    };
-  }
-  return {
-    text: s.signedIn
-      ? `Open ${name} as usual.`
-      : `Open ${name} as usual. Add more tools any time with conveno setup.`,
-  };
-}
-
 /** The one-time approvals the connected tools will ask for. */
 function firstRunApprovals(s: State): string[] {
   return connectedRows(s).flatMap((r) => {
@@ -773,13 +707,10 @@ function FinishStep({
   const connected = connectedRows(s);
   const done = s.rows.filter((r) => r.state === "done");
   const nothing = !didSomething(s);
-  // The tool the person put in charge did not connect: say so, and offer to fix it.
-  const leadMissing = leadLost(s);
-  const leadName = s.lead ? toolName(s.lead) : "";
   const { rows } = useViewport();
-  // `level` 0 is the full page; 1 leaves out the last quiet line; 2 leaves out the blank rows too.
+  // `level` 0 is the full page; 1 leaves out the blank rows.
   const build = (level: number): ReactNode[] => {
-    const blank = (n: number): ReactNode[] => (level >= 2 ? [] : [<Text key={`gap${n}`}> </Text>]);
+    const blank = (n: number): ReactNode[] => (level >= 1 ? [] : [<Text key={`gap${n}`}> </Text>]);
     const lines: ReactNode[] = [];
     if (nothing) {
       lines.push(
@@ -811,19 +742,6 @@ function FinishStep({
           );
         }
       }
-      if (leadMissing) {
-        lines.push(
-          ...blank(2),
-          ...text(`${leadName} didn't connect, so no one is in charge yet.`, "warn"),
-          ...text("Try it again, or pick another tool to lead.", "quiet"),
-        );
-      } else {
-        const tryIt = tryParts(s);
-        if (tryIt.text) {
-          lines.push(...blank(2), ...text(tryIt.text));
-          if (tryIt.example) lines.push(...text(tryIt.example, "entry"));
-        }
-      }
       if (s.signedInNow) {
         lines.push(
           ...text(
@@ -844,35 +762,23 @@ function FinishStep({
         lines.push(...blank(4), ...text("The first time you open them:", "quiet"));
         for (const a of approvals) lines.push(...text(a));
       }
-      if (level === 0) {
-        lines.push(...blank(5), ...text("Run conveno any time to see your team.", "quiet"));
-      }
     }
     return lines;
   };
   // The card alone: borders, the blank row under the title, a gap and the buttons, and the key bar.
   // The dots and the header line give way before the words do.
-  const lines =
-    [0, 1, 2].map((l) => build(l)).find((l) => l.length + 2 + 3 + 1 <= rows) ?? build(2);
+  const lines = [0, 1].map((l) => build(l)).find((l) => l.length + 2 + 3 + 1 <= rows) ?? build(1);
 
   const items: ButtonDef[] = nothing
     ? [
         { id: "back", label: "Back to the list" },
         { id: "quit", label: "Quit" },
       ]
-    : leadMissing
-      ? [
-          { id: "again", label: "Try again" },
-          { id: "another", label: "Pick another lead" },
-          { id: "home", label: "Open my team" },
-        ]
-      : [{ id: "home", label: "Open my team" }];
+    : [{ id: "home", label: "Open Conveno" }];
   const focus = useCardFocus({
     buttons: items.map((b) => b.id),
     onPress: (id) => {
       if (id === "back") dispatch({ type: "backToTools" });
-      else if (id === "again") dispatch({ type: "leadAgain", mode: "retry" });
-      else if (id === "another") dispatch({ type: "leadAgain", mode: "another" });
       else onDone(id === "quit" ? "quit" : "home");
     },
   });
@@ -1009,8 +915,8 @@ export function Onboarding({
     });
   }, []);
 
-  // Save the choice once, when the work is done: the tools that were set up, and the lead among
-  // them (there is one only when it was asked about). Nothing is saved when nothing got set up.
+  // Save the choice once, when the work is done: the tools that were set up. Nothing is saved when
+  // nothing got set up.
   useEffect(() => {
     if (s.step !== "account" && s.step !== "finish") return;
     if (led.current) return;
@@ -1018,8 +924,7 @@ export function Onboarding({
     void depsRef.current.saveWorkerAccess(s.access).catch(() => {});
     const tools = connectedRows(s).map((r) => r.cli);
     if (tools.length === 0) return;
-    const lead = s.lead && tools.includes(s.lead) ? s.lead : undefined;
-    void depsRef.current.saveChoice(tools, lead).catch(() => {});
+    void depsRef.current.saveChoice(tools).catch(() => {});
   }, [s]);
 
   // Look at every tool at once, so one that hangs costs one wait, not one for each question.
@@ -1120,7 +1025,7 @@ export function Onboarding({
 
   // Back on the list (after "Nothing was set up"): the next run saves and warms up again.
   useEffect(() => {
-    if (s.step !== "tools" && s.step !== "lead") return;
+    if (s.step !== "tools") return;
     led.current = false;
     warmed.current = false;
     probed.current = false;
@@ -1175,7 +1080,7 @@ export function Onboarding({
         run.ctl.abort();
       }
     }
-    if (a.type === "retry" || (a.type === "leadAgain" && a.mode === "retry")) {
+    if (a.type === "retry") {
       // Look again: what a hanging tool did last time is not an answer.
       depsRef.current.resetProbes();
       probed.current = false;
@@ -1188,7 +1093,7 @@ export function Onboarding({
   useKeys((input, key) => {
     if (key.escape) {
       if (s.step === "account" && s.signIn === "waiting") cancelSignIn();
-      else if (["tools", "remove", "lead", "question", "access"].includes(s.step)) {
+      else if (["tools", "remove", "question", "access"].includes(s.step)) {
         send({ type: "back" });
       }
       return;
@@ -1222,8 +1127,6 @@ export function OnboardingView({
       return s.pendingSubmit ? <ToolsWait s={s} /> : <ToolsStep s={s} dispatch={dispatch} />;
     case "remove":
       return <RemoveStep s={s} dispatch={dispatch} />;
-    case "lead":
-      return <LeadStep s={s} dispatch={dispatch} />;
     case "question":
       return <QuestionStep key={s.questions[s.qIndex]?.id} s={s} dispatch={dispatch} />;
     case "access":

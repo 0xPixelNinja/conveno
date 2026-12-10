@@ -17,14 +17,13 @@ import {
 } from "./harness.js";
 
 /**
- * A helper's permission request shown as a question box in the lead's window: a real daemon, the
+ * A helper's permission request shown as a question box in the starter's window: a real daemon, the
  * real MCP server over stdio, and an SDK client that declares form elicitation like a host does.
  */
-describe("helper needs as a question box in the lead's window", () => {
+describe("helper needs as a question box in the starter's window", () => {
   let t: TestEnv;
   let daemon: DaemonProc;
-  let lead: FakeSession;
-  let helper: FakeSession;
+  let starter: FakeSession;
   let helperId: SessionId;
   let adapter: ConvenoClient;
   let owner: ConvenoClient;
@@ -36,7 +35,7 @@ describe("helper needs as a question box in the lead's window", () => {
     t = await makeEnv();
     daemon = await startDaemonProc(t);
     const repo = makeRepo(t, "app");
-    lead = await startFakeSession(
+    starter = await startFakeSession(
       t,
       "claude",
       repo,
@@ -49,23 +48,22 @@ describe("helper needs as a question box in the lead's window", () => {
         },
       },
     );
-    helper = await startFakeSession(t, "codex", makeRepo(t, "api"));
-    helperId = idOf((await helper.call("whoami")).text) as SessionId;
-    expect((await lead.call("become_lead")).text).toContain("You are now the lead");
     adapter = await cliClient(t, "adapter");
     owner = await cliClient(t, "cli");
-    // The helper works on a task from the lead: only then are its questions asked in the lead's window.
-    const leadId = idOf((await lead.call("whoami")).text) as SessionId;
-    await adapter["message.send"]({
-      sessionId: leadId,
-      to: helperId,
-      kind: "text",
-      body: { text: "Clean the build" },
+    const starterId = idOf((await starter.call("whoami")).text) as SessionId;
+    const reg = await adapter["session.register"]({
+      name: "api-helper",
+      cli: "codex",
+      cwd: t.root,
+      spawned: true,
+      acp: true,
+      startedBy: starterId,
     });
+    helperId = reg.session.id;
   });
 
   afterAll(async () => {
-    await Promise.all([lead?.close(), helper?.close(), adapter?.close(), owner?.close()]);
+    await Promise.all([starter?.close(), adapter?.close(), owner?.close()]);
     await daemon?.stop();
     if (t) await removeEnv(t);
   });
@@ -86,7 +84,7 @@ describe("helper needs as a question box in the lead's window", () => {
     const set = await adapter["needs.set"]({ sessionId: helperId, need: need("p1") });
     expect(set.need.askIn).toBeDefined();
     const inbox = await waitFor("the note", async () => {
-      const r = await lead.call("inbox");
+      const r = await starter.call("inbox");
       return r.text.includes("show_need") && r.text;
     });
     expect(inbox).toContain("is waiting for the user: Bash: Run rm -rf build.");
@@ -96,7 +94,7 @@ describe("helper needs as a question box in the lead's window", () => {
       expect(schema?.required).toEqual(["choice"]);
       return { action: "accept", content: { choice: "ok" } };
     };
-    const r = await lead.call("show_need");
+    const r = await starter.call("show_need");
     expect(r.isError).toBe(false);
     expect(r.text).toContain("The user allowed it once here for");
     expect(boxes.at(-1)?.message).toContain("asks permission: Bash: Run rm -rf build");
@@ -110,7 +108,7 @@ describe("helper needs as a question box in the lead's window", () => {
       new Promise((_resolve, reject) =>
         signal.addEventListener("abort", () => reject(signal.reason)),
       );
-    const call = lead.call("show_need");
+    const call = starter.call("show_need");
     await waitFor("the box", () => boxes.length === 2);
     await owner["needs.answer"]({
       sessionId: helperId,
@@ -130,7 +128,7 @@ describe("helper needs as a question box in the lead's window", () => {
       await new Promise((r) => setTimeout(r, 1_200));
       return { action: "cancel" };
     };
-    const r = await lead.call("show_need");
+    const r = await starter.call("show_need");
     expect(r.text).toContain("The user closed the box for");
     const { sessions } = await owner["session.list"]({ includeOffline: false });
     expect(sessions.find((s) => s.id === helperId)?.needsYou?.map((n) => n.id)).toEqual(["p3"]);

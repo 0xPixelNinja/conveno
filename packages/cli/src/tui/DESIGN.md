@@ -15,15 +15,15 @@ who has never heard of MCP, hooks, daemons or config files.
 - `conveno setup` in a terminal: the onboarding again, starting at "Which AI tools do you use?",
   with the tools chosen last time ticked.
 - Not a terminal (piped, CI, `TERM=dumb`), or `--help`: print the help text.
-- `conveno --help` groups the commands: the app, everyday commands, then "For scripts and technical users" (rename, lead, spawn, stop, devices, relay, doctor, login, logout, account, daemon). `init`, `mcp`, `hook` and the rest are left out.
+- `conveno --help` groups the commands: the app, everyday commands, then "For scripts and technical users" (rename, spawn, stop, devices, relay, doctor, login, logout, account, daemon). `init`, `mcp`, `hook` and the rest are left out.
 - Everyday commands: `conveno`, `conveno setup`, `conveno status`,
   `conveno send <to> <text>`, `conveno uninstall`, plus `--help` and `--version`.
   Everything else stays as a hidden command (agents, hooks, tests and support use them):
-  `init` (alias of `setup --yes`), `doctor`, `lead`, `rename`, `spawn`, `stop`, `devices`, `relay`,
+  `init` (alias of `setup --yes`), `doctor`, `rename`, `spawn`, `stop`, `devices`, `relay`,
   `login`, `logout`, `account`, `daemon`, `mcp`, `hook`, `watch`, `agy-relay`, `acp-host`,
   `spawn-run`.
-- `conveno setup --yes --cli <list> [--accept <ids>] [--lead <cli>] [--install]` is the scripted
-  setup, with the lead and installing missing CLIs. Without
+- `conveno setup --yes --cli <list> [--accept <ids>] [--install]` is the scripted
+  setup, with installing missing CLIs. Without
   `--cli` it uses the saved choice (see "The choice of tools"); with none saved it asks for
   `--cli` and lists the choices. `--cli` becomes the saved choice.
 
@@ -36,10 +36,8 @@ tools that were set up. Installs from before the choice existed have none saved:
 from the tools that already have Conveno's setup, and saved.
 
 - Home problems, "N of M ready", `conveno doctor` warnings and its exit code, `conveno setup --yes`,
-  the optional questions, the ACP adapter offer and the lead all look at the chosen tools only.
+  the optional questions and the ACP adapter offer all look at the chosen tools only.
   Doctor lists the others quietly as "not set up (not chosen)".
-- The lead must be one of the chosen tools. A saved lead whose tool is dropped is cleared. The
-  lead is saved only after the setup succeeded.
 - `conveno uninstall` still removes Conveno from every tool, and `conveno spawn <name>` works for
   any installed tool.
 - A connected tool whose program is no longer on this computer still shows as connected and can be
@@ -47,9 +45,9 @@ from the tools that already have Conveno's setup, and saved.
 
 ## Voice
 
-- Plain, warm, short. Second person. No jargon: say "AI tools", "connect", "in charge" or "lead",
-  "wake up", "other computers". Never say MCP, hook, daemon, config, plugin, relay, IPC, tier,
-  orchestrator on a normal screen.
+- Plain, warm, short. Second person. No jargon: say "AI tools", "connect", "session", "helper", "started by",
+  "wake up", "other computers". Never say MCP, hook, daemon, config, plugin, relay, IPC or tier on a
+  normal screen, and never give a session a job title: all sessions are equal.
 - File paths, commands and technical reasons appear only in the details view (`d`).
 - Errors say what happened and what to do, in one or two lines: "Couldn't connect Codex. Its
   settings file is locked by another program. Close Codex and try again."
@@ -63,7 +61,7 @@ Our own identity, built on the Conveno mark: the lowercase `c` and its point, jo
 message moves between two of them a dot travels along the wire between them.
 
 - Colours from `@conveno/brand` tokens (dark palette). Ground, ink, quiet,
-  rule. One accent, `entry` blue, and only for: the mark's point, the lead marker `◆`, a dot in
+  rule. One accent, `entry` blue, and only for: the mark's point, a dot in
   flight on a wire, the focused choice, links. ok/warn/error only for state.
 - Every page uses the whole window: no maximum width, no centred column. Content sits in titled
   boxes (`TitledBox`), one of them focused (accent border), the rest muted. A header bar on top,
@@ -165,8 +163,7 @@ card in the middle of the window (`kit/card.tsx`), and the home screen is untouc
   colour.
 - Nothing changes until the Working step. `ctrl+c` quits everywhere.
 - The step count is stable: until the person goes on from the list, nothing found in the
-  background (the tools, the sign-in) changes it. It changes only when they tick a second tool (the
-  lead question) or a later answer adds or removes a step.
+  background (the tools, the sign-in) changes it. It changes only when a later answer adds or removes a step.
 
 ### Keys and focus
 
@@ -176,7 +173,7 @@ on a button, never both.
 - On the list: `↓`, `j` and `tab` go to the next row, and from the last row onto the primary
   button. `↑`, `k` and `shift+tab` go back. `→` jumps to the buttons. `space` and `enter` act on
   the row: they tick or untick it in a multi-select list (tools), and choose it and go on in a
-  single-select one (lead, helpers' access).
+  single-select one (helpers' access).
 - On the buttons: `←` and `→` move between them (they wrap); `tab` and `↓` go on; `↑`, `k` and
   `shift+tab` go back to the last row of the list (a card with no list has only buttons, and these
   keys move between them the other way). `enter` and `space` press the focused one.
@@ -196,8 +193,7 @@ on a button, never both.
 Each step is one card. `esc` goes back a step (never out of the Working step).
 
 1. **Welcome.** The large animated mark centred in the card (left out when rows are short), "Your
-   AI coding tools, working as one team." (ink) and "One leads, the others pick up the work."
-   (quiet), then the centred button "Let's set it up". It works at once: it does not wait for the
+   AI coding tools, working as one team." (ink), then the centred button "Let's set it up". It works at once: it does not wait for the
    tools to be found.
 2. **Your tools.** "Which AI tools do you use?" with "Pick the ones you use. You can change this
    later." Every supported tool is listed (`TOOL_ORDER`, by its name), multi-select, with no detail
@@ -208,12 +204,7 @@ Each step is one card. `esc` goes back a step (never out of the Working step).
    The tools are looked for in the background. Next before they are found shows "Checking your
    tools…" in the card (esc goes back) and goes on by itself when they arrive (`pendingSubmit` in
    `state.ts`). Anything the person ticked meanwhile is kept.
-3. **Who's in charge.** Only when 2+ tools are picked. "Who's in charge?" "Who hands out the work?
-   You can change this later." Single-select among the picked tools; Claude Code first and chosen
-   by default when picked, else the first. Saved as the preferred lead once the setup worked: the
-   first session of that tool that opens becomes the lead automatically. When the tool is dropped
-   later, the saved lead is cleared.
-4. **A few questions.** Only when needed, one per card, with the safe default:
+3. **A few questions.** Only when needed, one per card, with the safe default:
    - each picked tool that is not installed and cannot be installed by Conveno: "Codex isn't
      installed", the installer's hint (or "Install it, then run conveno setup again."), buttons
      "Skip it" (default; drops the tool) and "Back to the list".
@@ -223,7 +214,7 @@ Each step is one card. `esc` goes back a step (never out of the Working step).
      (`Adapter.optional`), with the adapter's question. Approvals for Codex and Antigravity default
      to yes, other extras to no.
    - When everything picked ends up dropped, the list comes back with "Pick a tool to go on."
-5. **Setting up.** "Setting things up…" One row per tool: spinner → `✓ connected` /
+4. **Setting up.** "Setting things up…" One row per tool: spinner → `✓ connected` /
    `✓ installed and connected` / `✗ couldn't connect`. Install runs first, then the setup plan is
    applied, with backups. Buttons: Details (also `d`) shows the details (files changed,
    commands run, output). On a failure (an install, an update, a connection or a removal) the card
@@ -241,24 +232,19 @@ Each step is one card. `esc` goes back a step (never out of the Working step).
    closes, one line says what happened: "Setup stopped. Nothing was changed." or "Setup stopped.
    Codex was set up; the rest wasn't." A step that does not stop within 4 seconds is named: "Codex
    may not have finished. Run conveno doctor to check." The process then exits at once.
-6. **Other computers** (optional). "Have another computer? Sign in and its tools join your team."
+5. **Other computers** (optional). "Have another computer? Sign in and its tools join your team."
    Buttons: "Maybe later" (default), "Sign in". Sign in uses the existing login flow (browser) with
    a waiting animation and a Cancel button (esc too). It shows the code to check and, for when the
    browser does not open, "Didn't open? Go to this page and type the code:" with the page's
    short address (no code in it) on a row of its own; the home Account screen does the same.
    Failure falls back to "Maybe later" with one
    line. Skipped when already signed in, and when nothing was set up.
-7. **Done.** "Conveno is ready." in bold, the connected tools as `✓ Name   note` rows, "Open Claude
-   Code as usual and try:" with the example in the entry colour (the lead's name and another
+6. **Done.** "Conveno is ready." in bold, the connected tools as `✓ Name   note` rows, "Open Claude
+   Code as usual and try:" with the example in the entry colour (a picked tool's name and another
    picked tool), the signed-in line, a warning for each connected tool that is open ("Claude Code
-   is open. Restart it to pick up Conveno."), the first-run approval notes, and "Run conveno any
-   time to see your team." Focused button: "Open my team" (enter opens the home screen); `q` quits.
+   is open. Restart it to pick up Conveno."), and the first-run approval notes. Focused button: "Open Conveno" (enter opens the home screen); `q` quits.
    When nothing got connected or removed it does not claim success: "Nothing was set up." with the
    buttons "Back to the list" and "Quit".
-   When the tool picked to lead did not connect (its install failed, or it was skipped), Done says
-   so ("Codex didn't connect, so no one is in charge yet.") instead of "Open Codex as usual", and
-   offers Try again (sets that tool up once more) and Pick another lead (back to the lead
-   question) before Open my team.
 
 ## Home
 
@@ -268,20 +254,28 @@ One screen, laid out by breakpoint with the kit (see `kit/index.ts`), using the 
   connected", "reconnecting…"), counts on the right: `14 open · 2 need you · 1 denied · 2 on
   other computers`.
 - Sessions: a titled box with one row per session. This computer first, then each other
-  computer under its own heading. In a group the lead comes first, then the sessions that need
-  you (a question, a permission) or were denied, then the rest; helpers sit under the session
-  that started them, with a tree prefix. Columns: state glyph, SESSION (tool, name, `lead`),
+  computer under its own heading. Within a computer, sessions are grouped by folder (the
+  repository root, else the working folder), with a heading for each folder. In a folder the
+  sessions that need you (a question, a permission) or were denied come first, then the rest;
+  helpers sit under the session that started them, with a tree prefix, and a helper you started
+  sits at the top of its folder. Columns: state glyph, SESSION (tool, name; a helper reads
+  `helper · started by <name>`, or `helper · started by you`),
   STATE (the session's status text, such as "waiting for permission: pnpm test", else the state
-  word: `working`, `idle`, `waking up · 1 unread`, `when you type`), MODEL, AGE. Narrow windows
-  drop AGE, then MODEL. Sessions get their rows first, one line each; messages show only in
-  Activity.
+  word: `working`, `idle`, `waking up · 1 unread`, `when you type`; a session on another computer that
+  waits for you reads `waiting for you on <computer>`, and what it asks is not shown), AGE. STATE
+  fills the width and AGE sits at the right edge; narrow windows drop AGE. No model column: a
+  helper's model shows in its detail. Inside a folder: needs you (and denied) first, then working,
+  idle, closed, ties by start time; helpers stay under their starter; folders with something
+  waiting for you go to the top. Sessions get their rows first, one line each; messages show only
+  in Activity.
 - Activity: a titled box under it with the rows left (at most 10 with its border, at least 3
   lines inside), newest last, scrolls with the wheel.
   `12:04  Claude Code → Codex "run the tests in api/"`, `Codex woke up`. With no room for 3
   lines it is hidden and its newest line shows on the status line when nothing more urgent is
   there. `a` opens the whole log as a dialog at any time (wheel and arrows scroll, esc closes).
 - Detail of the selected session (state, model, folder, who started it, the question waiting
-  on you, last messages, its helpers; a section that does not fit is cut at the bottom, and left
+  on you, last messages, its helpers; for a helper, its whole last answer under "Last answer",
+  scrollable; a section that does not fit is cut at the bottom, and left
   out when none of its rows fit): docked on the right at 140 columns and up. Below that,
   space opens it as a dialog titled with the session (the menu's "Show details" too; it is not in
   the menu while the detail is docked); `↑↓` in it move the selection and it
@@ -290,30 +284,31 @@ One screen, laid out by breakpoint with the kit (see `kit/index.ts`), using the 
   recipient's `←` for a moment.
 - Under 40 columns: "Make the window a bit wider". 40-59: no boxes.
 - Status line over the key bar: a toast (it wraps onto up to three rows, taken from the Sessions
-  box, and a long one stays longer, up to 10 s), the problem ("Codex needs a quick fix. Press f."), or
-  "No one's in charge. Press l to pick one.", or, when a newer Conveno is out, "Conveno 0.2.2 is
+  box, and a long one stays longer, up to 10 s), the problem ("Codex needs a quick fix. Press f."), or, when a newer Conveno is out, "Conveno 0.2.2 is
   out. Press u to update." (in the entry colour; a problem comes first).
 - Empty: "No AI tools open yet. Open any connected tool and it shows up here."
 - Keys: `↑↓` move (or click a row; double-click opens a message), `enter` or `m` message
-  (a `DialogPrompt` "Message Codex (api-fix)": the titles of the message, rename and lead
-  dialogs always name the session), space details, `l` make lead and `x` remove (each asks in a
-  yes/no dialog), `r` rename (a `DialogPrompt` that starts from the name), `n` start a helper, `s` stop a helper (a yes/no dialog, Keep it the default; only for helpers Conveno started in the background), `u` update Conveno, `c` check setup, `f` fix, `ctrl+p` or `/` menu, `?` all keys, `q` quit
+  (a `DialogPrompt` "Message Codex (api-fix)": the titles of the message and rename
+  dialogs always name the session), space details, and `x` remove (it asks in a
+  yes/no dialog), `r` rename (a `DialogPrompt` that starts from the name), `n` start a helper, `s` stop a helper (a yes/no dialog, Keep it the default; any background helper on this computer, whoever started it), `u` update Conveno, `c` check setup, `f` fix, `ctrl+p` or `/` menu, `?` all keys, `q` quit
   (sessions keep running). Key bar items are clickable. At 80 columns the bar shows `↑↓ move ·
   enter message · space peek · n new helper · / menu · ? keys`; keys are dropped lowest priority
-  first (`q`, `x`, `r`, `l`, then `a`), at 60 only `enter`, `n`, `/` and `?` stay. `u update`
+  first (`q`, `x`, `r`, then `a`), at 60 only `enter`, `n`, `/` and `?` stay. `u update`
   joins the bar, and stays, while an update waits.
 - Menu (ctrl+p or `/`), a large dialog you narrow by typing, in groups. A group's heading is a
   quiet sentence-case word in a column left of the group's first row, so a heading costs no row,
   is never selectable and the arrows only visit rows. Filtering keeps the heading on the first
   match of each group; the heading text itself is not searched. Groups, in order:
-  - This session: Send a message · Show details · Put in charge · Rename · Stop this helper (only
-    a helper this computer started) · Remove this session. With nothing selected (empty home) the
+  - This session: Send a message · Show details · Rename · Stop this helper (only
+    a helper on this computer) · Remove this session. With nothing selected (empty home) the
     group is gone. Show details is also gone while the detail is docked.
   - Team: Start a helper · Show all the activity.
   - Settings: Your tools (`c`, the Check setup screen; its key bar has `s set up again`, which
     closes everything and runs the onboarding from the tool question) · Helper settings (a small
     list of Helper access, Helper models and Helper downloads, each opening over it, so Esc goes
-    back to Helper settings, then to the menu) · Account · Other computers.
+    back to Helper settings, then to the menu) · Account · Other computers. Helper access
+    says where questions show: on Conveno's screen and in the window of the session that started
+    the helper. Only you answer them.
   - Conveno: Update Conveno (only while a newer version is known and not installed; `u` works
     always) · Uninstall Conveno · Quit.
   Every row shows the key home has for it. Every screen and question the menu opens is a dialog
@@ -367,7 +362,7 @@ One screen, laid out by breakpoint with the kit (see `kit/index.ts`), using the 
   `useCardFocus`). Pure presentational; no daemon access. `ui.tsx` keeps
   the shared basics (theme, mouse hooks, `ScrollList`, `ScrollView`, `TextBox`).
 - `tui/onboarding/`: the steps above, driven by a reducer; side effects through an injected
-  `OnboardingDeps` (detect, plan, apply, install, login, setLead, runningTools) so tests run with
+  `OnboardingDeps` (detect, plan, apply, install, login, runningTools) so tests run with
   fakes.
 - `tui/home/`: the home table, its menu and the sub-screens (`parts.tsx` draws them inside
   dialogs), built on `store.ts`, which also folds in activity from `message.received` and

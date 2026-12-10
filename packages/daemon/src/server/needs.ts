@@ -3,7 +3,6 @@ import { ConvenoError, cliDescriptor } from "@conveno/core";
 import {
   type IpcParams,
   type IpcResult,
-  LEAD_ALIAS,
   type Message,
   NEED_IN_WINDOW_MAX,
   NEEDS_MAX_PER_SESSION,
@@ -18,16 +17,15 @@ import {
 import { type Conn, DAEMON_SENDER_ID, type Daemon } from "./context.js";
 import { emit, emitMessage, emitSession } from "./events.js";
 import { requireCli, requireMcp } from "./ipc.js";
-import { orchestratorNow } from "./lead.js";
 import { settleAskForNeed, settleAsksWithoutNeed } from "./permissions.js";
-import { requireOnline, requireSession, resolveId } from "./sessions.js";
+import { isRetired, requireOnline, requireSession, resolveId } from "./sessions.js";
 
 /**
  * How long an answer nobody has picked up yet stays available to `needs.wait`: only the gap while
  * an adapter re-asks. An answer applies to the one request it answered and is gone once handed
  * over, so a later identical request is a new need.
  */
-export const NEED_ANSWER_TTL_MS = 30_000;
+const NEED_ANSWER_TTL_MS = 30_000;
 
 type WaitResult = IpcResult<"needs.wait">;
 
@@ -105,11 +103,7 @@ const boxOpenIn = (daemon: Daemon, id: string): boolean =>
   [...daemon.presentations.values()].some((p) => p.asker === id && !p.conn.socket.destroyed);
 
 /** An adapter or hook says its session waits on the person. */
-export function needsSet(
-  daemon: Daemon,
-  p: IpcParams<"needs.set">,
-  opts: { noLeadNotice?: boolean } = {},
-) {
+export function needsSet(daemon: Daemon, p: IpcParams<"needs.set">) {
   const row = requireOnline(daemon, p.sessionId);
   pruneAnswers(daemon);
   const list = [...needsOf(daemon, row.id)];
@@ -133,14 +127,14 @@ export function needsSet(
     }
   }
   const { id: _id, tool, ...rest } = p.need;
-  // A replaced need keeps where it was routed. A new one goes to a lead's window, unless the lead
-  // answers for its helpers itself (`noLeadNotice`).
+  // A replaced need keeps where it was routed. A helper's new one goes to its starter's window.
+  const starter = old >= 0 ? undefined : openStarterOf(daemon, row);
   const askIn =
     old >= 0
       ? (list[old] as NeedsYou).askIn
-      : opts.noLeadNotice
-        ? undefined
-        : askerFor(daemon, row);
+      : canAsk(daemon, starter, row.id)
+        ? starter
+        : undefined;
   const need: NeedsYou = {
     ...rest,
     id,
@@ -165,9 +159,9 @@ export function needsSet(
   daemon.needs.set(row.id, list);
   persist(daemon, row.id);
   emitSession(daemon, row.id, "updated");
-  if (old < 0 && !opts.noLeadNotice) {
+  if (old < 0) {
     if (askIn !== undefined) tellAsker(daemon, row, need, askIn);
-    else tellLead(daemon, row, need);
+    else if (starter !== undefined && starter !== row.id) tellStarter(daemon, row, need, starter);
   }
   return { need };
 }
@@ -182,78 +176,18 @@ function canAsk(daemon: Daemon, id: string | null | undefined, helper: string): 
 }
 
 /**
- * Who gave `row` its work: the session behind its open task, or else the one that started it (a
- * background helper). A session nobody gave work to and nobody started has none: its need is not
- * anyone else's business.
+ * The session that started a helper, while it is open (not gone, ended or offline; away counts as
+ * open). Undefined for a window, including one `spawn_session` opened: its needs stay in its own
+ * window and on Conveno's screen.
  */
-function giverOf(daemon: Daemon, row: { id: string; spawnedBy?: string }): SessionId | undefined {
-  const tasks = (daemon.openTasks.get(row.id) ?? []).filter((t) => t.closed !== true);
-  const task = tasks[tasks.length - 1];
-  if (task !== undefined) {
-    const from = task.lead ?? orchestratorNow(daemon);
-    if (from !== null) return from;
-  }
-  return row.spawnedBy === undefined ? undefined : resolveId(daemon, row.spawnedBy)?.id;
-}
-
-/**
- * Where a helper's new need is also asked: the session that gave it an open task, or that started
- * it, when its window can show a question box. Never the lead just for being the lead. Otherwise
- * only Conveno's screen and the session's own window.
- */
-function askerFor(daemon: Daemon, row: { id: string; spawnedBy?: string }): SessionId | undefined {
-  const from = giverOf(daemon, row);
-  return canAsk(daemon, from, row.id) ? from : undefined;
-}
-
-/**
- * A lead swap: every open need routed to the old lead's window (a helper's, or a plain window's)
- * goes to the new lead's window when it can show a question box, and is unrouted otherwise
- * (Conveno's screen and the session's own window still show them). The old lead's open question
- * boxes end. `told` is the text of what the new lead was already told about by mail that moved
- * with the role, so those needs are not announced twice. Returns how many needs changed and the
- * ones the new lead is to be told about (`tellRerouted`, after the claim commits).
- */
-export function rerouteNeeds(
+export function openStarterOf(
   daemon: Daemon,
-  old: string,
-  next: string,
-  told = "",
-): { count: number; notify: Array<{ id: string; need: NeedsYou }> } {
-  let count = 0;
-  const notify: Array<{ id: string; need: NeedsYou }> = [];
-  for (const [h, list] of [...daemon.needs]) {
-    if (!list.some((n) => n.askIn === old)) continue;
-    const to = canAsk(daemon, next, h) ? next : undefined;
-    daemon.needs.set(
-      h,
-      list.map((n) => {
-        if (n.askIn !== old) return n;
-        count++;
-        const { askIn: _old, ...rest } = n;
-        if (to === undefined) return rest;
-        const moved = { ...rest, askIn: to };
-        if (!told.includes(noticeLine(moved))) notify.push({ id: h, need: moved });
-        return moved;
-      }),
-    );
-    for (const [k, pres] of daemon.presentations) {
-      if (pres.helper === h && pres.asker === old) daemon.presentations.delete(k);
-    }
-    persist(daemon, h);
-  }
-  return { count, notify };
-}
-
-/** Tell the lead a swap gave the needs it can now show a question box for. */
-export function tellRerouted(
-  daemon: Daemon,
-  notify: ReadonlyArray<{ id: string; need: NeedsYou }>,
-): void {
-  for (const { id, need } of notify) {
-    const row = daemon.store.getSession(id);
-    if (row && need.askIn !== undefined) tellAsker(daemon, row, need, need.askIn);
-  }
+  row: { deliveryTier: string; spawnedBy?: string },
+): SessionId | undefined {
+  if (row.deliveryTier !== "acp" || row.spawnedBy === undefined) return undefined;
+  const starter = resolveId(daemon, row.spawnedBy);
+  if (!starter || isRetired(starter) || starter.status === "offline") return undefined;
+  return starter.id;
 }
 
 /** The need on one line for a notice: `Bash: npm test`, at most 200 characters, ending a sentence. */
@@ -269,8 +203,7 @@ function sendNotice(daemon: Daemon, to: SessionId, detail: string): void {
   const m: Message = {
     id: newMessageId(),
     from: DAEMON_SENDER_ID,
-    // To the lead it is addressed to `lead`, so it moves with the role in a swap.
-    to: daemon.store.holder() === to ? LEAD_ALIAS : to,
+    to,
     kind: "system",
     body: { event: "needs.you", detail },
     urgent: false,
@@ -304,23 +237,20 @@ function requestOf(n: Pick<NeedsYou, "kind" | "text" | "tool" | "options">): str
 }
 
 /**
- * One notice to the lead when one of its own helpers (one it gave an open task, or started) starts waiting on the person. A session that is neither is not the
- * lead's business, and the notice would wake it for nothing. Addressed to `lead`, so it moves with the role in a swap; kept while the lead
- * is away.
+ * One note to a helper's starter whose window cannot show a question box: the helper waits for
+ * the person, who answers on Conveno's screen.
  */
-function tellLead(
+function tellStarter(
   daemon: Daemon,
-  row: { id: string; name: string; cli: string; spawnedBy?: string },
+  row: { id: string; name: string; cli: string },
   need: NeedsYou,
+  starter: SessionId,
 ): void {
-  const lead = orchestratorNow(daemon);
-  if (lead === null || lead === row.id) return;
-  if (giverOf(daemon, row) !== lead) return;
   const who = cliDescriptor(row.cli)?.name ?? row.cli;
   sendNotice(
     daemon,
-    lead,
-    `${who} (${row.name}) is waiting for you: ${noticeLine(need)} Only the user can answer it, on Conveno's screen or in that window. Don't answer it yourself.`,
+    starter,
+    `${who} (${row.name}) is waiting for the user: ${noticeLine(need)} Only the user can answer it, on Conveno's screen. Don't answer it yourself.`,
   );
 }
 
@@ -363,7 +293,7 @@ export function needsClear(daemon: Daemon, p: IpcParams<"needs.clear">) {
   return { cleared };
 }
 
-/** The person answers, on Conveno's screen or in the question box in a lead's window. */
+/** The person answers, on Conveno's screen or in the question box in a starter's window. */
 export function needsAnswer(daemon: Daemon, conn: Conn, p: IpcParams<"needs.answer">) {
   if (p.via === "tui") requireCli(conn, "answer for the person");
   else requireMcp(conn, "answer from a question box");
@@ -376,7 +306,7 @@ export function needsAnswer(daemon: Daemon, conn: Conn, p: IpcParams<"needs.answ
     );
   }
   let answeredIn: string | undefined;
-  if (p.via === "lead-form") {
+  if (p.via === "box") {
     // Only the box this connection opened for this need, still open, and once.
     const pres = p.presentationId ? daemon.presentations.get(p.presentationId) : undefined;
     // The question is still open but its box is not known here: Conveno restarted (boxes are kept
@@ -508,7 +438,7 @@ const askerOf = (daemon: Daemon, id: string) => {
   return r ? { sessionId: r.id, name: r.name, cli: r.cli } : undefined;
 };
 
-/** A lead's MCP server asks for the next need to show the person as a question box. */
+/** A starter's MCP server asks for the next need to show the person as a question box. */
 export function needsPresent(daemon: Daemon, conn: Conn, p: IpcParams<"needs.present">) {
   requireMcp(conn, "show a question box");
   requireOnline(daemon, p.sessionId);
@@ -604,7 +534,7 @@ export function forgetNeeds(
   dropNeeds(daemon, sessionId);
   // Its window can no longer show question boxes. A session that only went offline keeps what its
   // window could do: Codex starts its MCP server on the first Conveno tool call, so a resumed
-  // window says nothing until the lead's first call, and the note that asks for `show_need` is
+  // window says nothing until its first call, and the note that asks for `show_need` is
   // what makes that call. A session that is gone for good, or one that ended, forgets it.
   if (!opts.keepForms) daemon.forms.delete(sessionId);
   for (const [k, pres] of daemon.presentations) {

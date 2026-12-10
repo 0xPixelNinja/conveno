@@ -1,13 +1,7 @@
-import { type CliKind, isLeadAlias, RpcErrorCode, SessionId, toolNamedBy } from "@conveno/protocol";
-import {
-  ConvenoError,
-  endedRecipientMessage,
-  NO_ORCHESTRATOR_MESSAGE,
-  unknownRecipientMessage,
-} from "./errors.js";
+import { type CliKind, RpcErrorCode, SessionId, toolNamedBy } from "@conveno/protocol";
+import { ConvenoError, endedRecipientMessage, unknownRecipientMessage } from "./errors.js";
 import { isOnline } from "./liveness.js";
 import type { NamedSession } from "./naming.js";
-import { effectiveHolder } from "./orchestrator.js";
 
 /** Is the session here right now (not away, not offline)? */
 export const isPresent = (s: Pick<NamedSession, "status" | "awaySince">): boolean =>
@@ -30,7 +24,7 @@ const TOOL_TITLE: Record<CliKind, string> = {
 };
 
 /**
- * Resolve a recipient (`lead`, `orchestrator`, session id or session name) to a session. Away and
+ * Resolve a recipient (session id or session name) to a session. Away and
  * offline sessions are recipients too: their mail is kept until they are back. Only a session that
  * ended for good, or none, is an error. A name used by several sessions means the present one,
  * else the newest. `sessions` is oldest first. An exact name or id always wins; else a tool's name
@@ -40,14 +34,8 @@ const TOOL_TITLE: Record<CliKind, string> = {
 export function resolveRecipient(
   to: string,
   sessions: readonly NamedSession[],
-  holder: SessionId | null,
   fromId?: SessionId,
 ): NamedSession {
-  if (isLeadAlias(to)) {
-    const h = effectiveHolder(holder, sessions);
-    if (!h) throw new ConvenoError(RpcErrorCode.NotFound, NO_ORCHESTRATOR_MESSAGE);
-    return h;
-  }
   const byId = SessionId.safeParse(to).success ? sessions.find((s) => s.id === to) : undefined;
   if (byId) {
     if (byId.retired === true) {

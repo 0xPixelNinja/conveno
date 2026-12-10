@@ -32,6 +32,7 @@ export interface SessionRow {
   status: SessionStatus;
   statusText?: string;
   deliveryTier: DeliveryTier;
+  /** The session that started it with `spawn_session` (`Session.startedBy`). */
   spawnedBy?: SessionId;
   spawned: boolean;
   spawnDepth: number;
@@ -45,10 +46,6 @@ export interface SessionRow {
   variant?: "app";
   /** Missed its heartbeats since then (`Session.awaySince`). */
   awaySince?: string;
-  /** Who it reports to (`Session.reportsTo`). */
-  reportsTo?: SessionId;
-  /** Its spawner held the lead role when it started it: a swap hands it to the new lead. */
-  spawnedAsLead?: boolean;
   /** Ended for good (a Codex SessionEnd, an ACP host that exited): never adopted or revived. */
   retiredAt?: string;
   startedAt: string;
@@ -185,9 +182,9 @@ export const MIGRATIONS: Migration[] = [
     `,
   },
   {
-    // A stable identity and a durable lead: away instead of offline, who a helper reports to, a
-    // retired mark that survives a restart, the lead's epoch, aliases for merged ids, and the
-    // person's open questions and done watches, which used to live in memory only.
+    // A stable identity: away instead of offline, a retired mark that survives a restart, aliases
+    // for merged ids, and the person's open questions and done watches, which used to live in
+    // memory only.
     name: "010_lead_identity",
     sql: `
       ALTER TABLE sessions ADD COLUMN away_since TEXT;
@@ -218,14 +215,40 @@ export const MIGRATIONS: Migration[] = [
     `,
   },
   {
-    // The tasks a lead gave its helpers stay open across a restart, so a result that comes after
-    // one still reaches the lead.
+    // Open tasks kept across a restart (dropped by 012).
     name: "011_open_tasks",
     sql: `
       CREATE TABLE open_tasks (
         session_id TEXT PRIMARY KEY,
         json TEXT NOT NULL
       );
+    `,
+  },
+  {
+    // No session holds a computer-wide role and no task results are kept. Mail that only made
+    // sense with them goes, mail sent to a role name is readdressed to the session holding it, so
+    // every row still parses. Helpers keep their whole last answer for the app.
+    name: "012_peer_model",
+    sql: `
+      DROP TABLE orchestrator;
+      DROP TABLE open_tasks;
+      ALTER TABLE sessions DROP COLUMN spawned_as_lead;
+      ALTER TABLE sessions DROP COLUMN reports_to;
+      DELETE FROM mailbox WHERE message_id IN (
+        SELECT id FROM messages WHERE json_extract(json, '$.kind') = 'system'
+          AND (json_extract(json, '$.body.event') LIKE 'orchestrator.%'
+               OR json_extract(json, '$.body.event') = 'permission.asked'));
+      DELETE FROM mailbox WHERE message_id IN (
+        SELECT id FROM messages WHERE json_extract(json, '$.to') = 'you'
+          AND json_extract(json, '$.result') IS NOT NULL);
+      UPDATE messages SET json = json_set(json, '$.to',
+          (SELECT b.session_id FROM mailbox b WHERE b.message_id = messages.id LIMIT 1))
+        WHERE json_extract(json, '$.to') IN ('lead', 'orchestrator', '@reports-to')
+          AND EXISTS (SELECT 1 FROM mailbox b WHERE b.message_id = messages.id);
+      DELETE FROM messages WHERE json_extract(json, '$.to') IN ('lead', 'orchestrator', '@reports-to');
+      DELETE FROM messages WHERE id NOT IN (SELECT message_id FROM mailbox);
+      UPDATE needs SET json = json_remove(json, '$.askIn');
+      CREATE TABLE helper_answers (session_id TEXT PRIMARY KEY, json TEXT NOT NULL);
     `,
   },
 ];
@@ -293,16 +316,13 @@ function toSessionRow(r: Row): SessionRow {
   if (r.variant === "app") row.variant = "app";
   const away = str(r.away_since);
   if (away !== undefined) row.awaySince = away;
-  const reportsTo = str(r.reports_to);
-  if (reportsTo !== undefined) row.reportsTo = reportsTo as SessionId;
-  if (r.spawned_as_lead === 1) row.spawnedAsLead = true;
   const retired = str(r.retired_at);
   if (retired !== undefined) row.retiredAt = retired;
   return row;
 }
 
 /** Wire-format session for a stored row. */
-export function toSession(row: SessionRow, isOrchestrator: boolean, unreadCount?: number): Session {
+export function toSession(row: SessionRow, unreadCount?: number): Session {
   const s: Session = {
     id: row.id,
     name: row.name,
@@ -310,7 +330,6 @@ export function toSession(row: SessionRow, isOrchestrator: boolean, unreadCount?
     deviceId: row.deviceId,
     cwd: row.cwd,
     status: row.status,
-    isOrchestrator,
     deliveryTier: row.deliveryTier,
     spawned: row.spawned,
     spawnDepth: row.spawnDepth,
@@ -329,11 +348,10 @@ export function toSession(row: SessionRow, isOrchestrator: boolean, unreadCount?
   if (row.hostPid !== undefined) s.hostPid = row.hostPid;
   if (row.hostPids !== undefined) s.hostPids = row.hostPids;
   if (row.statusText !== undefined) s.statusText = row.statusText;
-  if (row.spawnedBy !== undefined) s.spawnedBy = row.spawnedBy;
+  if (row.spawnedBy !== undefined) s.startedBy = row.spawnedBy;
   if (row.nativeId !== undefined) s.nativeId = row.nativeId;
   if (row.variant !== undefined) s.variant = row.variant;
   if (row.awaySince !== undefined && row.status !== "offline") s.awaySince = row.awaySince;
-  if (row.reportsTo !== undefined) s.reportsTo = row.reportsTo;
   return s;
 }
 
@@ -437,8 +455,8 @@ export class Store {
     this.run(
       `INSERT INTO sessions (id, name, cli, cli_version, device_id, cwd, repo_root, repo_remote_hash,
         pid, host_pid, host_pids, status, status_text, delivery_tier, spawned_by, spawned, spawn_depth,
-        auto_runs, turn_hops, started_at, last_seen_at, variant, reports_to, spawned_as_lead, native_id)
-       VALUES (?, ?, ?,?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        auto_runs, turn_hops, started_at, last_seen_at, variant, native_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       s.id,
       s.name,
       s.cli,
@@ -461,8 +479,6 @@ export class Store {
       s.startedAt,
       s.lastSeenAt,
       s.variant ?? null,
-      s.reportsTo ?? null,
-      s.spawnedAsLead ? 1 : 0,
       s.nativeId ?? null,
     );
   }
@@ -495,7 +511,7 @@ export class Store {
       variant?: "app";
       /** `null` clears these. */
       awaySince?: string | null;
-      reportsTo?: string | null;
+      spawnedBy?: string;
       retiredAt?: string | null;
       hostPid?: number | null;
       hostPids?: number[] | null;
@@ -508,9 +524,9 @@ export class Store {
       sets.push("away_since = ?");
       vals.push(fields.awaySince);
     }
-    if (fields.reportsTo !== undefined) {
-      sets.push("reports_to = ?");
-      vals.push(fields.reportsTo);
+    if (fields.spawnedBy !== undefined) {
+      sets.push("spawned_by = ?");
+      vals.push(fields.spawnedBy);
     }
     if (fields.retiredAt !== undefined) {
       sets.push("retired_at = ?");
@@ -576,30 +592,6 @@ export class Store {
     this.run(`UPDATE sessions SET ${sets.join(", ")} WHERE id = ?`, ...vals, id);
   }
 
-  /* ---- orchestrator ---- */
-
-  holder(): SessionId | null {
-    const r = this.all("SELECT session_id FROM orchestrator WHERE slot = 1")[0];
-    return (str(r?.session_id) as SessionId | undefined) ?? null;
-  }
-
-  /** Change the holder. A real change bumps the epoch and records when and how. */
-  setHolder(id: SessionId | null, via = "unknown", at = new Date().toISOString()): void {
-    if (this.holder() === id) return;
-    this.run(
-      "UPDATE orchestrator SET session_id = ?, epoch = epoch + 1, assigned_at = ?, assigned_via = ? WHERE slot = 1",
-      id,
-      at,
-      via,
-    );
-  }
-
-  /** Grows with every change of holder. */
-  leadEpoch(): number {
-    const r = this.all("SELECT epoch FROM orchestrator WHERE slot = 1")[0];
-    return num(r?.epoch) ?? 0;
-  }
-
   /* ---- aliases ---- */
 
   /** Messages and references to `oldId` reach `newId` until `until`. */
@@ -660,22 +652,19 @@ export class Store {
     }));
   }
 
-  /** Keep the open tasks of one helper (JSON). An empty list removes them. */
-  saveTasks(sessionId: string, json: string | undefined): void {
-    if (json === undefined) this.run("DELETE FROM open_tasks WHERE session_id = ?", sessionId);
-    else
-      this.run(
-        "INSERT INTO open_tasks (session_id, json) VALUES (?, ?) ON CONFLICT(session_id) DO UPDATE SET json = excluded.json",
-        sessionId,
-        json,
-      );
+  /** Keep a helper's last answer (JSON), replacing the one before. */
+  saveAnswer(sessionId: string, json: string): void {
+    this.run(
+      "INSERT INTO helper_answers (session_id, json) VALUES (?, ?) ON CONFLICT(session_id) DO UPDATE SET json = excluded.json",
+      sessionId,
+      json,
+    );
   }
 
-  allTasks(): { sessionId: string; json: string }[] {
-    return this.all("SELECT session_id, json FROM open_tasks").map((r) => ({
-      sessionId: r.session_id as string,
-      json: r.json as string,
-    }));
+  answerOf(sessionId: string): string | undefined {
+    return str(
+      this.all("SELECT json FROM helper_answers WHERE session_id = ?", sessionId)[0]?.json,
+    );
   }
 
   /* ---- messages and mailbox ---- */
@@ -705,23 +694,6 @@ export class Store {
     return this.all("SELECT 1 AS x FROM messages WHERE id = ?", id).length > 0;
   }
 
-  /**
-   * How many messages `from` sent `to` at or after `since` (ISO), other than results the daemon
-   * posted for it and daemon notices.
-   */
-  sentSince(from: string, to: string, since: string): number {
-    const r = this.all(
-      `SELECT COUNT(*) AS n FROM mailbox b JOIN messages m ON m.id = b.message_id
-       WHERE b.session_id = ? AND json_extract(m.json, '$.from') = ?
-         AND json_extract(m.json, '$.kind') != 'system'
-         AND json_extract(m.json, '$.result') IS NULL AND b.queued_at >= ?`,
-      to,
-      from,
-      since,
-    )[0];
-    return (num(r?.n) ?? 0) as number;
-  }
-
   /** Move every mailbox entry of `from` to `to`. An entry `to` already has stays as it is. */
   moveMailbox(from: string, to: string): void {
     this.run("UPDATE OR IGNORE mailbox SET session_id = ? WHERE session_id = ?", to, from);
@@ -735,23 +707,11 @@ export class Store {
     );
   }
 
-  /** Move some unread entries of `from` to `to`, keeping their order and hops. */
-  moveEntries(from: string, to: string, ids: readonly string[]): void {
-    for (const id of ids) {
-      this.run(
-        "UPDATE OR IGNORE mailbox SET session_id = ? WHERE session_id = ? AND message_id = ?",
-        to,
-        from,
-        id,
-      );
-    }
-  }
-
   /** Remove a session, its mailbox, and any message no mailbox refers to any more. */
   deleteSession(id: string): void {
     this.run("DELETE FROM needs WHERE session_id = ?", id);
     this.run("DELETE FROM done_watch WHERE target = ? OR watcher = ?", id, id);
-    this.run("DELETE FROM open_tasks WHERE session_id = ?", id);
+    this.run("DELETE FROM helper_answers WHERE session_id = ?", id);
     this.run("DELETE FROM mailbox WHERE session_id = ?", id);
     this.run("DELETE FROM messages WHERE id NOT IN (SELECT message_id FROM mailbox)");
     this.run("DELETE FROM sessions WHERE id = ?", id);
@@ -774,22 +734,6 @@ export class Store {
       message: Message.parse(JSON.parse(r.json as string)),
       recipient: r.session_id as SessionId,
     }));
-  }
-
-  /** Who last sent `sessionId` a message: a session, never the owner or the daemon. */
-  lastSenderTo(sessionId: string, daemonId: string): SessionId | undefined {
-    const r = this.all(
-      `SELECT json_extract(m.json, '$.from') AS sender FROM mailbox b
-       JOIN messages m ON m.id = b.message_id
-       WHERE b.session_id = ? AND json_extract(m.json, '$.kind') != 'system'
-         AND json_extract(m.json, '$.from') NOT IN (?, ?, ?)
-       ORDER BY b.queued_at DESC, b.rowid DESC LIMIT 1`,
-      sessionId,
-      OWNER_SESSION_ID,
-      daemonId,
-      sessionId,
-    )[0];
-    return typeof r?.sender === "string" ? (r.sender as SessionId) : undefined;
   }
 
   /**

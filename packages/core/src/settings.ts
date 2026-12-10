@@ -15,10 +15,6 @@ export interface Settings {
    */
   acpAdapterNpx?: boolean;
   /**
-   * The CLI that should be the lead when it starts and nobody leads. Set by `conveno setup --lead`.
-   */
-  leadCli?: CliKind;
-  /**
    * The AI tools the user chose in setup. Conveno acts on these and no others. Written only by the
    * setup (the app's onboarding or `conveno setup --cli`). Absent on installs from before the
    * choice was saved: the CLI then derives it from the tools that already have Conveno's setup.
@@ -34,11 +30,6 @@ export interface Settings {
    * commands are asked. `full`: anything, no questions. Unset means `full`.
    */
   workerAccess?: WorkerAccess;
-  /**
-   * May the lead answer a background helper's permission requests (`answer_permission`)? Unset
-   * means no: only the person answers, from Conveno's screen.
-   */
-  leadAnswersHelpers?: boolean;
   /** What happens to a helper's request nobody answered in time. Unset means `deny`. */
   workerUnanswered?: WorkerUnanswered;
   /**
@@ -108,9 +99,6 @@ export function readSettings(path: string): Settings {
     const o = v as Record<string, unknown>;
     return {
       ...(typeof o.acpAdapterNpx === "boolean" ? { acpAdapterNpx: o.acpAdapterNpx } : {}),
-      ...(typeof o.leadCli === "string" && (CLI_KINDS as readonly string[]).includes(o.leadCli)
-        ? { leadCli: o.leadCli as CliKind }
-        : {}),
       ...(Array.isArray(o.tools)
         ? {
             tools: [
@@ -145,9 +133,6 @@ export function readSettings(path: string): Settings {
         ? { workerUnanswered: o.workerUnanswered as WorkerUnanswered }
         : {}),
       ...(typeof o.updateCheck === "boolean" ? { updateCheck: o.updateCheck } : {}),
-      ...(typeof o.leadAnswersHelpers === "boolean"
-        ? { leadAnswersHelpers: o.leadAnswersHelpers }
-        : {}),
       ...(Object.keys(parseWorkerModels(o.workerModels)).length > 0
         ? { workerModels: parseWorkerModels(o.workerModels) }
         : {}),
@@ -156,6 +141,9 @@ export function readSettings(path: string): Settings {
     return {};
   }
 }
+
+/** Keys older versions wrote that mean nothing now. The next write drops them. */
+const RETIRED_KEYS = ["leadCli", "leadAnswersHelpers"];
 
 /** Merge a change into the settings file, mode 0600. */
 export function writeSettings(path: string, patch: SettingsPatch): void {
@@ -170,7 +158,9 @@ export function writeSettings(path: string, patch: SettingsPatch): void {
   }
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   const next: Record<string, unknown> = { ...current, ...patch };
-  for (const [k, v] of Object.entries(next)) if (v === null) delete next[k];
+  for (const [k, v] of Object.entries(next)) {
+    if (v === null || RETIRED_KEYS.includes(k)) delete next[k];
+  }
   writeFileSync(path, `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600 });
   try {
     chmodSync(path, 0o600);

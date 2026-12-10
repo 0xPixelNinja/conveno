@@ -50,7 +50,7 @@ export const ACCOUNT_TEXT: Partial<Record<AccountErrorCode, string>> = {
 };
 
 /** Why the link to other computers is off, by relay state, in the app's words. */
-export const RELAY_TEXT: Partial<Record<RelayState, string>> = {
+const RELAY_TEXT: Partial<Record<RelayState, string>> = {
   logged_out: "You're not signed in. Sign in from Other computers.",
   unpaired: "This computer isn't linked yet. Open Other computers to link it.",
   device_limit: "Free links 2 computers. Pro links as many as you like.",
@@ -71,24 +71,16 @@ export function reasonOf(e: unknown, fallback = "That did not work."): string {
   return line ? line : fallback;
 }
 
-/** How long the lead is away or closed before the banner shows. */
-export const LEAD_AWAY_MS = 120_000;
-
-/** The session's window is closed (only the lead stays on the map then). */
-export const isClosed = (s: Pick<Session, "status">): boolean => s.status === "offline";
+/** The session's window is closed. */
+const isClosed = (s: Pick<Session, "status">): boolean => s.status === "offline";
 
 /** The session missed its heartbeats and has not come back; its window may still be open. */
-export const isAway = (s: Pick<Session, "status" | "awaySince">): boolean =>
+const isAway = (s: Pick<Session, "status" | "awaySince">): boolean =>
   !isClosed(s) && s.awaySince !== undefined;
 
 /** The session is away or closed: dimmed on the map. */
 export const isGone = (s: Pick<Session, "status" | "awaySince">): boolean =>
   isClosed(s) || isAway(s);
-
-/** "lead, away" or "lead, closed" for the lead that is not here; plain "lead" otherwise. */
-export function leadBadge(s: Pick<Session, "status" | "awaySince">): string {
-  return isClosed(s) ? "lead, closed" : isAway(s) ? "lead, away" : "lead";
-}
 
 /**
  * What the banner says when a limit stopped a session: who, why, and how to go on. Plain words;
@@ -108,44 +100,6 @@ export function limitBannerText(
   return `${who} stopped waking itself: ${why}. ${go}, or raise the limit in Settings.`;
 }
 
-/** Since when the lead is not here, in epoch milliseconds. */
-export function awayFor(
-  s: Pick<Session, "status" | "awaySince" | "lastSeenAt">,
-): number | undefined {
-  if (!isGone(s)) return undefined;
-  const t = Date.parse(s.awaySince ?? s.lastSeenAt);
-  return Number.isNaN(t) ? undefined : t;
-}
-
-/**
- * "codex-api leads now. 3 helpers, 2 open tasks, 1 question and 2 unread reports moved to it."
- * Parts that are zero are left out.
- */
-export function swapText(swap: {
-  name: string;
-  helpers: number;
-  messages: number;
-  tasks?: number;
-  needs?: number;
-}): string {
-  const one = (n: number, a: string, b: string) => `${n} ${n === 1 ? a : b}`;
-  const parts = [
-    ...(swap.helpers > 0 ? [one(swap.helpers, "helper", "helpers")] : []),
-    ...((swap.tasks ?? 0) > 0 ? [one(swap.tasks ?? 0, "open task", "open tasks")] : []),
-    ...((swap.needs ?? 0) > 0 ? [one(swap.needs ?? 0, "question", "questions")] : []),
-    ...(swap.messages > 0
-      ? [`${swap.messages} unread ${swap.messages === 1 ? "report" : "reports"}`]
-      : []),
-  ];
-  const lead = `${swap.name} leads now.`;
-  if (parts.length === 0) return lead;
-  const list =
-    parts.length === 1
-      ? parts[0]
-      : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
-  return `${lead} ${list} moved to it.`;
-}
-
 /**
  * The state of a session in one or two words: working, idle, waking up, when you type, waiting for
  * you. A message waits for "waking up" only when something can wake the session; one that cannot
@@ -153,20 +107,28 @@ export function swapText(swap: {
  */
 export function stateWord(
   s: Pick<Session, "status" | "unreadCount" | "unreadQuiet" | "wakeable" | "needsYou"> &
-    Partial<Pick<Session, "awaitsFirstMessage">>,
+    Partial<Pick<Session, "awaitsFirstMessage" | "waitingForYou">>,
 ): string {
   if (s.status === "busy") return "working";
-  if (s.status === "waiting_on_question" || (s.needsYou?.length ?? 0) > 0) return "waiting for you";
+  if (s.status === "waiting_on_question" || (s.needsYou?.length ?? 0) > 0 || s.waitingForYou) {
+    return "waiting for you";
+  }
   // Messages sent "record only" wake no one: they are only unread.
   if ((s.unreadCount ?? 0) - (s.unreadQuiet ?? 0) <= 0) return "idle";
   if (s.awaitsFirstMessage) return "waits for its first message";
   return s.wakeable === false ? "when you type" : "waking up";
 }
 
-/** The session is waiting for you: a question, or a tool call it needs permission for. */
-export function needsYou(s: Pick<Session, "status" | "statusText" | "needsYou">): boolean {
+/**
+ * The session is waiting for you: a question, a tool call it needs permission for, or a session
+ * on another computer that waits for you there.
+ */
+export function needsYou(
+  s: Pick<Session, "status" | "statusText" | "needsYou"> & Partial<Pick<Session, "waitingForYou">>,
+): boolean {
   return (
     (s.needsYou?.length ?? 0) > 0 ||
+    s.waitingForYou === true ||
     s.status === "waiting_on_question" ||
     /^waiting for (permission|you)/i.test(s.statusText ?? "")
   );
@@ -177,10 +139,20 @@ export function wasDenied(s: Pick<Session, "statusText">): boolean {
   return /^denied\b/i.test(s.statusText ?? "");
 }
 
+/** One word for the table's STATE and for counting helpers by it. */
+export function stateGroup(s: Parameters<typeof stateText>[0]): string {
+  if (wasDenied(s)) return "denied";
+  if (needsYou(s)) return "needs you";
+  if (isClosed(s)) return "closed";
+  if (isAway(s)) return "away";
+  return stateWord(s);
+}
+
 /**
- * What the STATE column says: the session's own status text when it has one ("waiting for
- * permission: pnpm test", "denied: rm -rf dist", "working · reviewing api/auth"), else the state
- * word, with the unread count while a message waits.
+ * What the STATE column says: one plain word ("working", "idle", "closed", "waking up · 1
+ * unread"), with detail only when the person must act: the session's own text for a permission
+ * request, a question or a denial. `doing` adds what the session says it is doing (the detail
+ * view, not the table).
  */
 export function stateText(
   s: Pick<
@@ -193,21 +165,30 @@ export function stateText(
     | "needsYou"
     | "wakeStopped"
   > &
-    Partial<Pick<Session, "deliveryTier" | "awaySince" | "awaitsFirstMessage">>,
+    Partial<
+      Pick<
+        Session,
+        "deliveryTier" | "awaySince" | "awaitsFirstMessage" | "waitingForYou" | "deviceName"
+      >
+    >,
   now: number = Date.now(),
+  doing = false,
 ): string {
   if (s.needsYou && s.needsYou.length > 0) return needsText(s.needsYou);
+  if (s.waitingForYou) return `waiting for you on ${s.deviceName ?? "that computer"}`;
   if (isClosed(s)) return "closed";
   const since = s.awaySince ? Date.parse(s.awaySince) : Number.NaN;
   if (!Number.isNaN(since)) return `away since ${clock(since, now)}`;
   if (s.wakeStopped && s.status !== "busy")
-    return wakeStopText(s.wakeStopped.reason, s.deliveryTier);
+    return doing
+      ? wakeStopText(s.wakeStopped.reason, s.deliveryTier)
+      : `paused · ${s.wakeStopped.reason === "hourly" ? "hourly limit" : "back-and-forth limit"}`;
   const word = stateWord(s);
   const text = s.statusText?.trim() ?? "";
   if (needsYou(s) || wasDenied(s)) return text || word;
   const unread = s.unreadCount ?? 0;
   const tail = unread > 0 && s.status !== "busy" ? ` · ${unread} unread` : "";
-  if (!text || text === word) return `${word}${tail}`;
+  if (!doing || !text || text === word) return `${word}${tail}`;
   return `${word} · ${text}${tail}`;
 }
 

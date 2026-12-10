@@ -1,8 +1,4 @@
-import {
-  FROM_CONVENO_PLAIN_NOTICE,
-  NO_ORCHESTRATOR_MESSAGE,
-  NOT_FROM_USER_NOTICE,
-} from "@conveno/core";
+import { peerNotice } from "@conveno/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   type DaemonProc,
@@ -63,14 +59,14 @@ describe("three sessions on one daemon", () => {
     expect(onlyCodex.text).not.toContain(nameB);
   });
 
-  it("send by name arrives framed as not from the user", async () => {
+  it("send by name arrives framed as from another session", async () => {
     const sent = await a.call("send", { to: nameB, text: "please review the parser" });
     expect(sent.isError).toBe(false);
     expect(sent.text).toContain(nameB);
 
     const inbox = await b.call("inbox");
     expect(inbox.text).toContain(`Message from ${nameA} (claude)`);
-    expect(inbox.text).toContain(NOT_FROM_USER_NOTICE);
+    expect(inbox.text).toContain(peerNotice(nameA));
     expect(inbox.text).toContain("please review the parser");
     expect(inbox.text).toContain("Unread remaining: 0");
 
@@ -78,43 +74,10 @@ describe("three sessions on one daemon", () => {
     expect((await b.call("inbox")).text).toContain("No new messages");
   });
 
-  it("send to orchestrator with no holder fails with the fix in the text", async () => {
-    const r = await a.call("send", { to: "orchestrator", text: "anyone?" });
-    expect(r.isError).toBe(true);
-    expect(r.text).toBe(NO_ORCHESTRATOR_MESSAGE);
-  });
-
   it("send to an unknown name fails with a pointer to list_sessions", async () => {
     const r = await a.call("send", { to: "nobody@nowhere-9", text: "hi" });
     expect(r.isError).toBe(true);
     expect(r.text).toContain("list_sessions");
-  });
-
-  it("orchestrate takes the role and send to orchestrator reaches the holder", async () => {
-    const o = await c.call("orchestrate");
-    expect(o.isError).toBe(false);
-    expect(o.text).toContain("no previous holder");
-
-    const list = await a.call("list_sessions");
-    const row = list.text.split("\n").find((l) => l.startsWith(nameC));
-    expect(row).toMatch(/\byes\b/);
-
-    const sent = await a.call("send", { to: "orchestrator", text: "need a decision" });
-    expect(sent.isError).toBe(false);
-    expect(sent.text).toContain(nameC);
-    const inbox = await c.call("inbox");
-    expect(inbox.text).toContain("need a decision");
-  });
-
-  it("orchestrate handover sends system messages to old and new holder", async () => {
-    const o = await b.call("orchestrate");
-    expect(o.text).toContain(`Previous holder: ${nameC}`);
-
-    const oldHolder = await c.call("inbox", { unread_only: false });
-    expect(oldHolder.text).toContain("Note from Conveno");
-    expect(oldHolder.text).toContain(FROM_CONVENO_PLAIN_NOTICE);
-    const newHolder = await b.call("inbox", { unread_only: false });
-    expect(newHolder.text).toContain("Note from Conveno");
   });
 
   it("urgent messages are read before normal ones, and ack works", async () => {

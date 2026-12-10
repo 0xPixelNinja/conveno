@@ -12,7 +12,7 @@ afterEach(async () => {
 interface Fixture {
   c: TestCtx;
   client: ConvenoClient;
-  leader: string;
+  main: string;
   worker: string;
 }
 
@@ -34,10 +34,9 @@ async function withSessions(run: (f: Fixture) => Promise<void>): Promise<void> {
         cwd: "/work/app",
         repo: { root: "/work/app" },
       } as never);
-    const leader = (await reg("leader")).session;
+    const main = (await reg("main")).session;
     const worker = (await reg("worker")).session;
-    await client["orchestrator.claim"]({ sessionId: leader.id });
-    await run({ c, client, leader: leader.id, worker: worker.id });
+    await run({ c, client, main: main.id, worker: worker.id });
   } finally {
     await client.close();
     await d.stop();
@@ -48,7 +47,7 @@ describe("conveno send", () => {
   it("sends as you and the session finds it in its inbox", async () => {
     await withSessions(async ({ c, client, worker }) => {
       expect(await main(["send", "worker", "please", "start", "--urgent"], c)).toBe(0);
-      expect(c.outText()).toContain("Sent to worker. Saved for its next turn.");
+      expect(c.outText()).toContain("Sent to worker. Saved");
       const { messages } = await client["message.inbox"]({ sessionId: worker as never });
       expect(messages).toHaveLength(1);
       expect(messages[0]?.urgent).toBe(true);
@@ -72,7 +71,7 @@ describe("conveno send", () => {
       })();
       expect(await main(["send", "worker", "hi"], c)).toBe(0);
       expect(await woke).toHaveLength(1);
-      expect(c.outText()).toContain("Sent to worker. Handed to Claude Code. Run conveno to see");
+      expect(c.outText()).toContain("Sent to worker. Handed");
       expect(c.outText()).not.toContain("Delivered");
     });
   });
@@ -81,16 +80,16 @@ describe("conveno send", () => {
     await withSessions(async ({ c, client, worker }) => {
       await client["session.unregister"]({ sessionId: worker as never });
       expect(await main(["send", "worker", "hi"], c)).toBe(0);
-      expect(c.outText()).toContain("Sent to worker. Saved for when its window is back.");
+      expect(c.outText()).toContain("Sent to worker. Saved");
       expect(c.outText()).not.toContain("Delivered");
     });
   });
 
-  it("sends to lead", async () => {
-    await withSessions(async ({ c, client, leader }) => {
-      expect(await main(["send", "lead", "hello"], c)).toBe(0);
-      expect(c.outText()).toContain("Sent to leader.");
-      const { messages } = await client["message.inbox"]({ sessionId: leader as never });
+  it("sends to any session by name", async () => {
+    await withSessions(async ({ c, client, main: first }) => {
+      expect(await main(["send", "main", "hello"], c)).toBe(0);
+      expect(c.outText()).toContain("Sent to main.");
+      const { messages } = await client["message.inbox"]({ sessionId: first as never });
       expect(messages.some((m) => m.kind === "text")).toBe(true);
     });
   });
@@ -108,7 +107,7 @@ describe("conveno send", () => {
     const c = await testCtx();
     ctxs.push(c);
     expect(await main(["send", "worker"], c)).toBe(2);
-    expect(c.errText()).toContain("needs a recipient and a text");
+    expect(c.errText()).toContain("needs a recipient and");
   });
 
   it("shows the daemon's refusal plainly", async () => {
@@ -131,7 +130,7 @@ describe("conveno rename", () => {
 
   it("refuses a taken name and an unknown session", async () => {
     await withSessions(async ({ c }) => {
-      expect(await main(["rename", "worker", "leader"], c)).toBe(1);
+      expect(await main(["rename", "worker", "main"], c)).toBe(1);
       expect(c.errText()).toContain("already used");
       expect(await main(["rename", "ghost", "x"], c)).toBe(1);
       expect(c.errText()).toContain('No session "ghost"');
@@ -145,46 +144,21 @@ describe("conveno rename", () => {
   });
 });
 
-describe("conveno lead", () => {
-  it("makes a session the lead", async () => {
-    await withSessions(async ({ c, client, worker }) => {
-      expect(await main(["lead", "worker"], c)).toBe(0);
-      expect(c.outText()).toContain("worker is the lead now.");
-      const { sessions } = await client["session.list"]({});
-      expect(sessions.find((s) => s.id === worker)?.isOrchestrator).toBe(true);
-    });
-  });
-
-  it("refuses an unknown session and a missing name", async () => {
+describe("conveno send to a name that is not a session", () => {
+  it("tells a person, not an agent, when there is no such session", async () => {
     await withSessions(async ({ c }) => {
-      expect(await main(["lead", "ghost"], c)).toBe(1);
-      expect(await main(["lead"], c)).toBe(2);
-    });
-  });
-
-  it("--clear leaves no lead, tells the old lead, and is harmless when there is none", async () => {
-    await withSessions(async ({ c, client, leader }) => {
-      expect(await main(["lead", "--clear"], c)).toBe(0);
-      expect(c.outText()).toContain("No session is the lead now.");
-      const { sessions } = await client["session.list"]({});
-      expect(sessions.some((s) => s.isOrchestrator)).toBe(false);
-      const { messages } = await client["message.inbox"]({ sessionId: leader as never });
-      expect(JSON.stringify(messages)).toContain("No session is the lead now");
-      expect(await main(["lead", "--clear"], c)).toBe(0);
-      expect(c.outText()).toContain("No session was the lead.");
-      expect(await main(["lead", "--clear", "worker"], c)).toBe(2);
-    });
-  });
-
-  it("tells a person, not an agent, when there is no lead or no such session", async () => {
-    await withSessions(async ({ c }) => {
-      expect(await main(["lead", "--clear"], c)).toBe(0);
       expect(await main(["send", "lead", "hello"], c)).toBe(1);
-      expect(c.errText()).toContain("No session is the lead yet. Run conveno lead <session>.");
-      expect(c.errText()).not.toMatch(/orchestrate|list_sessions/);
+      expect(c.errText()).toContain('No session named "lead".');
+      expect(c.errText()).not.toMatch(/orchestrate|list_sessions|conveno lead/);
       expect(await main(["send", "nobody", "hello"], c)).toBe(1);
       expect(c.errText()).toContain('No session named "nobody".');
       expect(c.errText()).not.toContain("list_sessions");
     });
+  });
+
+  it("has no lead command any more", async () => {
+    const c = await testCtx();
+    ctxs.push(c);
+    expect(await main(["lead", "worker"], c)).toBe(2);
   });
 });

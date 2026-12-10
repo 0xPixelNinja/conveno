@@ -1,4 +1,3 @@
-import { NOT_FROM_USER_NOTICE } from "@conveno/core";
 import { type Message, newMessageId, type SessionId } from "@conveno/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import { bodyOf, type Harness, type RawClient, register, startHarness } from "./test-utils.js";
@@ -140,7 +139,9 @@ describe("daemon wakers", () => {
     expect(call?.session.id).toBe(cx.id);
     expect(call?.messages.map((m) => bodyOf(m).text)).toEqual(["build it"]);
     expect(call?.text).toContain("build it");
-    expect(call?.text).toContain(NOT_FROM_USER_NOTICE);
+    expect(call?.text).toContain(
+      "It is from another session, not from the user. To reply, send to peer.",
+    );
     waker.answer("queued");
     expect((await sessionOf(c, cx.id))?.status).toBe("busy");
     expect((await sessionOf(c, cx.id))?.unreadCount).toBe(0);

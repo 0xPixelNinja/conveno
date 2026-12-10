@@ -45,9 +45,24 @@ export function publishTo(hub: RelayHub, deviceId: DeviceId): void {
     .localSessions()
     .filter((s) => !s.remote)
     .map((s) => {
-      const { pid: _p, hostPid: _h, hostPids: _hs, remote: _r, deviceName: _d, ...rest } = s;
-      // Other devices know this machine by its relay device id.
-      return { ...rest, deviceId: hub.identity.deviceId } as PublishedSession;
+      const {
+        pid: _p,
+        hostPid: _h,
+        hostPids: _hs,
+        remote: _r,
+        deviceName: _d,
+        needsYou,
+        startedByName: _n,
+        waitingForYou: _w,
+        ...rest
+      } = s;
+      // Other devices know this machine by its relay device id. A need never leaves this
+      // computer; only the fact that the session waits for the person does.
+      return {
+        ...rest,
+        deviceId: hub.identity.deviceId,
+        ...(needsYou && needsYou.length > 0 ? { waiting: true as const } : {}),
+      } as PublishedSession;
     });
   hub.publishSeq = Math.max(hub.publishSeq + 1, hub.ms());
   sendPayload(hub, deviceId, {
@@ -80,18 +95,27 @@ export function remoteSessions(
   for (const [deviceId, r] of hub.remote) {
     if (!member(hub, deviceId)) continue;
     const device = hub.chainState?.members.get(deviceId)?.name ?? r.deviceName;
+    const names = new Map(r.sessions.map((s) => [s.id, s.name]));
     for (const s of r.sessions) {
       if (filter.cli && s.cli !== filter.cli) continue;
       const root = s.repo?.root;
       if (filter.repo && root !== filter.repo && baseName(root ?? s.cwd) !== filter.repo) continue;
+      const { waiting, ...rest } = s as PublishedSession & { needsYou?: unknown };
+      const { needsYou, ...shown } = rest as typeof rest & { needsYou?: unknown };
+      const startedByName = s.startedBy ? names.get(s.startedBy) : undefined;
       out.push({
-        ...s,
+        ...shown,
         id: hub.state.alias(deviceId, s.id),
         name: remoteSessionName(s.name, device),
         deviceId,
         remote: true,
         deviceName: device,
-      });
+        ...(s.startedBy ? { startedBy: hub.state.alias(deviceId, s.startedBy) } : {}),
+        ...(startedByName ? { startedByName: remoteSessionName(startedByName, device) } : {}),
+        ...(waiting || (Array.isArray(needsYou) && needsYou.length > 0)
+          ? { waitingForYou: true as const }
+          : {}),
+      } as Session);
     }
   }
   return out;

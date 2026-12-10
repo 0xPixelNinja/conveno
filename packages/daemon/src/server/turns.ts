@@ -26,7 +26,7 @@ import type { Conn, Daemon } from "./context.js";
 import { markRead, settleHeld } from "./delivery.js";
 import { targetDone } from "./done.js";
 import { emit, emitSession } from "./events.js";
-import { orchestratorNow } from "./lead.js";
+import { keepAnswer, postFinished, stopOrphanedHelpers } from "./helpers.js";
 import {
   chainHeld,
   countQuickWake,
@@ -37,7 +37,6 @@ import {
 } from "./loop.js";
 import { dropNeeds } from "./needs.js";
 import { observedNeedId } from "./observe.js";
-import { noteTypedTurn, postResult } from "./results.js";
 import { requireOnline, requireSession, touchHook, view } from "./sessions.js";
 import {
   clearInterrupted,
@@ -54,7 +53,7 @@ const RETIRED_LISTENERS_MAX = 64;
 /**
  * The user typed a prompt: the session is busy, and messages it sends start a new chain (0 hops).
  * A `continuation` keeps the session busy for what Conveno itself asked of it: nothing the person
- * typed, so no person turn is noted (its end reports nothing to the lead).
+ * typed, so the person's limit counters do not start over.
  */
 export function turnStart(
   daemon: Daemon,
@@ -79,11 +78,8 @@ export function turnStart(
   markRead(daemon, sessionId, woken);
   daemon.woken.delete(sessionId);
   clearInterrupted(daemon, sessionId);
-  if (!fromWake && !continuation) {
-    personTyped(daemon, sessionId);
-    // Typed while a turn runs: Claude Code holds the prompt and runs it after the turn's result.
-    noteTypedTurn(daemon, sessionId, row.status === "busy");
-  }
+  daemon.finishedSent.delete(sessionId);
+  if (!fromWake && !continuation) personTyped(daemon, sessionId);
   daemon.store.updateSession(
     sessionId,
     fromWake ? { status: "busy" } : { status: "busy", turnHops: 0 },
@@ -114,14 +110,16 @@ export function continueWith(
   endOfTurn: boolean,
   maxBytes = RESPONSE_BUDGET_BYTES,
   maxChars?: number,
-  /** A session that just got this session's result: no `session.done` notice for it too. */
-  resultTo?: SessionId,
+  /**
+   * Called when the session goes idle with nothing more to do. Returns a session that just got a
+   * finished note from it, which then gets no `session.done` notice too.
+   */
+  onFinished?: () => SessionId | undefined,
 ): TurnDelivery {
   const nowMs = daemon.now().getTime();
   const at = daemon.iso();
-  const orchestrator = orchestratorNow(daemon);
-  // A session a limit paused takes nothing automatic until the person writes: not the lead's next
-  // task (the lead is usually the other half of the loop), not a notice. An hourly pause also ends
+  // A session a limit paused takes nothing automatic until the person writes: not the next
+  // message of the session it loops with, not a notice. An hourly pause also ends
   // once the hour has room again (the limit decides that below), so only a back-and-forth pause
   // holds here.
   const held = chainHeld(daemon, row.id);
@@ -159,7 +157,7 @@ export function continueWith(
         maxChars === undefined
           ? { taken: fit }
           : takeWithinChars(fit, maxChars, (ms, cut) =>
-              formatContinuation(ms, orchestrator, queued.length - (cut ? 0 : ms.length)),
+              formatContinuation(ms, queued.length - (cut ? 0 : ms.length)),
             );
       const updated = markDelivered(
         taken,
@@ -191,16 +189,17 @@ export function continueWith(
     return { messages: [] as Message[], remaining: queued.length };
   });
   if (res.messages.length > 0) {
+    daemon.finishedSent.delete(row.id);
     touchHook(daemon, row.id);
     if (fromPerson) personTyped(daemon, row.id);
     else if (daemon.wakeStopped.get(row.id)?.reason !== "quick_wakes") resumeWaking(daemon, row.id);
   }
   if (stopped !== undefined) stopWaking(daemon, row.id, stopped, senders, stoppedHops);
-  if (finished) targetDone(daemon, row, "finished", resultTo);
+  if (finished) targetDone(daemon, row, "finished", onFinished?.());
   const statusChanged =
     res.messages.length > 0 ? row.status !== "busy" : endOfTurn && row.status !== "idle";
   if (statusChanged) emitSession(daemon, row.id, "updated");
-  return { ...res, orchestrator };
+  return res;
 }
 
 export function turnEnd(
@@ -227,13 +226,23 @@ export function turnEnd(
     }
     if (cleared) emitSession(daemon, row.id, "updated");
   }
-  // Before anything is handed over: the turn that just ended is the one the result is about.
-  const resultTo = postResult(daemon, row, p);
+  keepAnswer(daemon, row, p);
+  const d = endTurn(daemon, row, p, () => postFinished(daemon, row, p));
+  stopOrphanedHelpers(daemon);
+  return d;
+}
+
+function endTurn(
+  daemon: Daemon,
+  row: SessionRow,
+  p: IpcParams<"turn.end">,
+  onFinished: () => SessionId | undefined,
+): TurnDelivery {
   if (p.interrupted) {
     // What a wake handed over stays with the CLI until the person continues: keep it as woken,
     // counted unread now. The session is idle and is not woken again until a turn starts.
     markInterrupted(daemon, p.sessionId);
-    return continueWith(daemon, row, false, true, RESPONSE_BUDGET_BYTES, undefined, resultTo);
+    return continueWith(daemon, row, false, true, RESPONSE_BUDGET_BYTES, undefined, onFinished);
   }
   settleHeld(daemon, p.sessionId, daemon.woken.get(p.sessionId) ?? []);
   // The turn that carried the delivered messages is over: the agent was shown them.
@@ -249,7 +258,7 @@ export function turnEnd(
     true,
     RESPONSE_BUDGET_BYTES,
     p.maxChars,
-    resultTo,
+    onFinished,
   );
 }
 
@@ -261,21 +270,11 @@ export function turnWake(daemon: Daemon, conn: Conn, p: IpcParams<"turn.wake">) 
   const row = requireOnline(daemon, p.sessionId);
   // The session moved to another conversation: this listener serves the old one and stops.
   if (p.nativeId !== undefined && row.nativeId !== undefined && p.nativeId !== row.nativeId) {
-    return {
-      messages: [],
-      remaining: daemon.store.unreadCount(row.id),
-      orchestrator: orchestratorNow(daemon),
-      superseded: true,
-    };
+    return { messages: [], remaining: daemon.store.unreadCount(row.id), superseded: true };
   }
   const known = daemon.listeners.get(row.id);
   if (known?.retired.includes(p.listenerId)) {
-    return {
-      messages: [],
-      remaining: daemon.store.unreadCount(row.id),
-      orchestrator: orchestratorNow(daemon),
-      superseded: true,
-    };
+    return { messages: [], remaining: daemon.store.unreadCount(row.id), superseded: true };
   }
   const wasConnected = listenerConnected(daemon, row.id);
   if (known?.current !== p.listenerId) {

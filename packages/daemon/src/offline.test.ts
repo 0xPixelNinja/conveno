@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { KEEP_REPLACED_MS, KEEP_WITH_MAIL_MS, KEEP_WITHOUT_MAIL_MS } from "./server.js";
@@ -102,11 +101,11 @@ describe("offline sessions", () => {
     expect(stored()).toEqual([b.id]);
   });
 
-  it("hand their mail to a newer live session that took their name, 5 minutes on", async () => {
+  it("leave mail sent before a new window opened undelivered when it took their name", async () => {
     const c = await h.authed();
     const a = (await register(c, { hostPid: 7001, name: "alpha" })).session;
     const b = (await register(c, { hostPid: 7002, name: "beta" })).session;
-    await c.call("message.send", {
+    const sent0 = await c.call("message.send", {
       sessionId: b.id,
       to: "alpha",
       kind: "text",
@@ -125,7 +124,15 @@ describe("offline sessions", () => {
     h.daemon.sweep();
     expect(stored()).not.toContain(a.id);
     const inbox = await c.call("message.inbox", { sessionId: a2.id });
-    expect(inbox.messages.map((m) => (m.body as { text: string }).text)).toEqual(["kept"]);
+    expect(inbox.messages).toEqual([]);
+    const { statuses } = await c.call("message.status", {
+      sessionId: b.id,
+      ids: [sent0.message.id],
+    });
+    expect(statuses[0]).toMatchObject({
+      state: "refused",
+      detail: expect.stringMatching(/closed/),
+    });
     // The old id still reaches the replacement.
     const sent = await c.call("message.send", {
       sessionId: b.id,
@@ -170,73 +177,42 @@ describe("offline sessions", () => {
   });
 });
 
-describe("lead log", () => {
-  const lines = (): string[] =>
-    readFileSync(join(h.dir, "logs", "lead.log"), "utf8")
-      .trim()
-      .split("\n");
-
-  it("logs a claim with its via, and only when the holder changes", async () => {
-    const c = await h.authed();
-    const a = (await register(c, { hostPid: 7001, name: "alpha" })).session;
-    const b = (await register(c, { hostPid: 7002, name: "beta" })).session;
-    await c.call("orchestrator.claim", { sessionId: a.id, via: "home" });
-    await c.call("orchestrator.claim", { sessionId: a.id, via: "home" });
-    await c.call("orchestrator.claim", { sessionId: b.id });
-    const out = lines();
-    expect(out).toHaveLength(2);
-    expect(out[0]).toMatch(/^\S+ lead=alpha previous=none via=home$/);
-    expect(out[1]).toMatch(/^\S+ lead=beta previous=alpha via=unknown$/);
-  });
-
-  it("keeps the lead when it goes offline, and logs a background lead ending", async () => {
-    const c = await h.authed();
-    const a = (await register(c, { hostPid: 7001, name: "alpha", acp: true })).session;
-    await register(c, { hostPid: 7002, name: "beta" });
-    await c.call("orchestrator.claim", { sessionId: a.id, via: "cli" });
-    await goOffline(7001);
-    expect(lines()).toHaveLength(1);
-    await c.call("session.unregister", { sessionId: a.id });
-    expect(lines().at(-1)).toMatch(/^\S+ lead=none previous=alpha via=ended$/);
-  });
-});
-
 describe("a closed window by name", () => {
   const sendTo = (c: Awaited<ReturnType<Harness["authed"]>>, from: string, to: string) =>
     c.call("message.send", { sessionId: from, to, kind: "text", body: { text: "go" } });
 
   it("goes to the one window of that tool open in the same folder, and says so", async () => {
     const c = await h.authed();
-    const lead = (await register(c, { name: "main", hostPid: 7000 })).session;
+    const sender = (await register(c, { name: "main", hostPid: 7000 })).session;
     await register(c, { name: "codex@p-1", cli: "codex", hostPid: 7001 });
     await goOffline(7001);
     const open = (await register(c, { name: "codex@p-2", cli: "codex", hostPid: 7002 })).session;
     // A plain tool word already means the open one.
-    expect((await sendTo(c, lead.id, "codex")).deliveredTo.id).toBe(open.id);
-    // The old name the lead remembers reaches the open window too.
-    const r = await sendTo(c, lead.id, "codex@p-1");
+    expect((await sendTo(c, sender.id, "codex")).deliveredTo.id).toBe(open.id);
+    // The old name the sender remembers reaches the open window too.
+    const r = await sendTo(c, sender.id, "codex@p-1");
     expect(r.deliveredTo).toMatchObject({ id: open.id, insteadOf: "codex@p-1" });
   });
 
   it("keeps the message for the closed window when no window of that tool is open in its folder", async () => {
     const c = await h.authed();
-    const lead = (await register(c, { name: "main", hostPid: 7000 })).session;
+    const sender = (await register(c, { name: "main", hostPid: 7000 })).session;
     const old = (await register(c, { name: "codex@p-1", cli: "codex", hostPid: 7001 })).session;
     await goOffline(7001);
     await register(c, { name: "codex@q-1", cli: "codex", hostPid: 7002, cwd: "/elsewhere" });
-    const r = await sendTo(c, lead.id, "codex@p-1");
+    const r = await sendTo(c, sender.id, "codex@p-1");
     expect(r.deliveredTo).toMatchObject({ id: old.id, presence: "offline" });
     expect(r.deliveredTo.insteadOf).toBeUndefined();
   });
 
   it("asks the sender to pick when several windows of that tool are open in its folder", async () => {
     const c = await h.authed();
-    const lead = (await register(c, { name: "main", hostPid: 7000 })).session;
+    const sender = (await register(c, { name: "main", hostPid: 7000 })).session;
     await register(c, { name: "codex@p-1", cli: "codex", hostPid: 7001 });
     await goOffline(7001);
     await register(c, { name: "codex@p-2", cli: "codex", hostPid: 7002 });
     await register(c, { name: "codex@p-3", cli: "codex", hostPid: 7003 });
-    await expect(sendTo(c, lead.id, "codex@p-1")).rejects.toThrow(
+    await expect(sendTo(c, sender.id, "codex@p-1")).rejects.toThrow(
       "codex@p-1 is closed. These Codex windows are open in its folder: codex@p-2, codex@p-3. Pick one.",
     );
   });

@@ -56,13 +56,13 @@ export function parseAgyLogLine(line: string): AgyLogEvent | undefined {
 /** Log files agy writes, `cli-20261208_025846.log`. The `cli.log` link beside them is left out. */
 const LOG_FILE = /^cli-.+\.log$/;
 /** How much of a log is read to find the conversation, and to learn what is open now. */
-export const LOG_SCAN_BYTES = 8 * 1024 * 1024;
+const LOG_SCAN_BYTES = 8 * 1024 * 1024;
 /** The most log files looked in (newest first) before giving up for now. */
 const LOG_FILES_MAX = 8;
 /** The most read in one poll. A log that grew faster than this is skipped to its end. */
 const POLL_BYTES_MAX = 4 * 1024 * 1024;
 /** How often to look for the conversation's log while it is not found. */
-export const LOG_FIND_EVERY_MS = 10_000;
+const LOG_FIND_EVERY_MS = 10_000;
 
 async function readRange(path: string, start: number, length: number): Promise<string> {
   const file = await open(path, "r");

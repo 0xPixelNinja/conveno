@@ -29,7 +29,7 @@ export type MarkerState =
   | { kind: "found"; marker: RunMarker }
   | { kind: "unreadable"; raw: string };
 
-export const MARKER_NAME = "real-cli-run.json";
+const MARKER_NAME = "real-cli-run.json";
 
 /** The marker lives in Conveno's data directory, which `conveno uninstall` leaves alone. */
 export const markerPath = (dataDir: string): string => join(dataDir, MARKER_NAME);
@@ -58,12 +58,12 @@ export function readMarker(path: string): MarkerState {
   return { kind: "unreadable", raw: raw.slice(0, 500) };
 }
 
-export function removeMarker(path: string): void {
+function removeMarker(path: string): void {
   rmSync(path, { force: true });
 }
 
 /** Put `settings.json` back the way it was: its old text, or no file when there was none. */
-export function restoreSettings(path: string, before: string | null): void {
+function restoreSettings(path: string, before: string | null): void {
   if (before === null) {
     rmSync(path, { force: true });
     return;
@@ -78,7 +78,7 @@ export function restoreSettings(path: string, before: string | null): void {
 }
 
 /** Plain-language lines that tell the user what the earlier run left behind. */
-export function describeMarker(path: string, state: MarkerState): string[] {
+function describeMarker(path: string, state: MarkerState): string[] {
   const head = `An earlier real-CLI run did not clean up (marker: ${path}).`;
   if (state.kind === "unreadable") {
     return [head, `The marker could not be read. Its start: ${state.raw}`];

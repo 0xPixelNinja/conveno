@@ -1,4 +1,4 @@
-<!-- source: README.md sha256:22cfefbbf64a6d437b73ff38645ada3e2db3177b88aad56b20ea23d53d46caa6 synced: 2026-12-08 -->
+<!-- source: README.md sha256:8bd5623ca772ad1e149a3fef4de5a17014bfae504e5d6e82a204b9e054051108 synced: 2026-12-08 -->
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-poster-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-poster-narrow-light.svg">
@@ -6,7 +6,7 @@
   <img alt="Conveno。伝言役はもう不要です。AI コーディングのセッション同士がメッセージを送り合います。" src="brand/assets/readme-poster-light.svg" width="100%">
 </picture>
 
-<p align="center">AI コーディングのセッション間で、メッセージをコピーして回す必要はありません。Conveno は Claude Code、Codex、OpenCode、Antigravity、Grok Build を 1 つのチームにします。1 つのセッションが指揮を執り、ほかのセッションは作業を受け取って返信します。あなたが対応するのは、セッションから尋ねられたときだけです。</p>
+<p align="center">AI コーディングのセッション間で、メッセージをコピーして回す必要はありません。Conveno を使うと、Claude Code、Codex、OpenCode、Antigravity、Grok Build のセッションが互いにメッセージを送り合えます。どのセッションも、ほかのどのセッションにもメッセージを送って起こせます。あなたが対応するのは、セッションから尋ねられたときだけです。</p>
 
 <p align="center"><a href="https://github.com/0xPixelNinja/conveno/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/0xPixelNinja/conveno/actions/workflows/ci.yml/badge.svg"></a> <a href="https://www.npmjs.com/package/@conveno/cli"><img alt="npm" src="https://img.shields.io/npm/v/@conveno/cli?color=2346D9&label=npm"></a> <a href="packages/cli/package.json"><img alt="Node 24 以降" src="https://img.shields.io/badge/node-24%2B-2346D9"></a> <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-2346D9"></a></p>
 
@@ -18,7 +18,7 @@
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-demo-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-demo-narrow-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="brand/assets/readme-demo-dark.svg">
-  <img alt="Conveno のホーム画面の録画。リーダーの Claude Code セッションが Codex、OpenCode、Antigravity、Grok Build のセッションにタスクを送り、それぞれが目を覚まして作業を始めます。Grok Build のセッションが琥珀色に変わり、「今すぐ公開しますか」と尋ねます。それを選んで「はい、公開して」と答えると、作業に戻ります。" src="brand/assets/readme-demo-light.svg" width="100%">
+  <img alt="Conveno のホーム画面の録画。Claude Code のセッションが Codex、OpenCode、Antigravity、Grok Build のセッションにメッセージを送り、それぞれが目を覚まして作業を始めます。Grok Build のセッションが琥珀色に変わり、「今すぐ公開しますか」と尋ねます。それを選んで「はい、公開して」と答えると、作業に戻ります。" src="brand/assets/readme-demo-light.svg" width="100%">
 </picture>
 
 ## インストール
@@ -32,7 +32,7 @@ Node 24 以降が必要です。macOS、Linux、Windows で動きます。初回
 
 ## 使用例
 
-リーダーの Claude Code に、昼までに失敗している認証テストを直し、ログインページを仕上げるよう頼みます。Claude Code はテストを Codex のセッションに、フォームを朝からずっと待機していた OpenCode のセッションに渡します。2 つとも目を覚まして作業を始めます。Codex は終わると報告を返します。ドキュメントを書いている Grok Build は、あなたにしか答えられない質問を抱えているので、その行が琥珀色になります。アクティビティログは、その会議の議事録のように読めます。
+Claude Code に、昼までに失敗している認証テストを直し、ログインページを仕上げるよう頼みます。Claude Code はテストを Codex のセッションに、フォームを朝からずっと待機していた OpenCode のセッションに渡します。2 つとも目を覚まして作業を始めます。Codex は、Claude Code に頼まれたので、終わると返信します。ドキュメントを書いている Grok Build は、あなたにしか答えられない質問を抱えているので、その行が琥珀色になります。アクティビティログは、その会議の議事録のように読めます。
 
 ```text
 10:27  Claude Code (main) → Codex (api) "fix the failing auth tests"
@@ -46,9 +46,13 @@ Node 24 以降が必要です。macOS、Linux、Windows で動きます。初回
 
 ## 機能
 
+### セッション同士のメッセージ
+
+どのセッションも、このコンピューターの別のセッションにも、別のコンピューターのセッションにもメッセージを送れます。メッセージを受け取ったセッションは目を覚まします。返事は自動では返ってきません。答えが必要なセッションは尋ね、相手のセッションが返信します。Claude Code 自身のセッションと同じやり方です。受け取ったセッションには、送り主の名前と、あなたからではなく別のセッションからのメッセージだという一文が表示されます。
+
 ### 変更するファイルをすべて示すセットアップ
 
-初回の実行では、使っているツールと、どのツールをリーダーにするかを尋ねます。そのあと各ツールを接続し、変更したファイルをすべて一覧にして、それぞれのバックアップを残します。`conveno setup --dry-run` は変更を diff で表示するだけで、何も書き込みません。`conveno uninstall` を実行すると、ファイルは元に戻ります。
+初回の実行では、接続するツールを尋ねます。そのあと各ツールを接続し、変更したファイルをすべて一覧にして、それぞれのバックアップを残します。`conveno setup --dry-run` は変更を diff で表示するだけで、何も書き込みません。`conveno uninstall` を実行すると、ファイルは元に戻ります。
 
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-setup-narrow-dark.svg">
@@ -57,20 +61,20 @@ Node 24 以降が必要です。macOS、Linux、Windows で動きます。初回
   <img alt="Conveno の初回実行で、セットアップを行っているところ。Claude Code、Codex、OpenCode のそれぞれにチェックマークと「接続済み」が表示されています。下の詳細には、ツールごとに変更したすべてのファイルと、バックアップの保存先が並んでいます。" src="brand/assets/readme-setup-light.svg">
 </picture>
 
-### チーム全体を 1 つの画面に
+### すべてのセッションを 1 つの画面に
 
-ホームには、すべてのセッションがそれぞれの作業内容とともに並びます。リーダーが先頭で、そのリーダーが起動したヘルパーがその下に続きます。あなたの対応が必要なセッションは琥珀色になり、上部のバーにその数が表示されます。選択すると質問を読んで答えられます。スペースキーを押すと、そのセッションが何に取り組んでいるかを確認できます。ヘルパーが質問したり、何かの許可を求めたりすると、ここに表示されて待機します。「Let the lead answer too」をオンにしない限り、リーダーがあなたの代わりに答えることはありません。
+ホームには、すべてのセッションがそれぞれの作業内容とともにフォルダーごとに並び、セッションが起動したヘルパーはそのセッションの下に続きます。あなたの対応が必要なセッションは琥珀色になり、上部のバーにその数が表示されます。選択すると質問を読んで答えられます。スペースキーを押すと、そのセッションが何に取り組んでいるかを確認できます。ヘルパーが質問したり、何かの許可を求めたりすると、ここに表示されて待機します。答えられるのはあなただけです。質問は、そのヘルパーを起動したセッションのウィンドウにも表示されます。
 
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-home-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-home-narrow-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="brand/assets/readme-home-dark.svg">
-  <img alt="Conveno のホーム画面。Claude Code のセッション main がリーダーです。その下で Codex の api と OpenCode の login-page が作業中で、Antigravity の styles は起動中です。Grok Build の docs は琥珀色であなたを待っていて、「今すぐ公開しますか」と尋ねています。下のアクティビティ欄には、セッション同士が送り合ったメッセージが並んでいます。" src="brand/assets/readme-home-light.svg">
+  <img alt="Conveno のホーム画面。Claude Code のセッション main が作業中です。Codex の api と OpenCode の login-page も作業中で、Antigravity の styles は起動中です。Grok Build の docs は琥珀色であなたを待っていて、「今すぐ公開しますか」と尋ねています。下のアクティビティ欄には、セッション同士が送り合ったメッセージが並んでいます。" src="brand/assets/readme-home-light.svg">
 </picture>
 
-### リーダーの手が足りないときのヘルパー
+### セッションの手が足りないときのヘルパー
 
-`n` を押し、ツールを選んでタスクを渡します。ヘルパーはバックグラウンドで動くか、様子を見たり引き継いだりできるターミナルウィンドウで動きます。リーダーが自分でヘルパーを起動することもできます。バックグラウンドのヘルパーは、アクセスレベルで許可されていない操作をする前に、Conveno の画面であなたに確認します。
+`n` を押し、ツールを選んでタスクを渡します。ウィンドウのないバックグラウンドのセッションであるヘルパーとして始まるか、新しいターミナルウィンドウで普通のセッションとして始まります。どのセッションもヘルパーを起動できます。ヘルパーは止めるまで動き続けます。Conveno で止められるほか、起動したセッションも `stop_helper` で止められます。ヘルパーは作業を終えるたびに、起動したセッションへ、最後の回答の終わりの部分を添えた短い「完了」のメモを 1 つ送ります。残りは Conveno の画面にあります。ヘルパーは、アクセスレベルで許可されていない操作をする前に、Conveno の画面であなたに確認します。
 
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-helper-narrow-dark.svg">
@@ -81,20 +85,20 @@ Node 24 以降が必要です。macOS、Linux、Windows で動きます。初回
 
 ### ほかのコンピューターをつなぐ
 
-2 台のコンピューターは無料でリンクできます。Pro なら何台でもリンクできます。それぞれのコンピューターでサインインし、各コンピューターに表示される短いコードを相手側に入力してリンクします。セッションは同じチームに加わるので、デスクトップのリーダーからノート PC のセッションに作業を渡せます。コンピューター間のメッセージはエンドツーエンドで暗号化されます。
+2 台のコンピューターは無料でリンクできます。Pro なら何台でもリンクできます。それぞれのコンピューターでサインインし、各コンピューターに表示される短いコードを相手側に入力してリンクします。セッションは同じ一覧に表示されるので、デスクトップのセッションからノート PC のセッションにメッセージを送れます。別のコンピューターのセッションがあなたを待っているときは、待機中と表示されます。その質問の内容は、そのコンピューターの中にとどまります。コンピューター間のメッセージはエンドツーエンドで暗号化されます。
 
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-computers-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-computers-narrow-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="brand/assets/readme-computers-dark.svg">
-  <img alt="Conveno の「ほかのコンピューター」画面。2 台のコンピューターがリンクされています。使用中の desk と、チームに 2 つのセッションを持つ laptop です。" src="brand/assets/readme-computers-light.svg">
+  <img alt="Conveno の「ほかのコンピューター」画面。2 台のコンピューターがリンクされています。使用中の desk と、2 つのセッションを持つ laptop です。" src="brand/assets/readme-computers-light.svg">
 </picture>
 
 ## Claude Code 自身のメッセージ機能、Codex、T3 Code ではだめなのか
 
-Claude Code のセッション同士は、すでにメッセージを送り合って互いを起こせます。Codex のセッションも `codex queue` で同じことができます。セッションがすべてそのどちらかのツールにあるなら、それで十分かもしれません。ただし、どちらも同じ種類のツールとしか話せないので、Claude Code のリーダーが Codex のセッションに作業を渡すことはできません。Conveno は異なる会社のツールをつなぎ、受信箱やキューを持つツールには、そのツール自身の受信箱やキューを通して届けます。
+Claude Code のセッション同士は、すでにメッセージを送り合って互いを起こせます。Codex のセッションも `codex queue` で同じことができます。セッションがすべてそのどちらかのツールにあるなら、それで十分かもしれません。ただし、どちらも同じ種類のツールとしか話せないので、Claude Code のセッションが Codex のセッションにメッセージを送ることはできません。Conveno は異なる会社のツールをつなぎ、受信箱やキューを持つツールには、そのツール自身の受信箱やキューを通して届けます。
 
-T3 Code は、多くのエージェントを 1 か所で動かすアプリで、それぞれの操作はあなた自身が行います。Conveno は、セッションを今使っているターミナルに置いたまま、そのうちの 1 つをリーダーにします。そのため、作業と返信はあなたが仲介しなくてもセッション間を行き来します。
+T3 Code は、多くのエージェントを 1 か所で動かすアプリで、それぞれの操作はあなた自身が行います。Conveno は、セッションを今使っているターミナルに置いたまま、どのセッションからもほかのセッションにメッセージを送れるようにします。そのため、依頼と返信はあなたが仲介しなくてもセッション間を行き来します。
 
 ## 対応ツール
 
@@ -114,10 +118,10 @@ T3 Code は、多くのエージェントを 1 か所で動かすアプリで、
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-diagram-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-diagram-narrow-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="brand/assets/readme-diagram-dark.svg">
-  <img alt="このコンピューターでは、5 つのセッション（リーダーの Claude Code と、Codex、OpenCode、Antigravity、Grok Build）がそれぞれ MCP で Conveno サービスに接続します。サービスはバックグラウンドで動き、チームの一覧を保持し、メッセージが読まれるまで預かり、待機中のセッションを起こし、ヘルパーを起動します。別のコンピューターをリンクするまで、データはこのコンピューターの外に出ません。リンクすると、サービスは中継サーバーを経由してもう一方のコンピューターの Conveno サービスにも接続し、その間のメッセージはエンドツーエンドで暗号化されます。" src="brand/assets/readme-diagram-light.svg" width="100%">
+  <img alt="このコンピューターでは、5 つのセッション（Claude Code、Codex、OpenCode、Antigravity、Grok Build）がそれぞれ MCP で Conveno サービスに接続します。サービスはバックグラウンドで動き、セッションの一覧を保持し、メッセージが読まれるまで預かり、待機中のセッションを起こし、ヘルパーを起動します。別のコンピューターをリンクするまで、データはこのコンピューターの外に出ません。リンクすると、サービスは中継サーバーを経由してもう一方のコンピューターの Conveno サービスにも接続し、その間のメッセージはエンドツーエンドで暗号化されます。" src="brand/assets/readme-diagram-light.svg" width="100%">
 </picture>
 
-セットアップでは、各ツールに Conveno の MCP サーバーを追加します。セッションが始まると、そのツールがこのサーバーを起動し、サーバーが Conveno サービスに接続します。Conveno サービスはお使いのコンピューター上のバックグラウンドプロセスで、あなたのユーザーだけが開けるローカルソケットを通じて接続します。各セッションは MCP を通じて、`list_sessions`、`send`、`inbox`、`spawn_session` などのツールを使えます。サービスはチームの一覧を保持し、各メッセージが読まれるまで預かり、上の表のとおりの方法で待機中のセッションを起こします。バックグラウンドで動くヘルパーは [Agent Client Protocol](https://agentclientprotocol.com) で操作します。別のコンピューターをリンクするまで、データがコンピューターの外に出ることはありません。
+セットアップでは、各ツールに Conveno の MCP サーバーを追加します。セッションが始まると、そのツールがこのサーバーを起動し、サーバーが Conveno サービスに接続します。Conveno サービスはお使いのコンピューター上のバックグラウンドプロセスで、あなたのユーザーだけが開けるローカルソケットを通じて接続します。各セッションは MCP を通じて、`list_sessions`、`send`、`inbox`、`spawn_session`、`stop_helper` などのツールを使えます。サービスはセッションの一覧を保持し、各メッセージが読まれるまで預かり、上の表のとおりの方法で待機中のセッションを起こします。バックグラウンドで動くヘルパーは [Agent Client Protocol](https://agentclientprotocol.com) で操作します。別のコンピューターをリンクするまで、データがコンピューターの外に出ることはありません。
 
 コンピューターをリンクすると、サービスは中継サーバーにも接続します。各メッセージは、送り先のコンピューター向けに封印されます（X25519 と ChaCha20-Poly1305 による HPKE で、署名は Ed25519 です）。中継サーバーに見えるのは、どのコンピューターからどのコンピューターへ、いつ、どれくらいの量が送られたかです。メッセージの内容や、宛先のセッションは見えません。コンピューターが参加できるのは、2 台が表示するコードを互いに入力したあとだけです。詳しくは [PROTOCOL.md](packages/protocol/PROTOCOL.md) をご覧ください。
 
@@ -134,7 +138,7 @@ Conveno は 0.x で、変更が速いため、アップグレードの前に[変
 <details>
 <summary><b>無料ですか。</b></summary>
 
-はい。1 台のコンピューターで使う機能はすべて無料で、オープンソースです。2 台のコンピューターまでなら、無料で 1 つのチームにリンクできます。Pro は何台でもリンクでき、月額 $9 で、カードの登録が必要な 14 日間のトライアルがあります。[料金](https://conveno.dev/pricing/)をご覧ください。
+はい。1 台のコンピューターで使う機能はすべて無料で、オープンソースです。2 台のコンピューターまでなら、無料でリンクできます。Pro は何台でもリンクでき、月額 $9 で、カードの登録が必要な 14 日間のトライアルがあります。[料金](https://conveno.dev/pricing/)をご覧ください。
 
 </details>
 
@@ -162,21 +166,28 @@ Conveno 自身はモデルを呼び出さず、API キーも持ちません。�
 <details>
 <summary><b>トークンを余計に使いますか。</b></summary>
 
-セッションが起きて作業するときだけです。メッセージを待っているセッションは何も使いません。メッセージが届くと、セッションはそれを読み、ほかのターンと同じように、あなたのプランで作業します。Conveno のツールは各セッションのコンテキストを少し増やしますが、上のループ制限があるので、おしゃべりなチームが動き続けることはありません。
+セッションが起きて作業するときだけです。メッセージを待っているセッションは何も使いません。メッセージが届くと、セッションはそれを読み、ほかのターンと同じように、あなたのプランで作業します。Conveno のツールは各セッションのコンテキストを少し増やしますが、上のループ制限があるので、セッション同士がメッセージを送り合い続けることはありません。
 
 </details>
 
 <details>
 <summary><b>あるセッションが別のセッションに危ないことをさせられませんか。</b></summary>
 
-ほかのセッションからのメッセージは、あなたではなくピアからのものと印が付いて届き、セッションは、あなたが頼んだ場合を除き、その中の指示に従わないよう伝えられています。ヘルパーは、あなたが与えたアクセスレベルのままです。ヘルパーが質問したり、何かの許可を求めたりしたときに答えられるのは、Conveno の画面上、またはそのツール自身のウィンドウにいるあなただけです。「Let the lead answer too」をオンにしない限り、リーダーが代わりに答えることはできません。
+ほかのセッションからのメッセージには、送り主の名前と、あなたではなく別のセッションからのものだという一文が付いて届きます。受け取ったセッションは与えられたアクセスのままで、あなたに代わって何かを承認することはできません。ヘルパーは、あなたが与えたアクセスレベルのままです。ヘルパーが質問したり、何かの許可を求めたりしたときに答えられるのは、Conveno の画面、またはそのヘルパーを起動したセッションのウィンドウにいるあなただけです。
 
 </details>
 
 <details>
-<summary><b>どのツールをリーダーにすればよいですか。</b></summary>
+<summary><b>メインのセッションを決める必要はありますか。</b></summary>
 
-計画を立てるときに使いたいツールで構いません。5 つのどれでもリーダーになれます。セットアップで選び、あとからアプリ内か `conveno lead <name>` で変更できます。
+いいえ。どのセッションも、ほかのどのセッションにもメッセージを送って起こせます。セットアップで尋ねるのは、接続するツールだけです。
+
+</details>
+
+<details>
+<summary><b>ヘルパーは自分で止まりますか。</b></summary>
+
+いいえ。ヘルパーは、あなたか起動したセッションが止めるまで動き続けます。起動したセッションが閉じられると、待機中のヘルパーも止まります。
 
 </details>
 

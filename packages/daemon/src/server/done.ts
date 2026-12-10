@@ -1,11 +1,5 @@
 import { cliDescriptor, resolveRecipient } from "@conveno/core";
-import {
-  type IpcParams,
-  LEAD_ALIAS,
-  type Message,
-  newMessageId,
-  type SessionId,
-} from "@conveno/protocol";
+import { type IpcParams, type Message, newMessageId, type SessionId } from "@conveno/protocol";
 import type { SessionRow } from "../store.js";
 import type { Daemon } from "./context.js";
 import { DAEMON_SENDER_ID } from "./context.js";
@@ -36,12 +30,7 @@ export function restoreWatches(daemon: Daemon): void {
 
 export function notifyWhenDone(daemon: Daemon, p: IpcParams<"session.notifyWhenDone">) {
   const me = requireOnline(daemon, p.sessionId);
-  const target = resolveRecipient(
-    p.target,
-    namedOf(daemon.store.allSessions()),
-    daemon.store.holder(),
-    me.id,
-  );
+  const target = resolveRecipient(p.target, namedOf(daemon.store.allSessions()), me.id);
   const row = daemon.store.getSession(target.id) as SessionRow;
   const named = { id: row.id, name: row.name };
   if (row.id === me.id || row.status === "offline") return { target: named, done: true };
@@ -73,14 +62,13 @@ function hasPendingFrom(daemon: Daemon, from: string, to: string): boolean {
  * `target` finished (its turn ended with nothing more, or its host went away for good): each
  * session that asked gets one `session.done` notice, which wakes it. A watcher that is away or
  * offline gets it too: it is kept in its mailbox. The notice carries the hops of the chain that just
- * ended, so the loop guard still counts it. A notice to the lead about one of its helpers is
- * addressed to `lead`, so it moves with the role in a swap.
+ * ended, so the loop guard still counts it.
  */
 export function targetDone(
   daemon: Daemon,
   target: SessionRow,
   how: "finished" | "offline",
-  /** Got the target's result for this turn already, which says the same and more. */
+  /** Got the helper's finished note for this turn already, which says the same and more. */
   skip?: SessionId,
 ): void {
   const watchers = [...(daemon.doneWatch.get(target.id) ?? [])].filter((w) => w !== skip);
@@ -92,15 +80,13 @@ export function targetDone(
       ? `${who} finished. Check its messages or ask it for a report.`
       : `${who} went offline before it finished.`;
   const at = daemon.iso();
-  const holder = daemon.store.holder();
   for (const watcher of watchers) {
     const w = daemon.store.getSession(watcher);
     if (!w || w.retiredAt !== undefined) continue;
-    const viaLead = watcher === holder && target.reportsTo === watcher;
     const m = {
       id: newMessageId(),
       from: DAEMON_SENDER_ID,
-      to: viaLead ? LEAD_ALIAS : watcher,
+      to: watcher,
       kind: "system",
       body: { event: "session.done", detail },
       urgent: false,
@@ -123,23 +109,20 @@ export function forgetTarget(daemon: Daemon, target: string): void {
 }
 
 /**
- * A background helper's host has a note about the helper for the session it reports to (a model
- * it could not set, tool calls that were not allowed, a failed prompt, a stop). Posted as a daemon
- * notice that wakes that session, never as a message from the helper: a result counts the helper's
- * own messages, and a note is not one. A note to the lead is addressed to `lead`, so it moves with
- * the role in a swap.
+ * A background helper's host has a note about the helper for the session that started it (a model
+ * it could not set, tool calls that were not allowed, a failed prompt, a crash). Posted as a daemon
+ * notice that wakes that session, never as a message from the helper.
  */
 export function helperNote(daemon: Daemon, p: IpcParams<"session.note">): { sent: boolean } {
   const me = requireOnline(daemon, p.sessionId);
-  const ref = me.reportsTo ?? me.spawnedBy;
-  // Follows a merge, as `@reports-to` does.
-  const to = ref === undefined ? undefined : resolveId(daemon, ref);
+  // Follows a merge of the starter.
+  const to = me.spawnedBy === undefined ? undefined : resolveId(daemon, me.spawnedBy);
   if (!to || to.retiredAt !== undefined || to.id === me.id) return { sent: false };
   const at = daemon.iso();
   const m = {
     id: newMessageId(),
     from: DAEMON_SENDER_ID,
-    to: to.id === daemon.store.holder() ? LEAD_ALIAS : to.id,
+    to: to.id,
     kind: "system",
     body: { event: "helper.note", detail: p.text },
     urgent: false,

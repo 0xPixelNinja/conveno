@@ -14,7 +14,7 @@ export const SESSION_HINT_MAX_AGE_MS = 7 * 24 * 60 * 60_000;
  * "This window acted as session X." An MCP server writes it after registering, keyed by its CLI,
  * the CLI's process and the folder, so the next MCP server of the same window (an MCP reconnect, a
  * restarted server) passes X as `resume.sessionId` and the daemon gives it the same session back:
- * same id, name, mail and lead role. Best effort: without it the daemon still matches by host.
+ * same id, name and mail. Best effort: without it the daemon still matches by host.
  */
 export function sessionHint(dir: string, cli: string, hostPid: number, cwd: string) {
   const key = createHash("sha256").update(cwd).digest("hex").slice(0, 16);

@@ -100,7 +100,7 @@ export function onEnvelope(hub: RelayHub, env: RelayEnvelope): void {
   }
   try {
     const json: unknown = JSON.parse(new TextDecoder().decode(pt));
-    const r = safeParse(RelayPayload, json);
+    const r = safeParse(RelayPayload, withLegacyWaiting(json));
     // A held message and the seen id are written together. A message delivered to a mailbox
     // lands in conveno.db first; if the daemon stops before the id is recorded, the relay sends
     // the envelope again and the mailbox drops the repeat by message id.
@@ -114,16 +114,27 @@ export function onEnvelope(hub: RelayHub, env: RelayEnvelope): void {
   ack(hub, env);
 }
 
-export function ack(hub: RelayHub, env: RelayEnvelope): void {
+function ack(hub: RelayHub, env: RelayEnvelope): void {
   hub.link?.send({ t: "ack", id: env.id });
 }
 
-export function onPayload(
-  hub: RelayHub,
-  from: DeviceId,
-  p: RelayPayload,
-  envelopeId: string,
-): void {
+/**
+ * A session list from a peer that still publishes needs: the need is dropped and `waiting` says
+ * what is left of it.
+ */
+function withLegacyWaiting(json: unknown): unknown {
+  const p = json as { type?: unknown; sessions?: unknown } | null;
+  if (p?.type !== "sessions" || !Array.isArray(p.sessions)) return json;
+  return {
+    ...p,
+    sessions: p.sessions.map((s: unknown) => {
+      const n = (s as { needsYou?: unknown } | null)?.needsYou;
+      return Array.isArray(n) && n.length > 0 ? { ...(s as object), waiting: true } : s;
+    }),
+  };
+}
+
+function onPayload(hub: RelayHub, from: DeviceId, p: RelayPayload, envelopeId: string): void {
   switch (p.type) {
     case "sessions": {
       // Envelopes can arrive out of order (a queued one after a live one): keep the newest.
@@ -174,7 +185,7 @@ export function onPayload(
  * `<device>:<session>`, with the device name from the signed list, whatever the sender put in
  * the message. One that arrives before the device's session list is stored durably and waits.
  */
-export function onMessage(
+function onMessage(
   hub: RelayHub,
   from: DeviceId,
   p: MessagePayload,
@@ -225,7 +236,7 @@ export function onMessage(
   if (reason !== undefined) bounce(hub, from, p, reason);
 }
 
-export function bounce(hub: RelayHub, to: DeviceId, p: MessagePayload, reason: BounceReason): void {
+function bounce(hub: RelayHub, to: DeviceId, p: MessagePayload, reason: BounceReason): void {
   sendPayload(hub, to, {
     type: "bounce",
     messageId: p.message.id,

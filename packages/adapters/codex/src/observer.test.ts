@@ -173,6 +173,15 @@ describe("observer connection", () => {
     await until(() => r.events.length === 1);
   });
 
+  it("says plainly that Codex's folder path is too long for its background server", async () => {
+    const long = `/tmp/${"x".repeat(120)}`;
+    const r = rig({ connect: undefined, env: { CODEX_HOME: long }, platform: "linux" });
+    r.obs.watch(["a"]);
+    await until(() => r.logs.length > 0);
+    expect(r.logs[0]).toMatch(/path is too long/);
+    expect(r.obs.pathTooLong?.()).toBe(true);
+  });
+
   it("reports threadGone then reconnects and re-reports", async () => {
     const r = rig();
     r.server.threads.set("a", idle);

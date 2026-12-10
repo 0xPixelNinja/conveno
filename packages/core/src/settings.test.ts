@@ -37,12 +37,12 @@ describe("settings", () => {
     expect(readSettings(p)).toEqual({});
   });
 
-  it("keeps a known lead CLI and drops an unknown one", () => {
+  it("ignores keys older versions wrote, and drops them on the next write", () => {
     const p = join(dir, "settings.json");
-    writeSettings(p, { leadCli: "codex" });
-    expect(readSettings(p)).toEqual({ leadCli: "codex" });
-    writeFileSync(p, '{"leadCli":"nope"}');
-    expect(readSettings(p)).toEqual({});
+    writeFileSync(p, '{"leadCli":"codex","leadAnswersHelpers":true,"tools":["codex"]}');
+    expect(readSettings(p)).toEqual({ tools: ["codex"] });
+    writeSettings(p, { acpAdapterNpx: true });
+    expect(JSON.parse(readFileSync(p, "utf8"))).toEqual({ tools: ["codex"], acpAdapterNpx: true });
   });
 
   it("keeps the helper choices, drops values it does not know, and has defaults", () => {
@@ -81,8 +81,8 @@ describe("settings", () => {
 
   it("removes a key written as null", () => {
     const p = join(dir, "settings.json");
-    writeSettings(p, { leadCli: "codex", tools: ["codex"] });
-    writeSettings(p, { leadCli: null });
+    writeSettings(p, { acpAdapterNpx: true, tools: ["codex"] });
+    writeSettings(p, { acpAdapterNpx: null });
     expect(readSettings(p)).toEqual({ tools: ["codex"] });
   });
 

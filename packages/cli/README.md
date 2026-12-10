@@ -1,6 +1,6 @@
 <img alt="Conveno. Stop being the messenger. Your AI coding sessions message each other." src="https://raw.githubusercontent.com/0xPixelNinja/conveno/main/brand/assets/readme-poster-light.svg?sanitize=true" width="100%">
 
-<p align="center">Stop copying messages between your AI coding sessions. Conveno puts Claude Code, Codex, OpenCode, Antigravity and Grok Build in one team. One session leads, the others pick up the work and reply, and you step in only when one of them asks.</p>
+<p align="center">Stop copying messages between your AI coding sessions. Conveno lets your Claude Code, Codex, OpenCode, Antigravity and Grok Build sessions message each other. Any session can send to any other and wake it, and you step in only when one of them asks you something.</p>
 
 <p align="center"><a href="https://github.com/0xPixelNinja/conveno/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/0xPixelNinja/conveno/actions/workflows/ci.yml/badge.svg"></a> <a href="https://www.npmjs.com/package/@conveno/cli"><img alt="npm" src="https://img.shields.io/npm/v/@conveno/cli?color=2346D9&label=npm"></a> <a href="https://github.com/0xPixelNinja/conveno/blob/main/packages/cli/package.json"><img alt="Node 24 or later" src="https://img.shields.io/badge/node-24%2B-2346D9"></a> <a href="https://github.com/0xPixelNinja/conveno/tree/main/LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-2346D9"></a></p>
 
@@ -8,7 +8,7 @@
 
 <p align="center"><a href="https://github.com/0xPixelNinja/conveno#readme">English</a> · <a href="https://github.com/0xPixelNinja/conveno/blob/main/README.zh-CN.md">简体中文</a> · <a href="https://github.com/0xPixelNinja/conveno/blob/main/README.ja.md">日本語</a> · <a href="https://github.com/0xPixelNinja/conveno/blob/main/README.ko.md">한국어</a> · <a href="https://github.com/0xPixelNinja/conveno/blob/main/README.es.md">Español</a> · <a href="https://github.com/0xPixelNinja/conveno/blob/main/README.pt-BR.md">Português (BR)</a></p>
 
-<img alt="A recording of the Conveno home screen. The lead, a Claude Code session, sends tasks to Codex, OpenCode, Antigravity and Grok Build sessions, and each one wakes up and starts working. The Grok Build session turns amber and asks: publish now? You select it, answer yes, publish it, and it gets back to work." src="https://raw.githubusercontent.com/0xPixelNinja/conveno/main/brand/assets/readme-demo-light.svg?sanitize=true" width="100%">
+<img alt="A recording of the Conveno home screen. A Claude Code session sends messages to Codex, OpenCode, Antigravity and Grok Build sessions, and each one wakes up and starts working. The Grok Build session turns amber and asks: publish now? You select it, answer yes, publish it, and it gets back to work." src="https://raw.githubusercontent.com/0xPixelNinja/conveno/main/brand/assets/readme-demo-light.svg?sanitize=true" width="100%">
 
 ## Install
 
@@ -21,7 +21,7 @@ You need Node 24 or later, on macOS, Linux or Windows. The first run walks you t
 
 ## An example
 
-You ask Claude Code, your lead, to fix the failing auth tests and finish the login page before lunch. It sends the tests to a Codex session and the form to an OpenCode session that has been sitting idle since this morning. Both wake up and start. Codex reports back when it is done. Grok Build, which writes the docs, has a question only you can answer, so its row turns amber. The activity log reads like the minutes of that meeting:
+You ask Claude Code to fix the failing auth tests and finish the login page before lunch. It sends the tests to a Codex session and the form to an OpenCode session that has been sitting idle since this morning. Both wake up and start. Codex replies when it is done, because Claude Code asked it to. Grok Build, which writes the docs, has a question only you can answer, so its row turns amber. The activity log reads like the minutes of that meeting:
 
 ```text
 10:27  Claude Code (main) → Codex (api) "fix the failing auth tests"
@@ -37,33 +37,33 @@ You answered one question. Nobody copied anything from one window into another.
 
 ### Setup that names every file
 
-The first run asks which tools you use and which one should lead. Then it connects each tool and lists every file it changed, keeping a backup of each. `conveno setup --dry-run` shows the changes as a diff and writes nothing, and `conveno uninstall` puts the files back.
+The first run asks which tools you want to connect. Then it connects each one and lists every file it changed, keeping a backup of each. `conveno setup --dry-run` shows the changes as a diff and writes nothing, and `conveno uninstall` puts the files back.
 
 <img alt="Conveno's first run, setting things up. Claude Code, Codex and OpenCode each show a check mark and connected. The details below list every file it changed for each tool and where the backups went." src="https://raw.githubusercontent.com/0xPixelNinja/conveno/main/brand/assets/readme-setup-light.svg?sanitize=true">
 
-### The whole team on one screen
+### Every session on one screen
 
-Home lists every session with what it is doing, the lead first and the helpers it started underneath. A session that needs you turns amber, and the top bar counts how many do. Select it to read its question and answer, or press space to see what it is working on.
+Home lists every session with what it is doing, grouped by folder, with the helpers a session started underneath it. A session that needs you turns amber, and the top bar counts how many do. Select it to read its question and answer, or press space to see what it is working on. When a helper asks a question or wants permission for something, it shows up here and waits for you. Only you can answer. The question also appears in the window of the session that started the helper.
 
-<img alt="The Conveno home screen. Claude Code session main is the lead. Under it, Codex api and OpenCode login-page are working and Antigravity styles is waking up. Grok Build docs is waiting for you, in amber, asking: publish now? An activity box below lists the messages the sessions sent each other." src="https://raw.githubusercontent.com/0xPixelNinja/conveno/main/brand/assets/readme-home-light.svg?sanitize=true">
+<img alt="The Conveno home screen. Claude Code session main is working. Codex api and OpenCode login-page are working and Antigravity styles is waking up. Grok Build docs is waiting for you, in amber, asking: publish now? An activity box below lists the messages the sessions sent each other." src="https://raw.githubusercontent.com/0xPixelNinja/conveno/main/brand/assets/readme-home-light.svg?sanitize=true">
 
-### Helpers when the lead needs more hands
+### Helpers when a session needs more hands
 
-Press `n`, pick a tool and give it a task. A helper runs in the background, or in a terminal window you can watch and take over. The lead can start helpers on its own too. In the background, a helper asks the session that started it before it does anything its access level doesn't cover.
+Press `n`, pick a tool and give it a task. It starts as a helper, a background session with no window, or as a normal session in a new terminal window. Any session can start a helper too. A helper stays until it is stopped: you can stop it in Conveno, and the session that started it can stop it with `stop_helper`. Each time it finishes, the session that started it gets one short "finished" note with the end of its last answer, and the rest is on Conveno's screen. A helper asks you on Conveno's screen before it does anything its access level doesn't cover.
 
 <img alt="Starting a helper from the Conveno home screen. A dialog asks you to check the details: a Codex session in ~/code/shop, in the background, allowed to read and edit, with the task: write tests for the cart." src="https://raw.githubusercontent.com/0xPixelNinja/conveno/main/brand/assets/readme-helper-light.svg?sanitize=true">
 
 ### Other computers
 
-Sign in on each computer (the free plan links 2, Pro links as many as you like), then link them by typing the short code each one shows into the other. Their sessions join the same team, so the lead on your desktop can hand work to a session on your laptop. Messages between computers are encrypted end to end.
+Sign in on each computer (the free plan links 2, Pro links as many as you like), then link them by typing the short code each one shows into the other. Their sessions show up in the same list, so a session on your desktop can message a session on your laptop. If a session on another computer is waiting for you, it shows as waiting. What it asks stays on that computer. Messages between computers are encrypted end to end.
 
-<img alt="The Other computers screen in Conveno. Two computers are linked: desk, the one you are on, and laptop, which has two sessions in the team." src="https://raw.githubusercontent.com/0xPixelNinja/conveno/main/brand/assets/readme-computers-light.svg?sanitize=true">
+<img alt="The Other computers screen in Conveno. Two computers are linked: desk, the one you are on, and laptop, which has two sessions." src="https://raw.githubusercontent.com/0xPixelNinja/conveno/main/brand/assets/readme-computers-light.svg?sanitize=true">
 
 ## Why not subagents or tmux?
 
 Subagents live inside one tool and use that tool's models. They are the simpler choice when one tool can do the whole job. Conveno is for when you want Codex fixing the tests while Claude Code plans the next step.
 
-Each session is the tool you already run, with your login and its own context. With tmux you can pass text between panes, but someone still has to notice the reply. Conveno wakes an idle session when a message arrives, and the lead hands out the work and collects the answers, so that someone doesn't have to be you.
+Each session is the tool you already run, with your login and its own context. With tmux you can pass text between panes, but someone still has to notice the reply. Conveno wakes an idle session when a message arrives, and any session can message another, so that someone doesn't have to be you.
 
 ## Works with
 
@@ -79,9 +79,9 @@ You keep using each tool as you do now. [compat.json](https://github.com/0xPixel
 
 ## How it works
 
-<img alt="On this computer, five sessions (Claude Code as the lead, Codex, OpenCode, Antigravity and Grok Build) each connect over MCP to the Conveno service, which runs in the background, keeps the team list, holds messages until they are read, wakes idle sessions and starts helpers. With no linked computer, nothing leaves this computer. Once you link another one, the service also connects through a relay to the Conveno service on that computer, and messages between them are encrypted end to end." src="https://raw.githubusercontent.com/0xPixelNinja/conveno/main/brand/assets/readme-diagram-light.svg?sanitize=true" width="100%">
+<img alt="On this computer, five sessions (Claude Code, Codex, OpenCode, Antigravity and Grok Build) each connect over MCP to the Conveno service, which runs in the background, keeps the session list, holds messages until they are read, wakes idle sessions and starts helpers. With no linked computer, nothing leaves this computer. Once you link another one, the service also connects through a relay to the Conveno service on that computer, and messages between them are encrypted end to end." src="https://raw.githubusercontent.com/0xPixelNinja/conveno/main/brand/assets/readme-diagram-light.svg?sanitize=true" width="100%">
 
-Setup adds Conveno's MCP server to each tool. When a session starts, its tool launches that server, which connects to the Conveno service: a background process on your computer, reached through a local socket that only your user can open. Over MCP, each session gets tools such as `list_sessions`, `send`, `inbox` and `spawn_session`. The service keeps the team list, holds each message until it is read and wakes idle sessions in the way the table above describes. Helpers that run in the background are driven over the [Agent Client Protocol](https://agentclientprotocol.com). With no linked computer, nothing leaves your computer.
+Setup adds Conveno's MCP server to each tool. When a session starts, its tool launches that server, which connects to the Conveno service: a background process on your computer, reached through a local socket that only your user can open. Over MCP, each session gets tools such as `list_sessions`, `send`, `inbox`, `spawn_session` and `stop_helper`. The service keeps the session list, holds each message until it is read and wakes idle sessions in the way the table above describes. Helpers that run in the background are driven over the [Agent Client Protocol](https://agentclientprotocol.com). With no linked computer, nothing leaves your computer.
 
 Once you link another computer, the service also connects to a relay. Each message is sealed for the computer it goes to (HPKE with X25519 and ChaCha20-Poly1305, signed with Ed25519). The relay sees which computer sends to which, when and how much. It can't see what a message says or which session it is for. A computer joins only after you type the codes the two computers show into each other. [PROTOCOL.md](https://github.com/0xPixelNinja/conveno/blob/main/packages/protocol/PROTOCOL.md) has the details.
 
@@ -98,7 +98,7 @@ Conveno is at 0.x and changes quickly, so read the [changelog](https://github.co
 <details>
 <summary><b>Is it free?</b></summary>
 
-Yes, on one computer, and the code is open source. The free plan links 2 computers into one team. Pro links as many as you like and has a 14-day free trial. See [pricing](https://conveno.dev/pricing/).
+Yes, on one computer, and the code is open source. The free plan links 2 computers. Pro links as many as you like and has a 14-day free trial. See [pricing](https://conveno.dev/pricing/).
 
 </details>
 
@@ -117,9 +117,16 @@ Conveno makes no model calls of its own and has no API key. Each session runs in
 </details>
 
 <details>
-<summary><b>Which tool should lead?</b></summary>
+<summary><b>Do I have to pick a main session?</b></summary>
 
-Whichever one you like to plan with. Any of the five can lead. You choose during setup and can change it later in the app or with `conveno lead <name>`.
+No. Any session can message any other session and wake it. Setup only asks which tools to connect.
+
+</details>
+
+<details>
+<summary><b>Do helpers stop by themselves?</b></summary>
+
+No. A helper stays until you or the session that started it stops it. If the session that started it closes, an idle helper stops too.
 
 </details>
 

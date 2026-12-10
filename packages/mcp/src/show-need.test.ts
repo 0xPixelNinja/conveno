@@ -12,7 +12,7 @@ import {
   staleBoxes,
 } from "./show-need.js";
 
-const lead = newSessionId();
+const starter = newSessionId();
 const helper = { sessionId: newSessionId(), name: "w1", cli: "codex" as const };
 
 const permission = (id: string, over: Partial<NeedsYou> = {}): NeedsYou => ({
@@ -151,20 +151,20 @@ describe("needForm", () => {
 });
 
 describe("showNeeds", () => {
-  it("sends the person's pick as a lead-form answer and tells the AI only the outcome", async () => {
+  it("sends the person's pick as a box answer and tells the AI only the outcome", async () => {
     const d = fakeDaemon([permission("p1"), permission("p2")]);
     const f = forms([
       { action: "accept", content: { choice: "ok" } },
       { action: "accept", content: { choice: "no" } },
     ]);
-    const run = await showNeeds({ client: d.client, elicit: f.elicit, now: slowClock() }, lead);
+    const run = await showNeeds({ client: d.client, elicit: f.elicit, now: slowClock() }, starter);
     const answers = d.calls.filter((c) => c.method === "needs.answer").map((c) => c.params);
     expect(answers).toEqual([
       {
         sessionId: helper.sessionId,
         id: "p1",
         answer: { optionId: "ok" },
-        via: "lead-form",
+        via: "box",
         presentationId: "pres-p1".padEnd(20, "x"),
       },
       expect.objectContaining({ id: "p2", answer: { optionId: "no" } }),
@@ -178,7 +178,7 @@ describe("showNeeds", () => {
     const q = permission("q1", { kind: "question", text: "Which db?", allowText: true });
     const d = fakeDaemon([q]);
     const f = forms([{ action: "accept", content: { choice: "ok", reply: "the secret word" } }]);
-    const run = await showNeeds({ client: d.client, elicit: f.elicit, now: slowClock() }, lead);
+    const run = await showNeeds({ client: d.client, elicit: f.elicit, now: slowClock() }, starter);
     expect(d.calls.find((c) => c.method === "needs.answer")?.params.answer).toEqual({
       optionId: "ok",
       text: "the secret word",
@@ -189,7 +189,7 @@ describe("showNeeds", () => {
   it("treats Esc as not here: the need stays open, and no deny is sent", async () => {
     const d = fakeDaemon([permission("p1"), permission("p2")]);
     const f = forms([{ action: "cancel" }]);
-    const run = await showNeeds({ client: d.client, elicit: f.elicit, now: slowClock() }, lead);
+    const run = await showNeeds({ client: d.client, elicit: f.elicit, now: slowClock() }, starter);
     expect(d.calls.some((c) => c.method === "needs.answer")).toBe(false);
     expect(d.calls.filter((c) => c.method === "needs.release")).toHaveLength(1);
     // It stops at the closed box and leaves the next need for later.
@@ -201,7 +201,7 @@ describe("showNeeds", () => {
   it("closes the box when the need is answered elsewhere first", async () => {
     const d = fakeDaemon([permission("p1")]);
     const f = forms(["wait"]);
-    const done = showNeeds({ client: d.client, elicit: f.elicit, now: slowClock() }, lead);
+    const done = showNeeds({ client: d.client, elicit: f.elicit, now: slowClock() }, starter);
     await expect.poll(() => d.calls.some((c) => c.method === "needs.wait")).toBe(true);
     d.elsewhere("answered");
     const run = await done;
@@ -215,7 +215,7 @@ describe("showNeeds", () => {
   it("says the helper stopped waiting when its need is cleared", async () => {
     const d = fakeDaemon([permission("p1")]);
     const f = forms(["wait"]);
-    const done = showNeeds({ client: d.client, elicit: f.elicit, now: slowClock() }, lead);
+    const done = showNeeds({ client: d.client, elicit: f.elicit, now: slowClock() }, starter);
     await expect.poll(() => d.calls.some((c) => c.method === "needs.wait")).toBe(true);
     d.elsewhere("cleared");
     expect((await done).text).toContain("w1 (Codex) stopped waiting.");
@@ -224,7 +224,7 @@ describe("showNeeds", () => {
   it("says it was answered in the helper's own window, not that it stopped waiting", async () => {
     const d = fakeDaemon([permission("p1")]);
     const f = forms(["wait"]);
-    const done = showNeeds({ client: d.client, elicit: f.elicit, now: slowClock() }, lead);
+    const done = showNeeds({ client: d.client, elicit: f.elicit, now: slowClock() }, starter);
     await expect.poll(() => d.calls.some((c) => c.method === "needs.wait")).toBe(true);
     d.elsewhere("cleared", "answered_elsewhere");
     const text = (await done).text;
@@ -236,7 +236,7 @@ describe("showNeeds", () => {
     const d = fakeDaemon([permission("p1")]);
     d.failAnswers(new ConvenoError(RpcErrorCode.NotFound, "closed"));
     const f = forms([{ action: "accept", content: { choice: "ok" } }]);
-    const run = await showNeeds({ client: d.client, elicit: f.elicit, now: slowClock() }, lead);
+    const run = await showNeeds({ client: d.client, elicit: f.elicit, now: slowClock() }, starter);
     expect(run.text).toContain("was answered in Conveno or in its own window.");
   });
 
@@ -244,7 +244,7 @@ describe("showNeeds", () => {
     const d = fakeDaemon([permission("p1"), permission("p2")]);
     d.failAnswers(new ConvenoError(RpcErrorCode.NotFound, "lost", "box_lost"));
     const f = forms([{ action: "accept", content: { choice: "ok" } }]);
-    const run = await showNeeds({ client: d.client, elicit: f.elicit, now: slowClock() }, lead);
+    const run = await showNeeds({ client: d.client, elicit: f.elicit, now: slowClock() }, starter);
     expect(run.text).toContain("Conveno restarted while the box for");
     expect(run.text).toContain("call show_need again");
     expect(run.text).not.toContain("answered in Conveno or in its own window");
@@ -255,7 +255,7 @@ describe("showNeeds", () => {
     let t = Date.parse("2026-12-08T09:00:00.000Z");
     const d = fakeDaemon([permission("p1", { expiresAt: "2026-12-08T09:02:00.000Z" })]);
     const f = forms(["timeout"]);
-    const run = await showNeeds({ client: d.client, elicit: f.elicit, now: () => t++ }, lead);
+    const run = await showNeeds({ client: d.client, elicit: f.elicit, now: () => t++ }, starter);
     expect(f.seen[0]?.timeout).toBeGreaterThan(119_000);
     expect(f.seen[0]?.timeout).toBeLessThanOrEqual(120_000);
     expect(run.text).toContain("got no answer here in time");
@@ -266,7 +266,7 @@ describe("showNeeds", () => {
     const f = forms(
       Array.from({ length: 8 }, () => ({ action: "accept", content: { choice: "ok" } }) as const),
     );
-    const run = await showNeeds({ client: d.client, elicit: f.elicit, now: slowClock() }, lead);
+    const run = await showNeeds({ client: d.client, elicit: f.elicit, now: slowClock() }, starter);
     expect(f.seen).toHaveLength(5);
     expect(run.shown).toBe(5);
   });
@@ -274,16 +274,19 @@ describe("showNeeds", () => {
   it("counts a host that closes the box at once as a refusal", async () => {
     const d = fakeDaemon([permission("p1")]);
     const elicit: ShowNeedDeps["elicit"] = async () => ({ action: "decline" });
-    const run = await showNeeds({ client: d.client, elicit, now: () => 5 }, lead);
+    const run = await showNeeds({ client: d.client, elicit, now: () => 5 }, starter);
     expect(run.refusedFast).toBe(1);
     expect(run.shown).toBe(0);
   });
 
   it("names helpers that ask in their own window, and says when nothing waits", async () => {
     const d = fakeDaemon([], { inWindow: true });
-    const run = await showNeeds({ client: d.client, elicit: forms([]).elicit }, lead);
+    const run = await showNeeds({ client: d.client, elicit: forms([]).elicit }, starter);
     expect(run.text).toContain("w2 (Codex) is asking in its own window. The user answers there.");
-    const none = await showNeeds({ client: fakeDaemon([]).client, elicit: forms([]).elicit }, lead);
+    const none = await showNeeds(
+      { client: fakeDaemon([]).client, elicit: forms([]).elicit },
+      starter,
+    );
     expect(none.text).toBe("Nothing is waiting for the user here.");
   });
 });

@@ -115,7 +115,7 @@ export class RawClient {
 }
 
 /** Run the full mutual handshake on a raw client, verifying the daemon's proof. */
-export async function handshake(
+async function handshake(
   c: RawClient,
   token: string,
   client: "cli" | "mcp" | "adapter" = "cli",
@@ -145,7 +145,7 @@ export interface Harness {
 
 const START = Date.parse("2026-11-27T09:00:00.000Z");
 
-export function socketIn(dir: string): string {
+function socketIn(dir: string): string {
   if (process.platform === "win32") {
     return `\\\\.\\pipe\\convenod-test-${randomBytes(6).toString("hex")}`;
   }

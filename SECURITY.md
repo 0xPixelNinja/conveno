@@ -68,9 +68,10 @@ computer runs them as you, so it could act as you outside Conveno, for example b
 screen or a helper's window. How much a session may run on its own is your choice in each tool
 (full-access modes and Conveno's "everything" helper access let it run commands without asking).
 
-A background helper's calls outside its access preset go to the session that spawned it as a "wants
-to run" notice, answered with `answer_permission`; with no spawner, or no answer in time, the call is
-denied unless `workerUnanswered` is `"allow"`.
+A background helper's calls outside its access preset go to the person, on Conveno's screen or in a
+question box in the window of the session that started the helper. No session can answer them, not
+even the one that started the helper. With no answer in time, the call is denied unless
+`workerUnanswered` is `"allow"`.
 
 ## Claude Code's inbox
 

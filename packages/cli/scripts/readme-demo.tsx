@@ -1,7 +1,7 @@
 /**
  * The animated demo at the top of the README: brand/assets/readme-demo-{dark,light}.svg, and
  * readme-demo-narrow-{dark,light}.svg for phones. It is the real home screen, drawn by the app's own components with a
- * made-up team, driven step by step: the lead hands out work, idle sessions wake up, one asks you
+ * made-up team, driven step by step: the main session sends out work, idle sessions wake up, one asks you
  * a question, and you answer it with real key presses (down arrow, enter, typing, enter).
  *
  * Each step is one frame. Rows that look the same in several frames are written once and shown
@@ -32,7 +32,11 @@ const NOW = Date.parse("2026-12-05T10:30:00.000Z");
 Date.now = () => NOW;
 
 const ago = (min: number): string => new Date(NOW - min * 60_000).toISOString();
-const by = (n: number): Session["id"] => sid(n) as Session["id"];
+const startedBy = (n: number, name: string): Partial<Session> => ({
+  startedBy: sid(n) as Session["id"],
+  startedByName: name as never,
+  spawned: true,
+});
 
 /* ---------- the team ---------- */
 
@@ -42,7 +46,7 @@ const waking: Look = { status: "idle", unreadCount: 1 };
 const working = (statusText: string): Look => ({ status: "busy", statusText, unreadCount: 0 });
 
 const base = {
-  main: { n: 1, cli: "claude", model: "opus · high", age: 18, lead: true },
+  main: { n: 1, cli: "claude", model: "opus · high", age: 18 },
   api: { n: 2, cli: "codex", model: "gpt-5 · high", age: 16 },
   login: { n: 3, cli: "opencode", model: "kimi-k2", age: 16 },
   styles: { n: 4, cli: "antigravity", model: "gemini-3", age: 15 },
@@ -58,8 +62,8 @@ const team = (looks: Partial<Record<Name, Look>>): Session[] =>
       cli: b.cli,
       model: b.model,
       cwd: "/code/shop",
-      isOrchestrator: "lead" in b,
-      ...("lead" in b ? {} : { spawned: true, spawnedBy: by(1) }),
+      ...(name === "main" ? {} : startedBy(1, "main")),
+      ...(name === "main" || name === "docs" ? {} : { helper: true, deliveryTier: "acp" }),
       startedAt: ago(b.age),
       ...idle,
       ...looks[name],
@@ -120,7 +124,6 @@ async function play(columns: number, height: number): Promise<{ frames: Frame[];
       await flush();
     }
   };
-  const DOWN = "\u001b[B";
   const ENTER = "\r";
 
   const frames: Frame[] = [];
@@ -185,8 +188,7 @@ async function play(columns: number, height: number): Promise<{ frames: Frame[];
   });
   await snap(2.2);
 
-  // You move down to docs (it went to the top when it asked) and answer it.
-  await press(DOWN);
+  // Docs went to the top when it asked, so it is already selected. You answer it.
   await snap(0.8);
   still = frames.length - 1;
   await press(ENTER);
@@ -281,7 +283,7 @@ function animate(frames: Frame[], still: number) {
 }
 
 const ALT =
-  "A recording of the Conveno home screen. Claude Code session main leads four sessions: Codex api, OpenCode login, Antigravity styles and Grok Build docs. The lead sends each one a task, and each idle session wakes up and starts working. Grok Build docs turns amber and asks: publish now? You select it, type yes, publish it, and press enter. Docs gets back to work, and Codex api reports that all auth tests pass.";
+  "A recording of the Conveno home screen. Claude Code session main started four sessions: Codex api, OpenCode login, Antigravity styles and Grok Build docs. Main sends each one a message, and each idle session wakes up and starts working. Grok Build docs turns amber and asks: publish now? You select it, type yes, publish it, and press enter. Docs gets back to work, and Codex api reports that all auth tests pass.";
 
 // Wide for a desktop page, narrow for a phone: the app itself in a narrow terminal.
 const SIZES = { "": [88, 18], "-narrow": [56, 18] } as const;

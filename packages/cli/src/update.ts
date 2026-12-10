@@ -8,8 +8,8 @@ import { type InstallDeps, type InstallStep, runSteps } from "./installers.js";
 import { PACKAGE_NAME } from "./version.js";
 
 export const REGISTRY_URL = `https://registry.npmjs.org/${PACKAGE_NAME.replace("/", "%2F")}/latest`;
-export const CHECK_EVERY_MS = 24 * 60 * 60 * 1000;
-export const CHECK_TIMEOUT_MS = 4000;
+const CHECK_EVERY_MS = 24 * 60 * 60 * 1000;
+const CHECK_TIMEOUT_MS = 4000;
 const CACHE_FILE = "update-check.json";
 
 /* ---------- versions ---------- */
@@ -128,7 +128,7 @@ export async function latestVersion(
 
 /* ---------- the install method ---------- */
 
-export type Installer = "npm" | "pnpm" | "yarn" | "bun";
+type Installer = "npm" | "pnpm" | "yarn" | "bun";
 
 /**
  * How this Conveno was installed, from where its script lives (links already resolved). Only a
