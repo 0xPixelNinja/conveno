@@ -55,6 +55,8 @@ export interface DaemonObserver {
    * reports windows keeps its connection. Empty ids and no sessions: the observer may disconnect.
    */
   watch(nativeIds: readonly string[], ctx?: { online: number }): void;
+  /** The last connect failed because the CLI's folder path is too long for a socket. */
+  pathTooLong?(): boolean;
   /** Called once when the daemon stops. */
   stop(): Promise<void>;
 }

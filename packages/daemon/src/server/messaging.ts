@@ -195,7 +195,13 @@ function deliverFrom(
       ...(paused !== undefined ? { paused } : {}),
       ...(insteadOf !== undefined ? { insteadOf } : {}),
       ...(awaitsFirstMessage(daemon, targetRow)
-        ? { awaitsFirstMessage: true as const, cli: targetRow.cli }
+        ? {
+            awaitsFirstMessage: true as const,
+            cli: targetRow.cli,
+            ...(daemon.observers[targetRow.cli]?.pathTooLong?.()
+              ? { pathTooLong: true as const }
+              : {}),
+          }
         : {}),
     },
   };

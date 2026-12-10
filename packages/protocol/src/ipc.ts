@@ -212,6 +212,8 @@ const SendResult = z.object({
     cli: CliKind.optional(),
     /** A window nothing can wake yet (Antigravity before its first turn, Grok on Windows before its watcher): the message waits for the person to type there. */
     awaitsFirstMessage: z.literal(true).optional(),
+    /** With `awaitsFirstMessage`: Codex's folder path is too long for Conveno to reach its background server. */
+    pathTooLong: z.literal(true).optional(),
     /** The recipient is in a turn: the message starts after it. Unset: it starts now. */
     busy: z.literal(true).optional(),
     /**

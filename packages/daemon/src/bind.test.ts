@@ -885,6 +885,26 @@ describe("opencode windows: each window of a folder has a session of its own", (
       expect(JSON.stringify(got.messages)).toContain("while closed");
     });
 
+    it("a new window with another conversation does not get the closed window's old mail", async () => {
+      const c = await h.authed();
+      const mcp = (await register(c, { cli: "opencode", hostPid: 500, pid: 1, cwd: "/w/a" }))
+        .session;
+      const peer = (await register(c, { cli: "claude", hostPid: 50, name: "peer" })).session;
+      await win(c, 7001, { nativeId: "conv-a" });
+      h.dead.add(7001);
+      h.daemon.sweep();
+      expect(await statusOf(c, mcp.id)).toBe("offline");
+      await c.call("message.send", {
+        sessionId: peer.id,
+        to: mcp.name,
+        kind: "text",
+        body: { text: "for conv-a" },
+      });
+      await win(c, 7005, { nativeId: "conv-b" });
+      const got = await c.call("turn.wake", { sessionId: mcp.id, listenerId: "listener-new-0002" });
+      expect(JSON.stringify(got.messages)).not.toContain("for conv-a");
+    });
+
     it("an OpenCode that finds no window (older OpenCode, no window plugin) goes offline, and the service's wake listener cannot bring it back", async () => {
       const c = await h.authed();
       const mcp = (await register(c, { cli: "opencode", hostPid: 500, pid: 1, cwd: "/w/a" }))

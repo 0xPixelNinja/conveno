@@ -357,10 +357,12 @@ const pausedNote = (name: string, which: "chain" | "hourly"): string =>
     : `${name} is paused for this hour, so your message waits. It goes on when the hour has room again, or when the person types in its window or writes to it in Conveno.`;
 
 /** A window that can only wake after its first turn (Antigravity, Grok on Windows): tell the person. */
-const firstMessageNote = (name: string, cli?: string): string =>
-  cli === "codex"
-    ? `${name} can only wake after its first message: its window runs without Codex's shared background server (as with codex --profile). Ask the person to type anything in ${name}'s window; your message waits until then.`
-    : `${(cli === undefined ? undefined : cliDescriptor(cli)?.name) ?? "Antigravity"} can only wake after its first message. Ask the person to type anything in ${name}'s window; your message waits until then.`;
+const firstMessageNote = (name: string, cli?: string, pathTooLong?: boolean): string =>
+  pathTooLong
+    ? `${name} can only wake after its first message: Codex's folder path is too long for Conveno to reach its background server. Ask the person to type anything in ${name}'s window; your message waits until then.`
+    : cli === "codex"
+      ? `${name} can only wake after its first message: its window runs without Codex's shared background server (as with codex --profile). Ask the person to type anything in ${name}'s window; your message waits until then.`
+      : `${(cli === undefined ? undefined : cliDescriptor(cli)?.name) ?? "Antigravity"} can only wake after its first message. Ask the person to type anything in ${name}'s window; your message waits until then.`;
 
 /** A window that is free starts on a message now; one in a turn starts after it. */
 const liveNote = (to: { busy?: true }): string =>
@@ -952,7 +954,7 @@ export function createServer(opts: CreateServerOptions): McpServer {
           ...(a.wake === false ? { wake: false } : {}),
         } as Parameters<ConvenoClient["message.send"]>[0]);
         const note = res.deliveredTo.awaitsFirstMessage
-          ? firstMessageNote(res.deliveredTo.name, res.deliveredTo.cli)
+          ? firstMessageNote(res.deliveredTo.name, res.deliveredTo.cli, res.deliveredTo.pathTooLong)
           : a.wake === false
             ? res.delivery === "inbox"
               ? "Recorded only: it waits in their inbox until they check it. It does not wake them."
@@ -1193,7 +1195,7 @@ export function createServer(opts: CreateServerOptions): McpServer {
           to: a.to,
           urgent: false,
         } as Parameters<ConvenoClient["message.send"]>[0]);
-        return `Handed off to ${res.deliveredTo.name} (message id ${res.message.id}). ${res.deliveredTo.awaitsFirstMessage ? firstMessageNote(res.deliveredTo.name, res.deliveredTo.cli) : awayNote(res.deliveredTo) || deliveryNote(res)}`;
+        return `Handed off to ${res.deliveredTo.name} (message id ${res.message.id}). ${res.deliveredTo.awaitsFirstMessage ? firstMessageNote(res.deliveredTo.name, res.deliveredTo.cli, res.deliveredTo.pathTooLong) : awayNote(res.deliveredTo) || deliveryNote(res)}`;
       },
     ),
   );

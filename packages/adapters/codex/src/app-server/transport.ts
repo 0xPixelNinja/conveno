@@ -26,6 +26,15 @@ function controlSocketPath(c: ConnectEnv): string {
   return join(codexHome, "app-server-control", "app-server-control.sock");
 }
 
+/** A unix socket path must fit the OS limit: 107 bytes on Linux, 103 on macOS. */
+const SOCKET_PATH_MAX = (c: ConnectEnv): number => (c.platform === "darwin" ? 103 : 107);
+
+export class SocketPathTooLongError extends Error {
+  constructor() {
+    super("Codex's folder path is too long for Conveno to reach its background server");
+  }
+}
+
 function fromSocket(sock: net.Socket): Transport {
   let closeCb: (() => void) | undefined;
   let done = false;
@@ -121,6 +130,7 @@ export async function connectDefault(c: ConnectEnv): Promise<Transport | undefin
     return fromChild(child);
   }
   const path = controlSocketPath(c);
+  if (Buffer.byteLength(path) > SOCKET_PATH_MAX(c)) throw new SocketPathTooLongError();
   if (!existsSync(path)) return undefined;
   return new Promise<Transport>((resolve, reject) => {
     const sock = net.connect(path);

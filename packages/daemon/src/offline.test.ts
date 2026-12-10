@@ -101,11 +101,11 @@ describe("offline sessions", () => {
     expect(stored()).toEqual([b.id]);
   });
 
-  it("hand their mail to a newer live session that took their name, 5 minutes on", async () => {
+  it("leave mail sent before a new window opened undelivered when it took their name", async () => {
     const c = await h.authed();
     const a = (await register(c, { hostPid: 7001, name: "alpha" })).session;
     const b = (await register(c, { hostPid: 7002, name: "beta" })).session;
-    await c.call("message.send", {
+    const sent0 = await c.call("message.send", {
       sessionId: b.id,
       to: "alpha",
       kind: "text",
@@ -124,7 +124,15 @@ describe("offline sessions", () => {
     h.daemon.sweep();
     expect(stored()).not.toContain(a.id);
     const inbox = await c.call("message.inbox", { sessionId: a2.id });
-    expect(inbox.messages.map((m) => (m.body as { text: string }).text)).toEqual(["kept"]);
+    expect(inbox.messages).toEqual([]);
+    const { statuses } = await c.call("message.status", {
+      sessionId: b.id,
+      ids: [sent0.message.id],
+    });
+    expect(statuses[0]).toMatchObject({
+      state: "refused",
+      detail: expect.stringMatching(/closed/),
+    });
     // The old id still reaches the replacement.
     const sent = await c.call("message.send", {
       sessionId: b.id,

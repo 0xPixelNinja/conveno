@@ -8,6 +8,7 @@ import {
 import type { SessionRow } from "../store.js";
 import { merge } from "./binding.js";
 import type { Daemon } from "./context.js";
+import { refuseOldMail } from "./delivery.js";
 import { forgetTarget, forgetWatcher } from "./done.js";
 import { emitSession } from "./events.js";
 import { stopOrphanedHelpers } from "./helpers.js";
@@ -53,7 +54,7 @@ function replacementOf(rows: SessionRow[], row: SessionRow): SessionRow | undefi
 /**
  * Delete offline sessions as PROTOCOL.md promises: with unread mail after 7 days offline, without
  * after 24 hours, and one a newer live session replaced (same name, CLI and repo) after 5 minutes,
- * once its unread mail moved to the replacement, which its id then names. Runs at every sweep and at start; nothing else deletes a session
+ * once its mail moved to the replacement (unread mail is marked not delivered), which its id then names. Runs at every sweep and at start; nothing else deletes a session
  * except the person.
  */
 export function pruneRetention(daemon: Daemon): void {
@@ -75,10 +76,11 @@ export function pruneRetention(daemon: Daemon): void {
   daemon.store.pruneAliases(daemon.iso());
   if (gone.length === 0) return;
   const until = new Date(nowMs + ALIAS_MS).toISOString();
+  // A new window that took the name does not get mail sent before it opened (D-100).
+  for (const { row, into } of gone) if (into) refuseOldMail(daemon, row.id);
   daemon.store.tx(() => {
     for (const { row, into } of gone) {
       if (into) {
-        // Mail goes with the window's name.
         daemon.store.moveMailbox(row.id, into.id);
         daemon.store.setAlias(row.id, into.id, until);
       }

@@ -34,6 +34,13 @@ export function recordDelivery(
   return changed;
 }
 
+/** Mail that waited for a closed window does not go to a new window that took its name (D-100). */
+export function refuseOldMail(daemon: Daemon, id: SessionId): void {
+  const ids = daemon.store.entries(id, { states: ["queued"] }).map((e) => e.message.id);
+  if (ids.length === 0) return;
+  recordDelivery(daemon, id, ids, "refused", "not delivered, that window closed");
+}
+
 /**
  * The turn that carried these messages started or ended, so the agent was shown them: delivered
  * ones become read (queued, held, refused and unknown ones do not). With no `ids`, every delivered

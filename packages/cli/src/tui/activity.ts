@@ -24,6 +24,15 @@ export function firstLine(text: string): string {
   return [...line].length > LINE_MAX ? `${[...line].slice(0, LINE_MAX - 1).join("")}…` : line;
 }
 
+/** A helper's finished note puts its answer after the "finished:" line: show the answer's start. */
+function startOfAnswer(text: string): string {
+  const [head = "", ...rest] = text.split(/\r?\n/);
+  const first = rest.find((l) => l.trim() !== "");
+  return /^\S+ finished:(.* What it wrote:)?$/.test(head) && first !== undefined
+    ? `${head} ${first}`
+    : text;
+}
+
 interface ActivityResult {
   entries: ActivityEntry[];
   /**
@@ -53,7 +62,7 @@ export function createActivityTracker(): ActivityTracker {
   const entry = (at: number, text: string): ActivityEntry => ({ id: ++seq, at, text });
 
   const line = (from: string, to: string, said: string): string => {
-    const l = firstLine(said);
+    const l = firstLine(startOfAnswer(said));
     return `${from} → ${to}${l ? ` "${l}"` : ""}`;
   };
 

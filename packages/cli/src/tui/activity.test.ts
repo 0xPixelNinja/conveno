@@ -91,6 +91,14 @@ describe("activity: messages", () => {
     expect(t.handle(text(codex, "lead", "hi"), [named, codex], 2).message?.to).toBeUndefined();
   });
 
+  it("shows the start of a helper's answer in its finished note", () => {
+    const note = "opencode@proj-1 finished:\n\nRobin, sparrow, eagle\nand more";
+    const r = createActivityTracker().handle(text(codex, claude.id, note), [claude, codex], 1);
+    expect(r.entries[0]?.text).toBe(
+      'Codex → Claude Code "opencode@proj-1 finished: Robin, sparrow, eagle"',
+    );
+  });
+
   it("names two sessions of one tool apart", () => {
     const twin = session(4, { name: "tests", cli: "codex" });
     const r = createActivityTracker().handle(text(codex, twin.id, "go"), [claude, codex, twin], 1);

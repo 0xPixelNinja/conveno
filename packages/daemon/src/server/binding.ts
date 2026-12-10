@@ -9,6 +9,7 @@ import {
 import type { IpcParams, Session } from "@conveno/protocol";
 import type { SessionRow, Store } from "../store.js";
 import type { Daemon } from "./context.js";
+import { refuseOldMail } from "./delivery.js";
 import { setWatch } from "./done.js";
 import { emitSession } from "./events.js";
 import { moveNeeds } from "./needs.js";
@@ -352,6 +353,8 @@ function reopenClosed(daemon: Daemon, p: IpcParams<"session.window">): SessionRo
     closed.find((r) => p.nativeId !== undefined && r.nativeId === p.nativeId) ??
     closed[closed.length - 1];
   if (!row) return undefined;
+  // D-100: a different conversation taking the closed window's place does not get its old mail.
+  if (row.nativeId !== undefined && row.nativeId !== p.nativeId) refuseOldMail(daemon, row.id);
   const fields: Parameters<Store["updateSession"]>[1] = {
     status: "idle",
     turnHops: 0,
