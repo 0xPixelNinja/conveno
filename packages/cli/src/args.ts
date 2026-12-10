@@ -59,13 +59,13 @@ export const COMMANDS: CommandSpec[] = [
       ...SETUP_FLAGS,
       "helper-access": {
         type: "string",
-        value: "<research|read|edit|full>",
-        help: "What background helpers may do: research, read, edit or full (the default)",
+        value: "<read|edit|full>",
+        help: "What background helpers may do: read, edit or full (the default)",
       },
       // The old name of --helper-access.
       "worker-access": {
         type: "string",
-        value: "<research|read|edit|full>",
+        value: "<read|edit|full>",
         help: "The old name of --helper-access",
         hidden: true,
       },
@@ -145,7 +145,7 @@ export const COMMANDS: CommandSpec[] = [
       },
       access: {
         type: "string",
-        value: "<research|read|edit|full>",
+        value: "<read|edit|full>",
         help: "Background: what the helper may do without asking (default: your setting, full unless changed)",
       },
       model: {

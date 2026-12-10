@@ -165,8 +165,8 @@ describe("helper access", () => {
     await toTools(t);
     await next(t);
     await t.look("What may background helpers do?");
-    expect(squash(t.frame())).toContain("› Read and edit");
-    expect(squash(t.frame())).toContain("read files, search, look");
+    expect(squash(t.frame())).toContain("› Edit");
+    expect(squash(t.frame())).toContain("look, no changes");
     await t.press(ENTER);
     await t.see("Setting things up");
     await through(t);

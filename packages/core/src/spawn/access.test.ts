@@ -19,23 +19,18 @@ describe("helper access", () => {
   });
 
   it("has the rules of each preset", () => {
-    const kinds = (a: "research" | "read" | "edit" | "full") => accessRules(a).map((r) => r.kind);
-    expect(kinds("research")).toEqual(["read", "search", "think", "fetch"]);
+    const kinds = (a: "read" | "edit" | "full") => accessRules(a).map((r) => r.kind);
     expect(kinds("read")).toEqual(["read", "search", "think", "fetch"]);
     expect(kinds("edit")).toEqual(["read", "search", "think", "fetch", "edit", "move"]);
     expect(accessRules("full")).toEqual([{ kind: "*" }]);
   });
 
-  it("research and read may fetch from the web; research runs no command at all", () => {
-    expect(accessAllows("research", { kind: "fetch", title: "Fetch https://example.com" })).toBe(
-      true,
-    );
+  it("read may fetch from the web and run plain read-only commands, not edit", () => {
     expect(accessAllows("read", { kind: "fetch" })).toBe(true);
-    expect(accessAllows("research", { kind: "read" })).toBe(true);
-    expect(accessAllows("research", { kind: "edit" })).toBe(false);
-    expect(accessAllows("research", { kind: "execute", title: "ls -la" })).toBe(false);
+    expect(accessAllows("read", { kind: "edit" })).toBe(false);
     expect(accessAllows("read", { kind: "execute", title: "ls -la" })).toBe(true);
-    expect(parseWorkerAccess("Research")).toBe("research");
+    // The old fourth level reads as read.
+    expect(parseWorkerAccess("Research")).toBe("read");
   });
 
   it("allows by preset and safe commands", () => {
@@ -130,8 +125,7 @@ describe("accessEnvFor", () => {
   };
   it("gives edit access its variables and the other presets none", () => {
     expect(accessEnvFor(table, "edit", {})).toEqual(table.edit);
-    for (const a of ["research", "read", "full"] as const)
-      expect(accessEnvFor(table, a, {})).toEqual({});
+    for (const a of ["read", "full"] as const) expect(accessEnvFor(table, a, {})).toEqual({});
     expect(accessEnvFor(undefined, "edit", {})).toEqual({});
   });
   it("merges into a JSON object the user set and wins on conflict", () => {

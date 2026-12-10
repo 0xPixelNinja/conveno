@@ -77,7 +77,7 @@ describe("conveno spawn: --allow", () => {
       const c = await make();
       expect(await main(["spawn", "claude", ...args, "--yes"], c)).toBe(2);
       expect(c.errText()).toContain("--allow was removed");
-      expect(c.errText()).toContain("--access research, read, edit");
+      expect(c.errText()).toContain("--access read, edit or full");
     }
   });
 });
@@ -86,7 +86,7 @@ describe("conveno spawn: --access", () => {
   it("rejects an unknown preset and lists the values", async () => {
     const c = await make();
     expect(await main(["spawn", "claude", "--access", "root", "--yes"], c)).toBe(2);
-    expect(c.errText()).toContain("research, read, edit, full");
+    expect(c.errText()).toContain("read, edit, full");
   });
 
   it("accepts each preset", async () => {
