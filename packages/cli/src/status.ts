@@ -92,12 +92,16 @@ function relaySummary(r: IpcResult<"relay.status"> | undefined): string {
 export async function runStatus(ctx: Ctx, argv: string[] = []): Promise<number> {
   const t = ctx.theme;
   const spec = COMMANDS.find((c) => c.name === "status");
-  if (spec) {
-    const parsed = parseFlags(ctx, spec, argv);
-    if (typeof parsed === "number") return parsed;
-  }
+  const parsed = spec ? parseFlags(ctx, spec, argv) : undefined;
+  if (typeof parsed === "number") return parsed;
+  const json = parsed?.values.json === true;
   if (isUninstalled(ctx)) {
-    ctx.out(`${t.status("info")} ${NOT_SET_UP.replace("conveno", cmd(t, "conveno"))}\n`);
+    const message = `${t.status("info")} ${NOT_SET_UP.replace("conveno", cmd(t, "conveno"))}\n`;
+    if (json) {
+      ctx.err(message);
+      return 1;
+    }
+    ctx.out(message);
     return 0;
   }
   let client: Awaited<ReturnType<Ctx["connect"]>>;
@@ -115,10 +119,14 @@ export async function runStatus(ctx: Ctx, argv: string[] = []): Promise<number> 
           )
         : warnBlock(t, "Conveno's background service cannot be reached.", problem.fix, problem.why),
     );
-    return 0;
+    return json ? 1 : 0;
   }
   try {
     const sessions = (await client["session.list"]({})).sessions;
+    if (json) {
+      ctx.out(`${JSON.stringify({ sessions })}\n`);
+      return 0;
+    }
     const projects = new Set(sessions.map((s) => s.repo?.root ?? s.cwd)).size;
     // An older daemon (or a test double) may not know relay.status: then the relay is off.
     const relay = await (async () => client["relay.status"]({}))().catch(() => undefined);
