@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.6-rc.4 (2026-12-10)
 
 After updating, restart your open AI windows and update every computer you linked. A window or a computer still on the old version can't read the new session data.
 
@@ -8,14 +8,21 @@ After updating, restart your open AI windows and update every computer you linke
 
 - All sessions are equal now. There is no lead. Any session can message any other session and wake it, and the session that gets the message replies itself when it is asked to, the way Claude Code's own sessions do. Nothing comes back by itself. A message from another session shows the sender's name, a line saying it is from another session and not from you, and how to reply.
 - Setup only asks which tools to connect. The lead question is gone, and so are `conveno lead`, the `--lead` flag, the `become_lead` and `orchestrate` tools, the `lead` recipient and "Let the lead answer too". A message sent to `lead` now fails with "No session named lead".
-- A helper is a background session with no window, from any tool, and any session can start one with `spawn_session`. It stays until it is stopped. Each time it finishes, the session that started it gets one short "finished" note with the end of its last answer, up to 2,000 characters. The whole answer is in the helper's details in Conveno. Helpers no longer send a result for every task.
+- A helper is a background session with no window, from any tool, and any session can start one with `spawn_session`. It stays until it is stopped. Each time it finishes, the session that started it gets one short "finished" note with its last answer, up to 2,000 characters. The whole answer is in the helper's details in Conveno. Helpers no longer send a result for every task.
 - Only you answer a helper's question or permission request. It shows on Conveno's screen and in a question box in the window of the session that started the helper, and nowhere else. A question from a session you opened yourself stays in that window and on Conveno's screen.
 - The home screen groups sessions by computer, then by folder. A helper sits under the session that started it and reads "helper · started by <name>". A session on another computer that is waiting for you shows as waiting, and what it asks stays on that computer.
+- The STATE column shows one word, such as working, idle or closed, with more text only when you have to act: a permission request, a question, a denial, or a pause from a limit. The model column is gone.
 - `list_sessions` has a "STARTED BY" column instead of "LEAD", and `whoami` prints "Helper: started by <name>" for a helper.
 
 ### Added
 
 - A `stop_helper` tool. A session can stop a helper it started. You can stop any helper on your computer from Conveno or with `conveno stop`. When the session that started a helper closes, the helper stops once it is idle.
+
+### Fixed
+
+- Setup and uninstall leave your Claude Code and OpenCode config files exactly as they were, byte for byte. Before, an entry you wrote on one line could be reformatted.
+- A message waiting for a window that closed no longer goes to a new window that later gets the same name. It stays undelivered, and the sender is told.
+- When Codex's folder path is too long for Conveno to reach its background server, Conveno says so instead of a connection error.
 
 ## 0.2.6-rc.3 (2026-12-09)
 
