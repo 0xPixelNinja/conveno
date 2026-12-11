@@ -134,6 +134,16 @@ describe("conveno rename", () => {
       expect(c.errText()).toContain("already used");
       expect(await main(["rename", "ghost", "x"], c)).toBe(1);
       expect(c.errText()).toContain('No session "ghost"');
+      expect(c.errText()).not.toContain("Did you mean");
+    });
+  });
+
+  it("suggests the closest name for a near miss", async () => {
+    await withSessions(async ({ c }) => {
+      expect(await main(["rename", "wroker", "x"], c)).toBe(1);
+      expect(c.errText()).toContain('No session "wroker"');
+      expect(c.errText()).toContain("Did you mean worker?");
+      expect(c.errText()).toContain("Run conveno status to see the names.");
     });
   });
 

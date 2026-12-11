@@ -2,7 +2,7 @@ import { COMMANDS, parseFlags } from "./args.js";
 import { type Ctx, connectOpts } from "./ctx.js";
 import { daemonProblem } from "./daemonError.js";
 import { cmd, fail, plainError } from "./fmt.js";
-import { findSession } from "./pick.js";
+import { findSessionWithSuggestion } from "./pick.js";
 
 /** `conveno rename <session> <new-name>`. */
 export async function runRename(ctx: Ctx, argv: string[]): Promise<number> {
@@ -36,11 +36,13 @@ export async function runRename(ctx: Ctx, argv: string[]): Promise<number> {
     });
   }
   try {
-    const found = await findSession(client, session);
+    const { session: found, suggestion } = await findSessionWithSuggestion(client, session);
     if (!found) {
       return fail(ctx, {
         what: `No session "${session}"`,
-        fix: `Run ${cmd(t, "conveno status")} to see the names.`,
+        fix: suggestion
+          ? `Did you mean ${suggestion}? Run ${cmd(t, "conveno status")} to see the names.`
+          : `Run ${cmd(t, "conveno status")} to see the names.`,
         exit: 1,
         ref: "e_session",
       });
