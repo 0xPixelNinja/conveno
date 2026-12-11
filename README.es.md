@@ -1,4 +1,4 @@
-<!-- source: README.md sha256:a205b352ab77c0ae4ee6af0745b0a5db0cc2df1b68e89f989fe46f33df9c7a67 synced: 2026-12-11 -->
+<!-- source: README.md sha256:8109b6c16477b74d8982f5c36e0e76e11b7113a4a97b96ef816ecb2054ffcc41 synced: 2026-12-11 -->
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-poster-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-poster-narrow-light.svg">
@@ -85,7 +85,7 @@ Pulsa `n`, elige una herramienta y dale una tarea. Empieza como auxiliar, una se
 
 ### Otros ordenadores
 
-Vincula 2 ordenadores gratis. Pro vincula todos los que quieras. Inicia sesión en cada ordenador y vincúlalos escribiendo en uno el código corto que muestra el otro. Sus sesiones aparecen en la misma lista, así que una sesión de tu ordenador de escritorio puede escribirle a una de tu portátil. Si una sesión de otro ordenador te está esperando, aparece como en espera. Lo que pregunta se queda en ese ordenador. Los mensajes entre ordenadores van cifrados de extremo a extremo.
+Vincula 2 ordenadores gratis. Pro vincula hasta 64. Inicia sesión en cada ordenador y vincúlalos escribiendo en uno el código corto que muestra el otro. Sus sesiones aparecen en la misma lista, así que una sesión de tu ordenador de escritorio puede escribirle a una de tu portátil. Si una sesión de otro ordenador te está esperando, aparece como en espera. Lo que pregunta se queda en ese ordenador. Los mensajes entre ordenadores van cifrados de extremo a extremo.
 
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-computers-narrow-dark.svg">
@@ -148,7 +148,7 @@ Conveno está en la versión 0.x y cambia rápido, así que lee el [changelog](C
 <details>
 <summary><b>¿Es gratis?</b></summary>
 
-Sí. Todo lo que ocurre en un ordenador es gratis y de código abierto, y puedes vincular 2 ordenadores sin pagar. Pro vincula todos los ordenadores que quieras por $9 al mes, con una prueba de 14 días que pide una tarjeta. Consulta los [precios](https://conveno.dev/pricing/).
+Sí. Todo lo que ocurre en un ordenador es gratis y de código abierto, y puedes vincular 2 ordenadores sin pagar. Pro vincula hasta 64 ordenadores por $9 al mes, con una prueba de 14 días que pide una tarjeta. Consulta los [precios](https://conveno.dev/pricing/).
 
 </details>
 

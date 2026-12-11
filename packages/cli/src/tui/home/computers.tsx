@@ -120,7 +120,7 @@ const TITLE: Record<Role, string> = { invite: "Add a computer", join: "Join with
 const REMOVED_NOTE =
   "This computer was removed from your linked computers. Press f to start over, then link it again.";
 const CONFLICT_NOTE = "Your computers' lists don't match, so linking is paused. Press f to fix it.";
-const LIMIT_NOTE = "Free links 2 computers. Pro links as many as you like.";
+const LIMIT_NOTE = "Free links 2 computers. Pro links up to 64.";
 const LINKED_NOTE = "This computer is already linked. Choose Add a computer to add another one.";
 const NAME_LOCKED_NOTE =
   "Its name can't change while it's linked. To rename it, remove it on another computer, start over here, rename it, then link again.";
@@ -592,10 +592,7 @@ export function ComputersScreen({ store, deps, onBack }: ComputersProps) {
     return frame(
       <>
         <Text wrap="wrap" {...k.ink}>
-          {wrapWords(
-            "Link your other computers. Free links 2, Pro links as many as you like.",
-            room.width,
-          )}
+          {wrapWords("Link your other computers. Free links 2, Pro links up to 64.", room.width)}
         </Text>
         <Quiet>Sign in with the same account on each computer.</Quiet>
         <Quiet>{PRIVACY_LINE}</Quiet>

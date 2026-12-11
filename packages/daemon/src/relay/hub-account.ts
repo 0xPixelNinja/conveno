@@ -12,8 +12,8 @@ import type { DeviceId } from "@conveno/protocol";
 /** What the owner sees when the account's plan links no more computers. */
 export const limitText = (max: number | undefined): string =>
   max === undefined || max === 2
-    ? "Free links 2 computers. Pro links as many as you like."
-    : `This account links ${max} computers. Pro links as many as you like.`;
+    ? "Free links 2 computers. Pro links up to 64."
+    : `This account links ${max} computers. Pro links up to 64.`;
 
 /**
  * The default `RelayHubOptions.accessToken`, on the login in `accountFile`. With `refresh` false,

@@ -34,8 +34,8 @@ export const REASON_TEXT: Record<ErrorReason, string> = {
   device_removed:
     "This computer was removed from your linked computers. Open Other computers to start over.",
   signed_out: "Sign in again on this computer. Open Other computers to sign in.",
-  device_limit: "Free links 2 computers. Pro links as many as you like.",
-  daily_limit: "Daily message limit reached on the free plan. Resets at midnight UTC.",
+  device_limit: "Free links 2 computers. Pro links up to 64.",
+  daily_limit: "Daily message limit reached. Resets at midnight UTC.",
   name_locked:
     "Its name can't change while it's linked. To rename it, remove it on another computer, start over here, rename it, then link again.",
   session_offline: "That session's window is closed. Its messages are kept until it opens again.",
@@ -54,7 +54,7 @@ export const ACCOUNT_TEXT: Partial<Record<AccountErrorCode, string>> = {
 const RELAY_TEXT: Partial<Record<RelayState, string>> = {
   logged_out: "You're not signed in. Sign in from Other computers.",
   unpaired: "This computer isn't linked yet. Open Other computers to link it.",
-  device_limit: "Free links 2 computers. Pro links as many as you like.",
+  device_limit: "Free links 2 computers. Pro links up to 64.",
   upgrade_required: "Conveno needs an update to keep using your other computers.",
 };
 

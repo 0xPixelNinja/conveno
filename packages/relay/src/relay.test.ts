@@ -1400,7 +1400,7 @@ describe("the device limit of the plan", () => {
   });
 });
 
-describe("ephemeral envelopes and the free plan's daily cap", () => {
+describe("ephemeral envelopes and the daily cap", () => {
   /** Run `f` on every Durable Object database in `dir` that is a room's. */
   function onRoomDb(dir: string, f: (db: DatabaseSync) => void): void {
     const files = readdirSync(dir, { recursive: true, encoding: "utf8" }).filter(
@@ -1469,13 +1469,16 @@ describe("ephemeral envelopes and the free plan's daily cap", () => {
     });
   });
 
-  it("counts a free account's envelopes per UTC day and refuses the rest", async () => {
+  it.each([
+    ["free", 2_000],
+    ["pro", 20_000],
+  ])("counts a %s account's envelopes per UTC day and refuses the rest", async (plan, cap) => {
     await persisted(async (dir, restart) => {
       const a = device();
       const b = device();
-      const free = { plan: "free" };
-      const conns = [await connect(a, "user-cap", undefined, 0, free)];
-      conns.push(await connect(b, "user-cap", undefined, 0, free));
+      const free = { plan };
+      const conns = [await connect(a, `user-cap-${plan}`, undefined, 0, free)];
+      conns.push(await connect(b, `user-cap-${plan}`, undefined, 0, free));
       const [ca, cb] = conns as [(typeof conns)[number], (typeof conns)[number]];
       await publish(ca.c, listOf(a, b));
       await cb.c.next("list", (f) => f.chain.length > 0);
@@ -1485,11 +1488,11 @@ describe("ephemeral envelopes and the free plan's daily cap", () => {
       onRoomDb(dir, (db) =>
         db
           .prepare("INSERT OR REPLACE INTO kv (key, value) VALUES ('daily', ?)")
-          .run(`${today}:1999`),
+          .run(`${today}:${cap - 1}`),
       );
       await restart();
-      const fa = await connect(a, "user-cap", undefined, 0, free);
-      const fb = await connect(b, "user-cap", undefined, 0, free);
+      const fa = await connect(a, `user-cap-${plan}`, undefined, 0, free);
+      const fb = await connect(b, `user-cap-${plan}`, undefined, 0, free);
       const last = seal(a, b, "last of the day");
       fa.c.send(last);
       expect((await fb.c.next("envelope")).id).toBe(last.id);
@@ -1503,7 +1506,7 @@ describe("ephemeral envelopes and the free plan's daily cap", () => {
       await restart();
       onRoomDb(dir, (db) => {
         expect(db.prepare("SELECT value FROM kv WHERE key = 'daily'").get()).toEqual({
-          value: `${today}:2000`,
+          value: `${today}:${cap}`,
         });
       });
     });

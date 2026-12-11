@@ -516,12 +516,10 @@ describe("reaching another computer", () => {
       message: "from the relay",
     });
     await until(() => A.hub.detail !== undefined, "detail");
-    expect(A.hub.detail).toBe(
-      "Daily message limit reached on the free plan. Resets at midnight UTC.",
-    );
+    expect(A.hub.detail).toBe("Daily message limit reached. Resets at midnight UTC.");
     expect(A.hub.linkReady).toBe(true);
     expect(() => A.hub.sendRemote(target, text(newSessionId(), target.id))).toThrow(
-      "Daily message limit reached on the free plan. Resets at midnight UTC.",
+      "Daily message limit reached. Resets at midnight UTC.",
     );
   });
 
