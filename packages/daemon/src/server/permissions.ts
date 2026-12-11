@@ -3,30 +3,29 @@ import { ConvenoError } from "@conveno/core";
 import {
   type IpcParams,
   type IpcResult,
-  type Message,
-  newMessageId,
+  type NeedAnswer,
+  type NeedsYou,
   RpcErrorCode,
 } from "@conveno/protocol";
-import { DAEMON_SENDER_ID, type Daemon } from "./context.js";
-import { emitMessage } from "./events.js";
+import type { Daemon } from "./context.js";
+import { emitSession } from "./events.js";
+import { dropNeeds, needsSet } from "./needs.js";
 import { requireOnline } from "./sessions.js";
 
-/** Permission requests one worker may have waiting at once. */
+/** Permission requests one helper may have waiting at once. */
 const MAX_ASKS_PER_WORKER = 5;
 
 /**
- * A worker asks its spawner to allow a tool call. Resolves when the spawner answers, when
- * `timeoutMs` passes, or when the worker goes away. The request lives in memory only.
+ * A helper asks for a tool call to be allowed. The person answers on Conveno's screen: the ask
+ * becomes a need on the helper, and `needs.answer` settles it. No session answers for the person.
+ * Resolves when the person answers, when `timeoutMs` passes, or
+ * when the helper goes away. The request lives in memory only.
  */
 export function permissionAsk(
   daemon: Daemon,
   p: IpcParams<"permission.ask">,
 ): Promise<IpcResult<"permission.ask">> {
   const worker = requireOnline(daemon, p.sessionId);
-  const spawner = worker.spawnedBy ? daemon.store.getSession(worker.spawnedBy) : undefined;
-  if (!spawner || spawner.status === "offline") {
-    return Promise.resolve({ answer: "no_spawner" as const });
-  }
   let mine = 0;
   for (const a of daemon.asks.values()) if (a.worker === worker.id) mine++;
   if (mine >= MAX_ASKS_PER_WORKER) {
@@ -37,59 +36,76 @@ export function permissionAsk(
   }
   let id = randomBytes(4).toString("base64url").slice(0, 6);
   while (daemon.asks.has(id)) id = randomBytes(4).toString("base64url").slice(0, 6);
-  const what = `${p.title ?? "a tool call"} (${p.kind ?? "other"})`;
-  const fallback = p.unanswered === "allow" ? "allow" : "deny";
-  const at = daemon.iso();
-  const m: Message = {
-    id: newMessageId(),
-    from: DAEMON_SENDER_ID,
-    to: spawner.id,
-    kind: "system",
-    body: {
-      event: "permission.asked",
-      detail: `${worker.name} wants to run: ${what}. Answer with the answer_permission tool: request ${id}, answer allow, always or deny. No answer in ${p.timeoutMs >= 60_000 && p.timeoutMs % 60_000 === 0 ? `${p.timeoutMs / 60_000} min` : `${Math.round(p.timeoutMs / 1000)} s`}: ${fallback}.`,
+  const needId = `ask-${id}`;
+  needsSet(daemon, {
+    sessionId: worker.id,
+    need: {
+      id: needId,
+      kind: "permission",
+      text: (p.title ?? "a tool call").slice(0, 2000),
+      ...(p.kind ? { tool: p.kind } : {}),
+      options: [
+        { id: "allow", label: "Allow", effect: "allow_once" },
+        { id: "always", label: "Always allow", effect: "allow_always" },
+        { id: "deny", label: "Deny", effect: "deny" },
+      ],
+      allowText: false,
+      answerable: "here",
+      ...(p.timeoutMs > 0
+        ? { expiresAt: new Date(daemon.now().getTime() + p.timeoutMs).toISOString() }
+        : {}),
     },
-    urgent: false,
-    createdAt: at,
-  };
-  daemon.store.insertMessage(m, spawner.id, at);
-  emitMessage(daemon, m, spawner.id);
+  });
   return new Promise((resolve) => {
-    const timer = setTimeout(() => settleAsk(daemon, id, { answer: "unanswered" }), p.timeoutMs);
-    timer.unref();
-    daemon.asks.set(id, { worker: worker.id, spawner: spawner.id, resolve, timer });
+    // No limit (`0`): nothing ends the wait but an answer, or the helper going away.
+    const timer =
+      p.timeoutMs > 0
+        ? setTimeout(() => settleAsk(daemon, id, { answer: "unanswered" }), p.timeoutMs)
+        : undefined;
+    timer?.unref();
+    daemon.asks.set(id, { worker: worker.id, needId, resolve, timer });
   });
 }
 
-export function permissionAnswer(daemon: Daemon, p: IpcParams<"permission.answer">) {
-  requireOnline(daemon, p.sessionId);
-  const ask = daemon.asks.get(p.requestId);
-  if (!ask) {
-    throw new ConvenoError(
-      RpcErrorCode.NotFound,
-      `No permission request "${p.requestId}". It was already answered, or it expired.`,
-    );
-  }
-  if (ask.spawner !== p.sessionId) {
-    throw new ConvenoError(
-      RpcErrorCode.PermissionRequired,
-      `Only the session that spawned the worker can answer request "${p.requestId}".`,
-    );
-  }
-  settleAsk(daemon, p.requestId, { answer: p.answer, by: p.sessionId });
-  return { ok: true as const };
-}
-
-export function settleAsk(daemon: Daemon, id: string, result: IpcResult<"permission.ask">): void {
+function settleAsk(daemon: Daemon, id: string, result: IpcResult<"permission.ask">): void {
   const ask = daemon.asks.get(id);
   if (!ask) return;
   daemon.asks.delete(id);
-  clearTimeout(ask.timer);
+  if (ask.timer) clearTimeout(ask.timer);
+  // However it ended, the person's screen stops showing it.
+  if (dropNeeds(daemon, ask.worker, ask.needId) > 0) {
+    emitSession(daemon, ask.worker, "updated");
+  }
   ask.resolve(result);
 }
 
-/** The worker left: its waiting requests end as `worker_offline`. */
+/** The person answered the need that shows a permission request: that settles the request. */
+export function settleAskForNeed(
+  daemon: Daemon,
+  worker: string,
+  need: NeedsYou,
+  answer: NeedAnswer,
+): void {
+  for (const [id, a] of daemon.asks) {
+    if (a.worker !== worker || a.needId !== need.id) continue;
+    const effect = need.options?.find((o) => o.id === answer.optionId)?.effect;
+    settleAsk(daemon, id, {
+      answer: effect === "allow_once" || effect === "allow_always" ? effect : "deny",
+    });
+  }
+}
+
+/** The helper left: its waiting requests end as `worker_offline`. */
 export function settleAsksOf(daemon: Daemon, worker: string): void {
   for (const [id, a] of daemon.asks)
     if (a.worker === worker) settleAsk(daemon, id, { answer: "worker_offline" });
+}
+
+/** The adapter cleared the need of its own request (a cancelled turn): the request ends unanswered. */
+export function settleAsksWithoutNeed(daemon: Daemon, worker: string, needId?: string): void {
+  for (const [id, a] of daemon.asks) {
+    if (a.worker === worker && (needId === undefined || a.needId === needId)) {
+      settleAsk(daemon, id, { answer: "unanswered" });
+    }
+  }
 }

@@ -16,7 +16,7 @@ import {
 } from "@conveno/protocol";
 import type { RelayHub } from "./hub.js";
 import { member, setConflict } from "./hub-chain.js";
-import { relayDownMessage, remoteSessionName } from "./hub-sessions.js";
+import { DAILY_LIMIT_TEXT, relayDownMessage, remoteSessionName } from "./hub-sessions.js";
 
 /** Messages that arrive before the sending device's session list wait this long for it. */
 const HELD_MESSAGES_PER_DEVICE = 50;
@@ -48,7 +48,16 @@ export interface SentMessage {
   at: number;
 }
 
-export function sendPayload(hub: RelayHub, to: DeviceId, payload: RelayPayload): boolean {
+/**
+ * `ephemeral`: the relay hands it to a connected recipient and keeps nothing; one for an offline
+ * recipient is dropped. Only for payloads that are resent anyway, such as session lists.
+ */
+export function sendPayload(
+  hub: RelayHub,
+  to: DeviceId,
+  payload: RelayPayload,
+  ephemeral = false,
+): boolean {
   const recipient = member(hub, to);
   if (!recipient || !hub.chain || !hub.link || !hub.linkReady || !hub.listReceived) {
     return false;
@@ -61,7 +70,7 @@ export function sendPayload(hub: RelayHub, to: DeviceId, payload: RelayPayload):
     ts: hub.ms(),
     list: chainHead(hub.chain),
   });
-  return hub.link.send(env);
+  return hub.link.send(ephemeral ? { ...env, eph: true } : env);
 }
 
 /**
@@ -100,7 +109,7 @@ export function onEnvelope(hub: RelayHub, env: RelayEnvelope): void {
   }
   try {
     const json: unknown = JSON.parse(new TextDecoder().decode(pt));
-    const r = safeParse(RelayPayload, json);
+    const r = safeParse(RelayPayload, withLegacyWaiting(json));
     // A held message and the seen id are written together. A message delivered to a mailbox
     // lands in conveno.db first; if the daemon stops before the id is recorded, the relay sends
     // the envelope again and the mailbox drops the repeat by message id.
@@ -114,16 +123,29 @@ export function onEnvelope(hub: RelayHub, env: RelayEnvelope): void {
   ack(hub, env);
 }
 
-export function ack(hub: RelayHub, env: RelayEnvelope): void {
+function ack(hub: RelayHub, env: RelayEnvelope): void {
+  // A relay that kept the flag did not queue the envelope, so there is nothing to acknowledge.
+  if (env.eph) return;
   hub.link?.send({ t: "ack", id: env.id });
 }
 
-export function onPayload(
-  hub: RelayHub,
-  from: DeviceId,
-  p: RelayPayload,
-  envelopeId: string,
-): void {
+/**
+ * A session list from a peer that still publishes needs: the need is dropped and `waiting` says
+ * what is left of it.
+ */
+function withLegacyWaiting(json: unknown): unknown {
+  const p = json as { type?: unknown; sessions?: unknown } | null;
+  if (p?.type !== "sessions" || !Array.isArray(p.sessions)) return json;
+  return {
+    ...p,
+    sessions: p.sessions.map((s: unknown) => {
+      const n = (s as { needsYou?: unknown } | null)?.needsYou;
+      return Array.isArray(n) && n.length > 0 ? { ...(s as object), waiting: true } : s;
+    }),
+  };
+}
+
+function onPayload(hub: RelayHub, from: DeviceId, p: RelayPayload, envelopeId: string): void {
   switch (p.type) {
     case "sessions": {
       // Envelopes can arrive out of order (a queued one after a live one): keep the newest.
@@ -174,7 +196,7 @@ export function onPayload(
  * `<device>:<session>`, with the device name from the signed list, whatever the sender put in
  * the message. One that arrives before the device's session list is stored durably and waits.
  */
-export function onMessage(
+function onMessage(
   hub: RelayHub,
   from: DeviceId,
   p: MessagePayload,
@@ -225,7 +247,7 @@ export function onMessage(
   if (reason !== undefined) bounce(hub, from, p, reason);
 }
 
-export function bounce(hub: RelayHub, to: DeviceId, p: MessagePayload, reason: BounceReason): void {
+function bounce(hub: RelayHub, to: DeviceId, p: MessagePayload, reason: BounceReason): void {
   sendPayload(hub, to, {
     type: "bounce",
     messageId: p.message.id,
@@ -254,6 +276,9 @@ export function sendRemote(hub: RelayHub, target: Session, message: Message, hop
       'The device list has a conflict, so nothing is sent to other devices. Run "conveno devices".',
       "list_conflict",
     );
+  }
+  if (hub.ms() < hub.dailyLimitUntil) {
+    throw new ConvenoError(RpcErrorCode.LimitExceeded, DAILY_LIMIT_TEXT, "daily_limit");
   }
   const real = hub.state.unalias(target.id);
   if (!real) throw new ConvenoError(RpcErrorCode.NotFound, `No session "${target.name}".`);

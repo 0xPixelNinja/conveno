@@ -1,12 +1,13 @@
 import { readFileSync, rmSync, statSync } from "node:fs";
 import { CliKind, newSessionId, type Session, type SessionId } from "@conveno/protocol";
 import type { ConvenoClient } from "../client.js";
+import { resolveWorkerModel } from "../helper-models.js";
 import { generateSessionName, validateRename } from "../naming.js";
 import { dataPaths } from "../paths.js";
 import { detectRepo } from "../repo.js";
+import { DEFAULT_WORKER_ASK_TIMEOUT_SEC } from "../settings.js";
 import type { Env, SpawnPlan } from "../win-spawn.js";
-import { resolveWorkerModel } from "../worker-models.js";
-import { DEFAULT_WORKER_ACCESS, type WorkerAccess } from "./access.js";
+import { accessEnvFor, DEFAULT_WORKER_ACCESS, type WorkerAccess } from "./access.js";
 import { adapterInstallCommand, adapterNpxCommand, resolveAcpProgram } from "./acp-adapter.js";
 import { type AcpLaunchSpec, writeAcpLaunchFile } from "./acp-launch.js";
 import { planProgram, SpawnError } from "./command.js";
@@ -31,7 +32,7 @@ export const DEFAULT_REGISTER_TIMEOUT_MS = 60_000;
 export const NPX_SETUP_TIMEOUT_MS = 300_000;
 export const NPX_REGISTER_TIMEOUT_MS = 360_000;
 
-/** A background worker (its ACP host) that was started: its pid, and a promise of its exit code. */
+/** A background helper (its ACP host) that was started: its pid, and a promise of its exit code. */
 export interface BackgroundRun {
   pid: number;
   exit: Promise<number | null>;
@@ -50,17 +51,19 @@ export interface SpawnDeps {
   sleep(ms: number): Promise<void>;
   isAlive(pid: number): boolean;
   isDir(path: string): boolean;
+  /** Resolve links and junctions in a path. Default: the path as it is. */
+  realpath?(path: string): string;
   /** Absolute path of a program on PATH, or undefined. */
   which(name: string): string | undefined;
-  /** The user allowed ACP workers to fetch the Codex and Claude adapters with npx. Default: no. */
+  /** The user allowed ACP helpers to fetch the Codex and Claude adapters with npx. Default: no. */
   acpNpxConsent?(): boolean;
-  /** The user's default worker access (`workerAccess` in the settings). Default: full. */
+  /** The user's default helper access (`workerAccess` in the settings). Default: full. */
   workerAccess?(): WorkerAccess | undefined;
   /** The user's default model and effort per CLI (`workerModels` in the settings). */
   workerModels?(): Partial<Record<string, { model?: string; effort?: string }>> | undefined;
   /** The `workerUnanswered` setting. Default: deny. */
   workerUnanswered?(): "deny" | "allow";
-  /** The `workerAskTimeoutSec` setting, in seconds. Default: 120. */
+  /** The `workerAskTimeoutSec` setting, in seconds. Default: 1800. */
   workerAskTimeoutSec?(): number;
   /** Does this git repository root exist above `dir`. Defaults to the real file system. */
   repoExists(path: string): boolean;
@@ -82,7 +85,7 @@ export interface SpawnRequest {
   name?: string | undefined;
   task?: string | undefined;
   /**
-   * Open the CLI in a visible terminal window. Default: a background worker, driven over ACP, that
+   * Open the CLI in a visible terminal window. Default: a background helper, driven over ACP, that
    * stays alive and starts a new turn on each message.
    */
   window?: boolean | undefined;
@@ -94,9 +97,9 @@ export interface SpawnRequest {
    */
   model?: string | undefined;
   effort?: string | undefined;
-  /** The session that asked, when an agent did. It becomes the new session's `spawnedBy`. */
+  /** The session that asked, when an agent did. It becomes the new session's `startedBy`. */
   requester?: Session | undefined;
-  /** Hold an explicit cwd to the home folder (the MCP tool does). */
+  /** Hold an explicit cwd to the allowed folders too (the MCP tool does). */
   confineToHome: boolean;
   timeoutMs?: number;
   /** Called with a status line while waiting, for the CLI to print. */
@@ -108,7 +111,7 @@ export interface SpawnResult {
   id: SessionId;
   cli: string;
   cwd: string;
-  /** The CLI runs in a terminal window; otherwise it is a background worker. */
+  /** The CLI runs in a terminal window; otherwise it is a background helper. */
   window: boolean;
   /** How the first task reached the session. `prompt`: the ACP host sent it as the first prompt. */
   task: "argument" | "message" | "prompt" | "none";
@@ -118,13 +121,26 @@ export interface SpawnResult {
   adapter?: string;
 }
 
+/** Folders of the sessions the daemon knows, away or closed ones still kept, and the caller's own. */
+async function openSessionFolders(deps: SpawnDeps, req: SpawnRequest): Promise<string[]> {
+  const out = new Set<string>();
+  if (req.requester?.cwd) out.add(req.requester.cwd);
+  try {
+    const { sessions } = await deps.client["session.list"]({ includeOffline: true });
+    for (const s of sessions) if (s.cwd) out.add(s.cwd);
+  } catch {
+    // No daemon answer: only the home folder and the caller's own folder count.
+  }
+  return [...out];
+}
+
 const taskMessage = (from: string, text: string): string =>
   `First task, from ${from} (it started this session):\n\n${text}`;
 
 /**
  * Start a new session of `cli`, wait for it to register, and return its name.
  *
- * By default the worker runs in the background: a detached `conveno acp-host` drives the CLI over
+ * By default the helper runs in the background: a detached `conveno acp-host` drives the CLI over
  * ACP, registers the session and starts a new turn on each message, with its output in a log. With
  * `window` a terminal opens and runs `conveno spawn-run <launch file>`, and the CLI's own MCP
  * server registers the session and finds the name to use in the spawn record written here.
@@ -148,7 +164,10 @@ export async function spawnSession(deps: SpawnDeps, req: SpawnRequest): Promise<
     );
   }
   // The folder is checked before anything about the CLI, so a refused folder is always reported.
+  const openFolders = await openSessionFolders(deps, req);
   const cwd = resolveSpawnCwd({
+    openFolders,
+    ...(deps.realpath ? { realpath: deps.realpath } : {}),
     cwd: req.cwd,
     callerCwd: req.callerCwd,
     home: deps.home,
@@ -262,6 +281,8 @@ export async function spawnSession(deps: SpawnDeps, req: SpawnRequest): Promise<
     cli,
     startedAt: new Date(deps.now()).toISOString(),
     ...(req.requester ? { spawnedBy: req.requester.id } : {}),
+    // A window that gets its task as a message has it in its mail already.
+    ...(task !== undefined && !viaMessage ? { task } : {}),
     ...(!window ? { acp: true } : {}),
     ...(!window && acpRun ? { adapter: acpRun.source } : {}),
   });
@@ -278,9 +299,15 @@ export async function spawnSession(deps: SpawnDeps, req: SpawnRequest): Promise<
       const launchPath = files.launchPath(name);
       const [node, ...script] = deps.runner;
       if (node === undefined) throw new SpawnError("No runner to start conveno acp-host with.");
+      const byAccess = accessEnvFor(spec.acp?.accessEnv, access, deps.env);
+      const launchEnv =
+        acpRun?.env || Object.keys(byAccess).length > 0
+          ? { ...acpRun?.env, ...byAccess }
+          : undefined;
       const launch: AcpLaunchSpec = {
         file: plan.file,
         args: plan.args,
+        ...(launchEnv ? { env: launchEnv } : {}),
         ...(plan.windowsVerbatimArguments ? { windowsVerbatimArguments: true as const } : {}),
         cwd,
         cli,
@@ -291,9 +318,10 @@ export async function spawnSession(deps: SpawnDeps, req: SpawnRequest): Promise<
         from: req.requester?.name ?? "the user",
         access,
         ...(spec.acp?.modes?.[access] ? { mode: spec.acp.modes[access] } : {}),
+        ...(spec.acp?.sessionMeta ? { sessionMeta: { ...spec.acp.sessionMeta } } : {}),
         mcp: { command: node, args: [...script, "mcp", "--cli", cli] },
         unanswered: deps.workerUnanswered?.() === "allow" ? "allow" : "deny",
-        askTimeoutMs: (deps.workerAskTimeoutSec?.() ?? 120) * 1000,
+        askTimeoutMs: (deps.workerAskTimeoutSec?.() ?? DEFAULT_WORKER_ASK_TIMEOUT_SEC) * 1000,
         ...(chosen.model ? { model: chosen.model } : {}),
         ...(chosen.effort ? { effort: chosen.effort } : {}),
         modelMenuPath: dataPaths(deps.platform, deps.dataDir).workerModels,
@@ -335,12 +363,12 @@ export async function spawnSession(deps: SpawnDeps, req: SpawnRequest): Promise<
 
   req.onProgress?.(
     window
-      ? `Opened ${terminal}. Waiting for ${cli} to register.`
-      : `Started ${cli} over ACP in the background (host pid ${run?.pid}). Waiting for it to register.`,
+      ? `Opened ${terminal}. Waiting for ${cli} to connect.`
+      : `Started ${cli} in the background. Waiting for it to connect.`,
   );
   const viaNpx = !window && acpRun?.source.startsWith("npx:") === true;
   if (viaNpx) {
-    req.onProgress?.(`Starting the ${cli} adapter with npx (only the first run downloads it).`);
+    req.onProgress?.(`Starting the ${cli} add-on with npx (only the first run downloads it).`);
   }
   const session = await waitForRegistration(deps, {
     name,
@@ -397,8 +425,8 @@ const sizeOf = (path: string): number => {
 };
 
 /**
- * Why a worker stopped, from what this run wrote to its log: the last "failed: <reason>" an ACP
- * worker reports, else the last line of output. Undefined when it wrote nothing.
+ * Why a helper stopped, from what this run wrote to its log: the last "failed: <reason>" an ACP
+ * helper reports, else the last line of output. Undefined when it wrote nothing.
  */
 function failureReason(logPath: string, from: number): string | undefined {
   try {

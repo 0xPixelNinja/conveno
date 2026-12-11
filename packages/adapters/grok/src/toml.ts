@@ -21,6 +21,8 @@ export function parseToml(path: string, text: string): Table {
 export interface ServerSpec {
   command: string;
   args: string[];
+  /** Variables Grok passes to the server, which it starts with almost none of its own. */
+  env?: Record<string, string>;
 }
 
 const isTable = (v: unknown): v is Table =>
@@ -31,10 +33,15 @@ export function serverOf(doc: Table): Table | undefined {
   return isTable(ours) ? ours : undefined;
 }
 
+/** The entries of an env table, sorted, for comparing. */
+const envKey = (env: unknown): string =>
+  isTable(env) ? JSON.stringify(Object.entries(env).sort(([a], [b]) => a.localeCompare(b))) : "[]";
+
 export const matchesSpec = (server: Table | undefined, spec: ServerSpec): boolean =>
   server !== undefined &&
   server.command === spec.command &&
-  JSON.stringify(server.args) === JSON.stringify(spec.args);
+  JSON.stringify(server.args) === JSON.stringify(spec.args) &&
+  envKey(server.env) === envKey(spec.env ?? {});
 
 /** True for the MCP allow rule Conveno writes. Extra keys on the rule make it someone else's. */
 const isMcpRule = (r: unknown): boolean =>
@@ -106,6 +113,13 @@ function serverText(spec: ServerSpec, eol: string): string {
     `[mcp_servers.${SERVER_NAME}]`,
     `command = ${q(spec.command)}`,
     `args = [${spec.args.map(q).join(", ")}]`,
+    ...(spec.env && Object.keys(spec.env).length > 0
+      ? [
+          `env = { ${Object.entries(spec.env)
+            .map(([k, v]) => `${k} = ${q(v)}`)
+            .join(", ")} }`,
+        ]
+      : []),
     "",
   ].join(eol);
 }
@@ -204,7 +218,11 @@ export function addConfig(
   const doc = parseToml(path, before);
   const expected = structuredClone(doc);
   const servers = isTable(expected.mcp_servers) ? expected.mcp_servers : {};
-  servers[SERVER_NAME] = { command: spec.command, args: spec.args };
+  servers[SERVER_NAME] = {
+    command: spec.command,
+    args: spec.args,
+    ...(spec.env && Object.keys(spec.env).length > 0 ? { env: spec.env } : {}),
+  };
   expected.mcp_servers = servers;
   const permission = isTable(expected.permission) ? expected.permission : {};
   const rules = (Array.isArray(permission.rules) ? permission.rules : []).filter(

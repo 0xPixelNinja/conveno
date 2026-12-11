@@ -37,6 +37,8 @@ export interface ManifestEntry {
    * has this hash. Missing in manifests written by older builds.
    */
   afterSha256?: string;
+  /** The file's permission bits before setup (for example 0o644), so a restore puts them back. Missing in older manifests. */
+  mode?: number;
   /**
    * The change's `pruneEmptyDir`: when uninstall removes a file this setup created, it also
    * removes the empty folders that held it, that many levels up and never further. Missing in manifests written by older builds, which prune nothing.
@@ -67,9 +69,33 @@ export class StaleError extends Error {
   }
 }
 
+/** Does `now` equal `planned` except for an empty `mcpServers` object that `planned` leaves out? */
+export function leftEmptyContainer(now: string, planned: string): boolean {
+  try {
+    const a = JSON.parse(now) as Record<string, unknown>;
+    const b = JSON.parse(planned) as Record<string, unknown>;
+    const s = a.mcpServers;
+    if (
+      !s ||
+      typeof s !== "object" ||
+      Array.isArray(s) ||
+      Object.keys(s).length > 0 ||
+      "mcpServers" in b
+    )
+      return false;
+    const { mcpServers: _drop, ...rest } = a;
+    return JSON.stringify(rest) === JSON.stringify(b);
+  } catch {
+    return false;
+  }
+}
+
 /** Will this change be made by the CLI's own command? Yes when the CLI is installed and the plan has one. */
 export const usesCommand = (item: PlannedChange): boolean =>
   Boolean(item.change.viaCommand) && item.installed;
+
+/** A new file longer than this many lines is summarised, not printed. */
+const LONG_NEW_FILE = 60;
 
 /** Print one block per file: path, what changes, the command that will run, the unified diff. */
 export function presentChanges(ctx: Ctx, items: PlannedChange[]): void {
@@ -86,6 +112,15 @@ export function presentChanges(ctx: Ctx, items: PlannedChange[]): void {
       ctx.out(
         `    ${t.paint("quiet", "expected result (the command may format the file differently)")}\n`,
       );
+    }
+    // A long new file (the OpenCode plugin) is not worth reading here: one line says where it goes.
+    const length = change.after.split("\n").length;
+    if (change.before === null && !change.deleteFile && length > LONG_NEW_FILE) {
+      ctx.out(
+        `    ${t.paint("quiet", `A new file of ${length} lines, written to the path above.`)}\n`,
+      );
+      ctx.out("\n");
+      continue;
     }
     const body = paintDiff(t, unifiedDiff(change.before, change.after));
     if (body.length > 0) ctx.out(`${body.join("\n")}\n`);
@@ -254,10 +289,23 @@ async function currentIfUnchanged(change: ConfigChange): Promise<Buffer | null> 
 export async function applyChanges(
   ctx: Ctx,
   items: PlannedChange[],
-  opts: { markRestored?: boolean; io?: WriteIo; signal?: AbortSignal } = {},
+  opts: {
+    markRestored?: boolean;
+    io?: WriteIo;
+    signal?: AbortSignal;
+    /**
+     * The plan made again from the files as they are now. A tool's own command (`claude mcp add`)
+     * may change another file we planned, such as Claude Code moving an old setting from
+     * `~/.claude.json` into `~/.claude/settings.json`; the files still to write are then planned
+     * again once, from what the tool left, instead of failing as changed by someone else.
+     */
+    replan?: () => Promise<PlannedChange[]>;
+  } = {},
 ): Promise<Applied> {
   if (opts.signal?.aborted) throw new StoppedError();
   const paths = dataPaths(ctx.platform, ctx.dataDir);
+  // A setup is a fresh start: the daemon may run again after an earlier uninstall.
+  if (!opts.markRestored) await rm(paths.uninstalled, { force: true }).catch(() => undefined);
   const unique = items.filter(
     (it, i) => items.findIndex((o) => o.change.path === it.change.path) === i,
   );
@@ -274,7 +322,9 @@ export async function applyChanges(
   for (const { cli, change } of unique) {
     const original = originals.get(change.path) ?? null;
     let backup: string | null = null;
+    let mode: number | undefined;
     if (original !== null) {
+      mode = await realIo.mode(change.path);
       backup = mirrored(change.path);
       const dest = join(backupDir, backup);
       await mkdir(dirname(dest), { recursive: true, mode: 0o700 });
@@ -285,6 +335,7 @@ export async function applyChanges(
       path: change.path,
       backup,
       description: change.description,
+      ...(mode === undefined ? {} : { mode }),
       // A deleted file has no "after": uninstall then finds it gone and leaves it alone.
       ...(change.deleteFile ? {} : { afterSha256: sha256(change.after) }),
       ...(change.pruneEmptyDir === undefined ? {} : { pruneEmptyDir: change.pruneEmptyDir }),
@@ -307,26 +358,46 @@ export async function applyChanges(
   // Files touched so far, so a failure can put them back. A path is listed before its write is
   // tried, because a CLI's own command may change the file and then fail.
   const touched: string[] = [];
+  const queue = [...unique];
+  let ranCommand = false;
+  let replanned = false;
   try {
-    for (const item of unique) {
+    for (let i = 0; i < queue.length; i++) {
       // Stopping is only ever done between files: never in the middle of one.
       if (opts.signal?.aborted) throw new StoppedError();
+      const item = queue[i] as PlannedChange;
       const { cli, change } = item;
       let done = false;
-      touched.push(change.path);
+      if (!touched.includes(change.path)) touched.push(change.path);
       if (usesCommand(item) && change.viaCommand) {
         const [bin, ...args] = change.viaCommand;
         try {
+          ranCommand = true;
           const r = await ctx.exec(bin as string, args);
           // A command that exits 0 but leaves the file alone did nothing we can rely on.
           const now = await readBytes(change.path);
           done = r.code === 0 && now !== null && now.toString("utf8") !== change.before;
+          // The CLI's own remove leaves an empty `mcpServers` that the plan dropped: the plan wins.
+          if (done && now !== null && leftEmptyContainer(now.toString("utf8"), change.after)) {
+            await writeAtomic(change.path, change.after, io, change.mode);
+          }
         } catch {
           done = false;
         }
       }
       if (!done) {
-        await currentIfUnchanged(change);
+        try {
+          await currentIfUnchanged(change);
+        } catch (e) {
+          if (!(e instanceof StaleError) || !ranCommand || !opts.replan || replanned) throw e;
+          // A command that ran in this setup changed the file: plan what is left once more.
+          replanned = true;
+          const waiting = new Set(queue.slice(i).map((q) => q.change.path));
+          const fresh = (await opts.replan()).filter((f) => waiting.has(f.change.path));
+          queue.splice(i, queue.length - i, ...fresh);
+          i--;
+          continue;
+        }
         if (change.deleteFile) {
           await io.rm(change.path);
           if (change.pruneEmptyDir !== undefined)
@@ -468,8 +539,11 @@ export async function restoreEntry(dir: string, entry: ManifestEntry): Promise<E
   if (action === "remove") {
     await rm(entry.path, { force: true });
     if (entry.pruneEmptyDir !== undefined) await pruneEmptyDirs(entry.path, entry.pruneEmptyDir);
+  } else if (action === "gone" && entry.backup === null && entry.pruneEmptyDir !== undefined) {
+    // A file this setup made that a later setup already moved away: its folder may be empty now.
+    await pruneEmptyDirs(entry.path, entry.pruneEmptyDir);
   } else if (action === "restore" && entry.backup !== null) {
-    await writeAtomic(entry.path, await readFile(join(dir, entry.backup)));
+    await writeAtomic(entry.path, await readFile(join(dir, entry.backup)), realIo, entry.mode);
   }
   return action;
 }

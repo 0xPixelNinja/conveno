@@ -20,20 +20,20 @@ import {
   SPAWN_TABLE,
   SpawnError,
   signedInAccountApi,
-  spawnRecordOfSession,
   spawnSession,
   writeModelMenu,
   writeSettings,
 } from "@conveno/core";
-import type { EventPayload, Session } from "@conveno/protocol";
+import type { EventPayload, Session, SessionId } from "@conveno/protocol";
 import { openInBrowser } from "../account.js";
 import { type Ctx, connectOpts } from "../ctx.js";
 import { tilde } from "../fmt.js";
+import { readWorkerAccess, saveWorkerAccess } from "../helper-access.js";
 import { realInstallDeps } from "../installers.js";
+import { readLimits, saveLimits } from "../limits.js";
 import { chosenTools, settingsFile } from "../tools.js";
 import { isNewer, latestVersion, runUpdate } from "../update.js";
 import { VERSION } from "../version.js";
-import { readWorkerAccess, saveWorkerAccess } from "../worker-access.js";
 import { ACTIVITY_MAX, appendActivity, createActivityTracker } from "./activity.js";
 import {
   type AppActions,
@@ -43,6 +43,7 @@ import {
   type RelayStatus,
   type Store,
 } from "./contract.js";
+import { answerErrorText } from "./needs.js";
 import { cancelPair, confirmPair, pairStatus, startPair } from "./pair.js";
 import { applyFix, getExtras, loadCheckup, loadSetup, planFix, setHelpers } from "./setup-data.js";
 
@@ -70,6 +71,9 @@ const initial = (): AppState => ({
 });
 
 const reason = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+/** `stopped` when `conveno uninstall` stopped the service, so the app waits instead of starting it. */
+const downState = (e: unknown): "daemon-down" | "stopped" =>
+  (e as { kind?: unknown } | null)?.kind === "uninstalled" ? "stopped" : "daemon-down";
 
 function upsert<T extends { id: string }>(list: T[], item: T): T[] {
   const i = list.findIndex((x) => x.id === item.id);
@@ -79,11 +83,14 @@ function upsert<T extends { id: string }>(list: T[], item: T): T[] {
   return next;
 }
 
-/** Only sessions that are online show in the app. */
-const online = (list: Session[]): Session[] => list.filter((s) => s.status !== "offline");
+/** Open and away sessions show in the app. */
+const shown = (s: Session): boolean => s.status !== "offline";
+const online = (list: Session[]): Session[] => list.filter(shown);
 
 export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<Store> {
-  const open = opts.connect ?? (() => ctx.connect(connectOpts(ctx, true)));
+  // Trying again by itself, the app never starts a service that `conveno uninstall` stopped.
+  const open =
+    opts.connect ?? (() => ctx.connect({ ...connectOpts(ctx, true), keepStopped: true }));
   const backoff = opts.backoffMs ?? BACKOFF_MS;
   let state = initial();
   const listeners = new Set<() => void>();
@@ -100,6 +107,11 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
   };
 
   const live = (): ConvenoClient => {
+    if (state.connection === "stopped") {
+      throw new Error(
+        "Conveno's background service is stopped. Run conveno setup to start it again.",
+      );
+    }
     if (!client || state.connection === "daemon-down") {
       throw new Error(
         "Conveno's background service is not running right now. Trying to reconnect.",
@@ -114,19 +126,19 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
     // The activity list reads the sessions as they were before this event.
     const seen = tracker.handle(e, state.sessions, ctx.now().getTime());
     const patch: Partial<AppState> = {};
-    if (seen.entries.length > 0) patch.activity = appendActivity(state.activity, seen.entries);
+    if (seen.entries.length > 0 || seen.retract) {
+      const kept = seen.retract
+        ? state.activity.filter((a) => !seen.retract?.includes(a.id))
+        : state.activity;
+      patch.activity = appendActivity(kept, seen.entries);
+    }
     if (seen.message) patch.lastMessage = seen.message;
     switch (e.event) {
       case "session.updated": {
         const s = e.data.session;
-        if (e.data.change === "unregistered" || s.status === "offline") {
+        if (e.data.change === "unregistered" || !shown(s)) {
           patch.sessions = state.sessions.filter((x) => x.id !== s.id);
         } else patch.sessions = upsert(state.sessions, s);
-        break;
-      }
-      case "orchestrator.changed": {
-        const id = e.data.orchestrator;
-        patch.sessions = state.sessions.map((s) => ({ ...s, isOrchestrator: s.id === id }));
         break;
       }
     }
@@ -182,7 +194,7 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
 
   /** Everything the screens need, in one pass. Safe to call again after a reconnect. */
   async function load(c: ConvenoClient): Promise<void> {
-    const r = await c["session.list"]({});
+    const r = await c["session.list"]({ includeOffline: true });
     const sessions = online(r.sessions as Session[]);
     set({ sessions });
     // The messages from before the app opened, once: after a reconnect the list goes on as it was.
@@ -208,7 +220,7 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
   async function reconnect(): Promise<void> {
     if (reconnecting || closed) return;
     reconnecting = true;
-    if (state.connection !== "daemon-down") {
+    if (state.connection !== "daemon-down" && state.connection !== "stopped") {
       set({
         connection: "daemon-down",
         connectionDetail: "The background service stopped. Trying again.",
@@ -231,7 +243,7 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
         set({});
         break;
       } catch (e) {
-        set({ connection: "daemon-down", connectionDetail: reason(e) });
+        set({ connection: downState(e), connectionDetail: reason(e) });
       }
     }
     reconnecting = false;
@@ -242,7 +254,7 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
     const c = client;
     if (!c || reconnecting || closed) return;
     try {
-      const r = await c["session.list"]({});
+      const r = await c["session.list"]({ includeOffline: true });
       set({ sessions: online(r.sessions as Session[]) });
     } catch {
       void reconnect();
@@ -254,14 +266,6 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
   const actions: AppActions = {
     async send(to, text) {
       await live()["owner.send"]({ to, text });
-    },
-    async setLead(sessionId) {
-      await live()["orchestrator.claim"]({ sessionId: sessionId as never, via: "home" });
-      set({ sessions: state.sessions.map((s) => ({ ...s, isOrchestrator: s.id === sessionId })) });
-    },
-    async clearLead() {
-      await live()["orchestrator.clear"]({});
-      set({ sessions: state.sessions.map((s) => ({ ...s, isOrchestrator: false })) });
     },
     async rename(sessionId, name) {
       const res = await live()["session.rename"]({ sessionId: sessionId as never, name });
@@ -317,11 +321,13 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
       const s = state.sessions.find((x) => x.id === sessionId);
       if (!s) throw new Error("That one is gone already.");
       if (s.remote) throw new Error("That one is on another computer. Stop it there.");
-      const rec = spawnRecordOfSession(ctx.dataDir, sessionId);
-      if (!rec) throw new Error("Conveno didn't start that one, so it can't stop it.");
-      if (!rec.acp)
+      if (!s.helper)
         throw new Error("That one runs in its own window. Close the window to stop it.");
-      await (await import("../acp.js")).stopWorker(ctx, rec);
+      await live()["helper.stop"]({ target: s.id });
+    },
+    async lastAnswer(sessionId) {
+      const r = await live()["helper.lastAnswer"]({ sessionId: sessionId as SessionId });
+      return r.answer;
     },
     getCheckup: () => loadCheckup(ctx),
     async refreshSetup() {
@@ -351,6 +357,7 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
         ? {
             state: s.state,
             ...(s.error ? { error: s.error } : {}),
+            ...(s.reason ? { reason: s.reason } : {}),
             ...(s.notice ? { notice: s.notice } : {}),
           }
         : undefined;
@@ -388,6 +395,25 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
     },
     async setWorkerAccess(choice) {
       saveWorkerAccess(ctx, choice);
+    },
+    async getLimits() {
+      return readLimits(ctx);
+    },
+    async setLimits(choice) {
+      saveLimits(ctx, choice);
+    },
+    async answerNeed(sessionId, needId, answer) {
+      try {
+        // `via: "tui"`: only this screen answers for the person (PROTOCOL.md 5.10).
+        await live()["needs.answer"]({
+          sessionId: sessionId as SessionId,
+          id: needId,
+          answer,
+          via: "tui",
+        });
+      } catch (e) {
+        throw new Error(answerErrorText(e));
+      }
     },
     async getWorkerModels() {
       const paths = dataPaths(ctx.platform, ctx.dataDir);
@@ -479,7 +505,7 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
   try {
     await attach(await open());
   } catch (e) {
-    set({ connection: "daemon-down", connectionDetail: reason(e) });
+    set({ connection: downState(e), connectionDetail: reason(e) });
     void reconnect();
   }
   if (!opts.skipExtras) {
@@ -493,6 +519,7 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
 
   return {
     getState: () => state,
+    now: () => ctx.now().getTime(),
     subscribe(l) {
       listeners.add(l);
       return () => listeners.delete(l);

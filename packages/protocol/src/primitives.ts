@@ -15,26 +15,19 @@ export type SessionStatus = z.infer<typeof SessionStatus>;
 
 export const SESSION_NAME_PATTERN = /^[a-z0-9][a-z0-9._@-]{0,63}$/;
 
-/** Literal recipient meaning "whoever currently holds the orchestrator role". */
-export const ORCHESTRATOR_ALIAS = "orchestrator";
-
-/** Literal recipient, the same as `orchestrator`: whoever currently holds the lead role. */
-export const LEAD_ALIAS = "lead";
-
-/** True for either name of the lead role. */
-export const isLeadAlias = (to: string): boolean => to === LEAD_ALIAS || to === ORCHESTRATOR_ALIAS;
-
 /** Literal recipient (and sender name) for the person at the computer, the owner. */
 export const OWNER_ALIAS = "you";
 
 /**
- * Names no session may take. `orchestrator`, `lead` and `you` are recipient aliases; the others are the
- * senders the daemon uses for its own messages, so a session must not pose as them.
+ * Names no session may take. `you` is the person's recipient alias; `conveno`, `system` and `user`
+ * are the senders the daemon uses for its own messages, so a session must not pose as them.
+ * `lead` and `orchestrator` mean nothing now: they stay reserved so an old prompt that sends to
+ * them fails with "No session named lead" instead of reaching a session someone named that way.
  */
 export const RESERVED_SESSION_NAMES = [
   "conveno",
-  ORCHESTRATOR_ALIAS,
-  LEAD_ALIAS,
+  "orchestrator",
+  "lead",
   OWNER_ALIAS,
   "system",
   "user",
@@ -67,6 +60,36 @@ export const RemoteSessionName = z
   .string()
   .regex(REMOTE_SESSION_NAME_PATTERN, "invalid remote session name");
 export type RemoteSessionName = z.infer<typeof RemoteSessionName>;
+
+/** What a person calls each tool, as plain words ("claude", "Claude Code", "agy"). */
+const TOOL_WORDS: Record<string, CliKind> = {
+  claude: "claude",
+  "claude code": "claude",
+  codex: "codex",
+  opencode: "opencode",
+  "open code": "opencode",
+  grok: "grok",
+  "grok build": "grok",
+  antigravity: "antigravity",
+  "antigravity cli": "antigravity",
+  agy: "antigravity",
+};
+
+/** The tool a word names, ignoring case and spaces, dashes and underscores. */
+export function toolNamedBy(word: string): CliKind | undefined {
+  return TOOL_WORDS[
+    word
+      .trim()
+      .toLowerCase()
+      .replace(/[\s_-]+/g, " ")
+  ];
+}
+
+/** A tool's plain name as a recipient: it means that tool's one other live session. */
+export const ToolWord = z
+  .string()
+  .max(32)
+  .refine((w) => toolNamedBy(w) !== undefined, { message: "not a tool name" });
 
 /** UTC ISO-8601 timestamp, e.g. `2026-11-27T09:30:00.000Z`. */
 export const IsoTimestamp = z.iso.datetime();

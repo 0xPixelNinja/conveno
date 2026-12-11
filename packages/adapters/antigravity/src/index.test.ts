@@ -1,30 +1,22 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import {
   type AdapterEnv,
   type ConfigChange,
   type ConvenoClient,
   formatHookContext,
 } from "@conveno/core";
-import { type Message, newMessageId, newSessionId } from "@conveno/protocol";
+import { newSessionId } from "@conveno/protocol";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import agyDefault, { antigravityAdapter as agy, START_RELAY_TEXT } from "./index.js";
+import { adapterContract, apply, put, textMessage } from "../../claude/src/contract-kit.js";
+import agyDefault, {
+  antigravityAdapter as agy,
+  answerFromTranscript,
+  START_RELAY_TEXT,
+} from "./index.js";
 
 let home: string;
-
-const textMessage = (text: string): Message =>
-  ({
-    kind: "text",
-    body: { text },
-    id: newMessageId(),
-    from: newSessionId(),
-    to: "orchestrator",
-    urgent: false,
-    createdAt: "2026-11-27T14:02:11.000Z",
-    fromName: "codex@api-2",
-    fromCli: "codex",
-  }) as Message;
 
 const env = (over: Partial<AdapterEnv> = {}): AdapterEnv => ({
   home,
@@ -47,22 +39,6 @@ const legacySidecarPath = () =>
 const configPath = () => join(home, ".gemini", "config", "config.json");
 const settingsPath = () => join(home, ".gemini", "antigravity-cli", "settings.json");
 
-async function put(path: string, text: string) {
-  await mkdir(dirname(path), { recursive: true });
-  await writeFile(path, text);
-}
-
-async function apply(changes: ConfigChange[]) {
-  for (const c of changes) {
-    if (c.deleteFile) {
-      await rm(c.path, { force: true });
-      continue;
-    }
-    await mkdir(dirname(c.path), { recursive: true });
-    await writeFile(c.path, c.after);
-  }
-}
-
 const read = (p: string) => readFile(p, "utf8");
 const readJson = async (p: string) => JSON.parse(await read(p));
 const at = (changes: ConfigChange[], path: string) =>
@@ -75,37 +51,49 @@ afterEach(async () => {
   await rm(home, { recursive: true, force: true });
 });
 
-describe("metadata", () => {
-  it("is exported by name and as default, with a prompt-time hook", () => {
-    expect(agyDefault).toBe(agy);
-    expect(agy.cli).toBe("antigravity");
-    expect(agy.displayName).toBe("Antigravity CLI");
-    expect(agy.deliveryTier).toBe("next_turn");
-  });
-});
-
-describe("detect", () => {
-  it("reports the version when agy runs", async () => {
-    const exec = vi.fn(async () => ({ code: 0, stdout: "1.5.20\n" }));
-    const d = await agy.detect(env({ exec }));
-    expect(exec).toHaveBeenCalledWith("agy", ["--version"]);
-    expect(d).toMatchObject({ installed: true, version: "1.5.20", binary: "agy" });
-    expect(d.configPaths).toEqual([mcpPath(), settingsPath(), hooksPath()]);
-  });
-
-  it("reports not installed when exec fails or exits non-zero", async () => {
-    const thrown = await agy.detect(
-      env({
-        exec: async () => {
-          throw new Error("ENOENT");
-        },
-      }),
-    );
-    expect(thrown.installed).toBe(false);
-    expect((await agy.detect(env({ exec: async () => ({ code: 1, stdout: "" }) }))).installed).toBe(
-      false,
-    );
-  });
+adapterContract({
+  name: "antigravity",
+  adapter: agy,
+  defaultExport: agyDefault,
+  binary: "agy",
+  versionOutput: "1.5.20\n",
+  version: "1.5.20",
+  env: (h, over = {}) => env({ ...over, home: h, cwd: h }),
+  configPaths: (h) => [
+    join(h, ".gemini", "config", "mcp_config.json"),
+    join(h, ".gemini", "antigravity-cli", "settings.json"),
+    join(h, ".gemini", "config", "hooks.json"),
+  ],
+  components: ["mcp", "mcp", "hooks", "hooks", "hooks"],
+  existing: [
+    {
+      ".gemini/config/mcp_config.json":
+        '{\r\n  // keep\r\n  "a": 1,\r\n  "a": 2,\r\n  "mcpServers": {"other": {"command": "x"}}\r\n}\r\n',
+      ".gemini/antigravity-cli/settings.json":
+        '{\n\t"theme": "dark",\n\t"permissions": {\n\t\t"deny": ["x"]\n\t}\n}\n',
+      ".gemini/config/hooks.json": '{\n  "lint": {"Stop": [{"command": "x"}]}\n}',
+    },
+    {
+      ".gemini/config/mcp_config.json": JSON.stringify(
+        { mcpServers: { other: { command: "x" } } },
+        null,
+        2,
+      ),
+      ".gemini/antigravity-cli/settings.json": JSON.stringify(
+        { permissions: { allow: ["command(ls)"] } },
+        null,
+        2,
+      ),
+      ".gemini/config/hooks.json": JSON.stringify({ lint: { Stop: [{ command: "x" }] } }, null, 2),
+    },
+  ],
+  malformed: [
+    { ".gemini/config/hooks.json": '{ "conveno": oops' },
+    { ".gemini/config/mcp_config.json": "[]" },
+    { ".gemini/config/mcp_config.json": '{"mcpServers": 1}' },
+    { ".gemini/antigravity-cli/settings.json": '{"permissions": []}' },
+    { ".gemini/antigravity-cli/settings.json": '{"permissions": {"allow": "x"}}' },
+  ],
 });
 
 describe("plan", () => {
@@ -134,7 +122,7 @@ describe("plan", () => {
       mcpServers: { conveno: { command: "conveno", args: ["mcp", "--cli", "antigravity"] } },
     });
     expect(JSON.parse(at(changes, settingsPath()).after)).toEqual({
-      permissions: { allow: ["mcp(conveno/*)"] },
+      permissions: { allow: ["mcp(conveno/*)", "command(conveno agy-relay)"] },
     });
     expect(JSON.parse(at(changes, hooksPath()).after)).toEqual({
       conveno: {
@@ -145,8 +133,45 @@ describe("plan", () => {
           { type: "command", command: "conveno hook antigravity PreInvocation", timeout: 5 },
         ],
         Stop: [{ type: "command", command: "conveno hook antigravity Stop", timeout: 5 }],
+        PreToolUse: [
+          {
+            matcher: "ask_question",
+            hooks: [
+              { type: "command", command: "conveno hook antigravity PreToolUse", timeout: 150 },
+            ],
+          },
+        ],
+        PostToolUse: [
+          {
+            matcher: "ask_question",
+            hooks: [
+              { type: "command", command: "conveno hook antigravity PostToolUse", timeout: 5 },
+            ],
+          },
+        ],
       },
     });
+    // Run when Conveno asks, in the foreground, then end the turn without more text.
+    expect(rule).not.toContain("IsDaemon");
+    expect(rule).toContain("only when a message that begins `[conveno] Start Conveno's relay now`");
+    expect(START_RELAY_TEXT.startsWith("[conveno] Start Conveno's relay now")).toBe(true);
+    expect(rule).toContain("in the foreground, not as a background command");
+    expect(rule).toContain(
+      'Run it once. It returns at once and prints one short line. Then reply with just "Done"',
+    );
+    expect(rule).not.toContain("prints nothing");
+    expect(START_RELAY_TEXT).not.toContain("prints nothing");
+    expect(START_RELAY_TEXT).not.toContain("IsDaemon");
+    expect(START_RELAY_TEXT).toContain("in the foreground");
+    expect(START_RELAY_TEXT).toContain('reply with just "Done"');
+  });
+
+  it("removes the tool hook groups on uninstall, and installs again from nothing to nothing", async () => {
+    await apply(await agy.plan(env()));
+    expect(await agy.plan(env())).toEqual([]);
+    await apply(await agy.uninstallPlan(env()));
+    const left = await readFile(hooksPath(), "utf8").catch(() => "{}");
+    expect(left).not.toContain("antigravity");
   });
 
   it("keeps other servers, other hooks, other permissions and comments", async () => {
@@ -173,17 +198,12 @@ describe("plan", () => {
     expect(st.after.endsWith("}")).toBe(true);
     expect(JSON.parse(st.after).theme).toBe("dark");
     expect(JSON.parse(st.after).permissions).toEqual({
-      allow: ["command(ls)", "mcp(conveno/*)"],
+      allow: ["command(ls)", "mcp(conveno/*)", "command(conveno agy-relay)"],
       deny: ["command(rm)"],
     });
     const hooks = at(changes, hooksPath());
     expect(JSON.parse(hooks.after).lint).toBeDefined();
     expect(JSON.parse(hooks.after).conveno.PreInvocation).toHaveLength(1);
-  });
-
-  it("is empty once installed", async () => {
-    await apply(await agy.plan(env()));
-    expect(await agy.plan(env())).toEqual([]);
   });
 
   it("treats a blank existing file as empty", async () => {
@@ -204,18 +224,6 @@ describe("plan", () => {
     const after = await readJson(hooksPath());
     expect(after.conveno.enabled).toBe(false);
     expect(after.conveno.PreInvocation[0].command).toBe("conveno hook antigravity PreInvocation");
-  });
-
-  it("replaces a stale conveno command instead of duplicating it", async () => {
-    await apply(await agy.plan(env({ conveno: { command: ["/old/conveno"] } })));
-    await apply(await agy.plan(env({ conveno: { command: ["/new/conveno"] } })));
-    const h = await readJson(hooksPath());
-    expect(h.conveno.SessionStart).toEqual([
-      { type: "command", command: "/new/conveno hook antigravity SessionStart", timeout: 5 },
-    ]);
-    expect((await readJson(mcpPath())).mcpServers.conveno.command).toBe("/new/conveno");
-    expect((await readJson(settingsPath())).permissions.allow).toEqual(["mcp(conveno/*)"]);
-    expect(await read(rulesPath())).toContain("run `/new/conveno agy-relay`");
   });
 
   it("splits a node entry point into command and args, and quotes spaces", async () => {
@@ -305,19 +313,21 @@ describe("plan", () => {
   });
 
   // agy splits a POSIX command line into statements and matches each by prefix; only since 1.5.8
-  // does it require an exact match on Windows (agy.strings changelog). A rule naming the relay is
-  // not provably exact, so the user approves the relay once instead.
-  it("writes no allow rule for the relay on any platform, and tells the agent a refusal is fine", async () => {
+  // does it require an exact match on Windows (agy.strings changelog). So the rule is the exact
+  // command, and only on 1.5.8 or newer.
+  it("allows the exact relay command by default on agy 1.5.8 or newer, with no question", async () => {
+    expect(agy.optional ?? []).toEqual([]);
     for (const platform of ["linux", "darwin", "win32"] as const) {
       const changes = await agy.plan(env({ platform }));
       expect(JSON.parse(at(changes, settingsPath()).after).permissions.allow).toEqual([
         "mcp(conveno/*)",
+        "command(conveno agy-relay)",
       ]);
-      expect(at(changes, rulesPath()).after).toMatch(/refused or fails, that is fine/);
+      expect(at(changes, rulesPath()).after).toMatch(/refused or fails, carry on/);
     }
   });
 
-  it("removes the relay rule an earlier version wrote, where it stood, and keeps the user's", async () => {
+  it("replaces the relay rule an earlier version wrote, where it stood, and keeps the user's", async () => {
     await put(
       settingsPath(),
       JSON.stringify({
@@ -337,6 +347,7 @@ describe("plan", () => {
     expect((await readJson(settingsPath())).permissions.allow).toEqual([
       "command(ls)",
       "mcp(conveno/*)",
+      "command(conveno agy-relay)",
       "command(git)",
     ]);
     expect(await agy.plan(env())).toEqual([]);
@@ -350,61 +361,63 @@ describe("plan", () => {
     );
     await apply(await agy.plan(env()));
     expect((await readJson(settingsPath())).permissions.allow).toEqual([
-      "mcp(conveno/*)",
       "command(ls)",
+      "mcp(conveno/*)",
+      "command(conveno agy-relay)",
     ]);
   });
 
   it("marks the plugin files for pruning, so a manifest uninstall leaves no empty folders", async () => {
+    // Neither config/ nor plugins/ is there yet: setup makes them, so uninstall takes them too.
+    const changes = await agy.plan(env());
+    expect(at(changes, pluginPath()).pruneEmptyDir).toBe(3);
+    expect(at(changes, rulesPath()).pruneEmptyDir).toBe(4);
+  });
+
+  it("also takes the antigravity-cli folder a new settings.json made, and only then", async () => {
+    const settings = join(home, ".gemini", "antigravity-cli", "settings.json");
+    expect(at(await agy.plan(env()), settings).pruneEmptyDir).toBe(1);
+    await put(settings, "{}\n");
+    expect(at(await agy.plan(env()), settings).pruneEmptyDir).toBeUndefined();
+  });
+
+  it("keeps a plugins folder that was there before setup", async () => {
+    await mkdir(join(home, ".gemini", "config", "plugins"), { recursive: true });
     const changes = await agy.plan(env());
     expect(at(changes, pluginPath()).pruneEmptyDir).toBe(1);
     expect(at(changes, rulesPath()).pruneEmptyDir).toBe(2);
   });
 
-  describe("relay approval option", () => {
+  it("marks the plugins.conveno entry Antigravity writes as one to remove at uninstall", async () => {
+    await apply(await agy.plan(env()));
+    const raw =
+      '{\n  "model": "m",\n  "plugins": {\n    "conveno": {\n      "enabled": true\n    }\n  }\n}\n';
+    await put(join(home, ".gemini", "config", "config.json"), raw);
+    const drop = at(await agy.uninstallPlan(env()), join(home, ".gemini", "config", "config.json"));
+    expect(drop.strayEntry).toBe(true);
+    expect(drop.after).toBe('{\n  "model": "m"\n}\n');
+  });
+
+  describe("relay allow rule", () => {
     const rule = "command(conveno agy-relay)";
-    const opt = () => {
-      const o = agy.optional?.find((x) => x.id === "antigravity-allow-relay");
-      if (!o) throw new Error("option missing");
-      return o;
-    };
     const oldAgy = { exec: async () => ({ code: 0, stdout: "1.5.7\n" }) };
+    const allowOf = (changes: ConfigChange[]) =>
+      JSON.parse(at(changes, settingsPath()).after).permissions.allow;
 
-    it("is offered, default yes, only on agy 1.5.8 or newer", async () => {
-      expect(opt()).toMatchObject({ defaultYes: true, approval: true });
-      expect(await opt().available?.(env())).toBe(true);
+    it("is written from agy 1.5.8 on, and not below it or on a pre-release of 1.5.8", async () => {
       expect(
-        await opt().available?.(env({ exec: async () => ({ code: 0, stdout: "1.5.8\n" }) })),
-      ).toBe(true);
-      expect(await opt().available?.(env(oldAgy))).toBe(false);
-      expect(await opt().available?.(env({ exec: async () => ({ code: 1, stdout: "" }) }))).toBe(
-        false,
-      );
+        allowOf(await agy.plan(env({ exec: async () => ({ code: 0, stdout: "1.5.8\n" }) }))),
+      ).toEqual(["mcp(conveno/*)", rule]);
+      expect(allowOf(await agy.plan(env(oldAgy)))).toEqual(["mcp(conveno/*)"]);
+      const beta = { exec: async () => ({ code: 0, stdout: "1.5.8-beta.2\n" }) };
+      expect(allowOf(await agy.plan(env(beta)))).toEqual(["mcp(conveno/*)"]);
+      expect(
+        allowOf(await agy.plan(env({ exec: async () => ({ code: 0, stdout: "1.5.9-beta\n" }) }))),
+      ).toEqual(["mcp(conveno/*)", rule]);
     });
 
-    it("writes the exact relay rule only when accepted", async () => {
-      const plain = await agy.plan(env());
-      expect(JSON.parse(at(plain, settingsPath()).after).permissions.allow).toEqual([
-        "mcp(conveno/*)",
-      ]);
-      const changes = await agy.plan(env(), { accept: ["antigravity-allow-relay"] });
-      expect(JSON.parse(at(changes, settingsPath()).after).permissions.allow).toEqual([
-        "mcp(conveno/*)",
-        rule,
-      ]);
-      await apply(changes);
-      expect(await opt().enabled(env())).toBe(true);
-    });
-
-    it("writes nothing for it below 1.5.8", async () => {
-      const changes = await agy.plan(env(oldAgy), { accept: ["antigravity-allow-relay"] });
-      expect(JSON.parse(at(changes, settingsPath()).after).permissions.allow).toEqual([
-        "mcp(conveno/*)",
-      ]);
-    });
-
-    it("a plain re-install keeps the accepted rule, and drops a rule for another path", async () => {
-      await apply(await agy.plan(env(), { accept: ["antigravity-allow-relay"] }));
+    it("a re-install keeps the rule, and replaces a rule for another path", async () => {
+      await apply(await agy.plan(env()));
       expect(await agy.plan(env())).toEqual([]);
       await put(
         settingsPath(),
@@ -412,31 +425,18 @@ describe("plan", () => {
           permissions: { allow: ["mcp(conveno/*)", "command(/old/conveno agy-relay)"] },
         }),
       );
-      expect(await opt().enabled(env())).toBe(false);
-      await apply(await agy.plan(env(), { accept: ["antigravity-allow-relay"] }));
+      await apply(await agy.plan(env()));
       expect((await readJson(settingsPath())).permissions.allow).toEqual(["mcp(conveno/*)", rule]);
     });
 
-    it("drops the accepted rule when agy is older than 1.5.8", async () => {
-      await apply(await agy.plan(env(), { accept: ["antigravity-allow-relay"] }));
+    it("drops the rule when agy is older than 1.5.8", async () => {
+      await apply(await agy.plan(env()));
       await apply(await agy.plan(env(oldAgy)));
       expect((await readJson(settingsPath())).permissions.allow).toEqual(["mcp(conveno/*)"]);
     });
 
-    it("treats a pre-release of 1.5.8 as older", async () => {
-      const beta = { exec: async () => ({ code: 0, stdout: "1.5.8-beta.2\n" }) };
-      expect(await opt().available?.(env(beta))).toBe(false);
-      const changes = await agy.plan(env(beta), { accept: ["antigravity-allow-relay"] });
-      expect(JSON.parse(at(changes, settingsPath()).after).permissions.allow).toEqual([
-        "mcp(conveno/*)",
-      ]);
-      expect(
-        await opt().available?.(env({ exec: async () => ({ code: 0, stdout: "1.5.9-beta\n" }) })),
-      ).toBe(true);
-    });
-
-    it("keeps the accepted rule when the agy version cannot be read", async () => {
-      await apply(await agy.plan(env(), { accept: ["antigravity-allow-relay"] }));
+    it("keeps the rule when the agy version cannot be read, and adds none on a guess", async () => {
+      await apply(await agy.plan(env()));
       for (const exec of [
         async () => ({ code: 1, stdout: "" }),
         async () => ({ code: 0, stdout: "garbage" }),
@@ -446,27 +446,15 @@ describe("plan", () => {
       ]) {
         expect(await agy.plan(env({ exec }))).toEqual([]);
       }
-      // Nor is a rule added on a guess.
       await rm(settingsPath());
-      const changes = await agy.plan(env({ exec: async () => ({ code: 1, stdout: "" }) }), {
-        accept: ["antigravity-allow-relay"],
-      });
-      expect(JSON.parse(at(changes, settingsPath()).after).permissions.allow).toEqual([
-        "mcp(conveno/*)",
-      ]);
+      const changes = await agy.plan(env({ exec: async () => ({ code: 1, stdout: "" }) }));
+      expect(allowOf(changes)).toEqual(["mcp(conveno/*)"]);
     });
 
-    it("replaces an accepted rule of an earlier command form with the new exact rule", async () => {
-      // The rule was accepted while `conveno` was the command; now the launcher is.
-      await apply(await agy.plan(env(), { accept: ["antigravity-allow-relay"] }));
-      const launcher = {
-        path: "/d/bin/conveno",
-        text: "",
-        onPath: false,
-        cmdShim: false,
-      };
+    it("follows the command when it changes", async () => {
+      await apply(await agy.plan(env()));
+      const launcher = { path: "/d/bin/conveno", text: "", onPath: false, cmdShim: false };
       const moved = env({ conveno: { command: ["node", "/x/bin.js"], launcher } });
-      expect(await opt().enabled(moved)).toBe(false);
       // Only the settings change: the launcher file itself is not under test here.
       await apply((await agy.plan(moved)).filter((c) => c.path === settingsPath()));
       expect((await readJson(settingsPath())).permissions.allow).toEqual([
@@ -475,25 +463,17 @@ describe("plan", () => {
       ]);
     });
 
-    it("adds both rules when the tools rule is missing and an old relay rule is there", async () => {
+    it("uninstall removes exactly the rules Conveno wrote", async () => {
       await put(
         settingsPath(),
-        JSON.stringify({
-          permissions: { allow: ["command(/old/conveno agy-relay)", "command(ls)"] },
-        }),
+        JSON.stringify({ permissions: { allow: ["command(ls)", "command(agy-relay)"] } }),
       );
-      await apply(await agy.plan(env(), { accept: ["antigravity-allow-relay"] }));
+      await apply(await agy.plan(env()));
+      await apply(await agy.uninstallPlan(env()));
       expect((await readJson(settingsPath())).permissions.allow).toEqual([
         "command(ls)",
-        "mcp(conveno/*)",
-        rule,
+        "command(agy-relay)",
       ]);
-    });
-
-    it("uninstall removes the accepted rule", async () => {
-      await apply(await agy.plan(env(), { accept: ["antigravity-allow-relay"] }));
-      await apply(await agy.uninstallPlan(env()));
-      expect(await readFile(settingsPath(), "utf8").catch(() => "")).not.toContain("agy-relay");
     });
   });
 
@@ -585,44 +565,9 @@ describe("plan", () => {
     await expect(agy.plan(env())).rejects.toThrow(/hook named "conveno" that is not Conveno's/);
     await expect(agy.uninstallPlan(env())).rejects.toThrow(/not Conveno's/);
   });
-
-  it("refuses malformed or wrongly shaped files and leaves them alone", async () => {
-    await put(hooksPath(), '{ "conveno": oops');
-    await expect(agy.plan(env())).rejects.toThrow(
-      /hooks\.json is not valid JSON.*Nothing was changed/s,
-    );
-    expect(await read(hooksPath())).toBe('{ "conveno": oops');
-    await put(hooksPath(), "{}");
-    await put(mcpPath(), "[]");
-    await expect(agy.plan(env())).rejects.toThrow(/must contain a JSON object/);
-    await put(mcpPath(), '{"mcpServers": 1}');
-    await expect(agy.plan(env())).rejects.toThrow(/"mcpServers".*must be an object/);
-    await put(mcpPath(), "{}");
-    await put(settingsPath(), '{"permissions": []}');
-    await expect(agy.plan(env())).rejects.toThrow(/"permissions".*must be an object/);
-    await put(settingsPath(), '{"permissions": {"allow": "x"}}');
-    await expect(agy.plan(env())).rejects.toThrow(/"permissions.allow".*must be a list/);
-  });
 });
 
 describe("byte-exact edits", () => {
-  const files = [
-    [
-      mcpPath,
-      '{\r\n  // keep\r\n  "a": 1,\r\n  "a": 2,\r\n  "mcpServers": {"other": {"command": "x"}}\r\n}\r\n',
-    ],
-    [settingsPath, '{\n\t"theme": "dark",\n\t"permissions": {\n\t\t"deny": ["x"]\n\t}\n}\n'],
-    [hooksPath, '{\n  "lint": {"Stop": [{"command": "x"}]}\n}'],
-  ] as const;
-
-  it("gives back every byte after install then uninstall", async () => {
-    for (const [p, text] of files) await put(p(), text);
-    await apply(await agy.plan(env()));
-    expect(await read(mcpPath())).toContain("// keep");
-    await apply(await agy.uninstallPlan(env()));
-    for (const [p, text] of files) expect(await read(p())).toBe(text);
-  });
-
   it("removes an empty permissions object it created", async () => {
     await put(settingsPath(), '{\n  "theme": "dark"\n}\n');
     await apply(await agy.plan(env()));
@@ -655,10 +600,6 @@ describe("uninstall keeps what was there before", () => {
 });
 
 describe("uninstallPlan", () => {
-  it("is empty when nothing is installed", async () => {
-    expect(await agy.uninstallPlan(env())).toEqual([]);
-  });
-
   it("removes the plugin folder it created, and keeps the user's plugins", async () => {
     await put(join(home, ".gemini", "config", "plugins", "mine", "plugin.json"), "{}");
     await apply(await agy.plan(env()));
@@ -711,18 +652,6 @@ describe("uninstallPlan", () => {
     await apply(await agy.uninstallPlan(env()));
     await expect(read(legacySidecarPath())).rejects.toThrow();
     expect(await readJson(configPath())).toEqual({});
-  });
-
-  it("removes only what we added", async () => {
-    await put(mcpPath(), JSON.stringify({ mcpServers: { other: { command: "x" } } }, null, 2));
-    await put(settingsPath(), JSON.stringify({ permissions: { allow: ["command(ls)"] } }, null, 2));
-    await put(hooksPath(), JSON.stringify({ lint: { Stop: [{ command: "x" }] } }, null, 2));
-    await apply(await agy.plan(env()));
-    await apply(await agy.uninstallPlan(env()));
-    expect(await readJson(mcpPath())).toEqual({ mcpServers: { other: { command: "x" } } });
-    expect(await readJson(settingsPath())).toEqual({ permissions: { allow: ["command(ls)"] } });
-    expect(await readJson(hooksPath())).toEqual({ lint: { Stop: [{ command: "x" }] } });
-    expect(await agy.uninstallPlan(env())).toEqual([]);
   });
 
   it("removes a stale-path install too", async () => {
@@ -895,7 +824,7 @@ describe("hook", () => {
   });
 
   it("a Stop of a conversation the window left delivers nothing", async () => {
-    const end = vi.fn(async () => ({ messages: [], remaining: 0, orchestrator: null }));
+    const end = vi.fn(async () => ({ messages: [], remaining: 0 }));
     const client = clientWith({ "session.bind": async () => ({ session: null }), "turn.end": end });
     const out = await agy.hook(
       "Stop",
@@ -937,7 +866,6 @@ describe("hook", () => {
       const turnEnd = vi.fn(async (p: { allowContinue: boolean }) => ({
         messages: p.allowContinue ? [textMessage("next task")] : [],
         remaining: 0,
-        orchestrator: null,
       }));
       const client = clientWith({
         "session.byHost": vi.fn(async () => ({ session: me })),
@@ -954,7 +882,11 @@ describe("hook", () => {
       expect(Object.keys(printed).sort()).toEqual(["decision", "reason"]);
       expect(printed.decision).toBe("continue");
       expect(printed.reason).toContain("next task");
-      expect(turnEnd).toHaveBeenLastCalledWith({ sessionId: me.id, allowContinue: true });
+      expect(turnEnd).toHaveBeenLastCalledWith({
+        sessionId: me.id,
+        allowContinue: true,
+        outcome: "completed",
+      });
     });
 
     it("continues without a payload field it does not know, as Antigravity may add or drop them", async () => {
@@ -972,7 +904,11 @@ describe("hook", () => {
       ]) {
         const out = await agy.hook("Stop", { ...stopInput, ...over }, { client, hostPid: 1 });
         expect(out).toEqual({ stdout: "", exitCode: 0 });
-        expect(turnEnd).toHaveBeenLastCalledWith({ sessionId: me.id, allowContinue: false });
+        expect(turnEnd).toHaveBeenLastCalledWith({
+          sessionId: me.id,
+          allowContinue: false,
+          outcome: over.terminationReason === "USER_CANCELED" ? "interrupted" : "failed",
+        });
       }
     });
 
@@ -984,14 +920,18 @@ describe("hook", () => {
         { client, hostPid: 1 },
       );
       expect(JSON.parse(out.stdout).decision).toBe("continue");
-      expect(turnEnd).toHaveBeenLastCalledWith({ sessionId: me.id, allowContinue: true });
+      expect(turnEnd).toHaveBeenLastCalledWith({
+        sessionId: me.id,
+        allowContinue: true,
+        outcome: "completed",
+      });
     });
 
     it("asks once per turn to start the relay while none is connected", async () => {
       const withTier = (deliveryTier: string) =>
         clientWith({
           "session.byHost": async () => ({ session: { ...me, deliveryTier } }),
-          "turn.end": async () => ({ messages: [], remaining: 0, orchestrator: null }),
+          "turn.end": async () => ({ messages: [], remaining: 0 }),
         });
       const ask = await agy.hook("Stop", stopInput, { client: withTier("next_turn"), hostPid: 1 });
       expect(JSON.parse(ask.stdout)).toEqual({ decision: "continue", reason: START_RELAY_TEXT });
@@ -1017,7 +957,7 @@ describe("hook", () => {
     it("asks to start the relay only once per session", async () => {
       const client = clientWith({
         "session.byHost": async () => ({ session: { ...me, deliveryTier: "next_turn" } }),
-        "turn.end": async () => ({ messages: [], remaining: 0, orchestrator: null }),
+        "turn.end": async () => ({ messages: [], remaining: 0 }),
       });
       const first = await agy.hook("Stop", stopInput, { client, hostPid: 1 });
       expect(JSON.parse(first.stdout).reason).toBe(START_RELAY_TEXT);
@@ -1034,7 +974,7 @@ describe("hook", () => {
       const client = clientWith({
         "session.byHost": async () => ({ session: { ...me, deliveryTier: "next_turn" } }),
         "session.setNative": async () => ({ session: { ...me, deliveryTier: "next_turn" } }),
-        "turn.end": async () => ({ messages: [], remaining: 0, orchestrator: null }),
+        "turn.end": async () => ({ messages: [], remaining: 0 }),
         "turn.start": turnStart,
       });
       const stop = (n: number, extra: Record<string, unknown> = {}) =>
@@ -1044,7 +984,7 @@ describe("hook", () => {
           { client, hostPid: 1, ...extra },
         );
       expect(JSON.parse((await stop(1)).stdout).reason).toBe(START_RELAY_TEXT);
-      expect(turnStart).toHaveBeenCalledWith({ sessionId: me.id });
+      expect(turnStart).toHaveBeenCalledWith({ sessionId: me.id, continuation: true });
       // The same session in another conversation has no relay yet: it is asked again.
       expect(JSON.parse((await stop(2)).stdout).reason).toBe(START_RELAY_TEXT);
       expect(await stop(1)).toEqual({ stdout: "", exitCode: 0 });
@@ -1053,6 +993,52 @@ describe("hook", () => {
       expect(await stop(3, { deadline: Date.now() - 1 })).toEqual({ stdout: "", exitCode: 0 });
       expect(turnStart).not.toHaveBeenCalled();
       expect(JSON.parse((await stop(3)).stdout).reason).toBe(START_RELAY_TEXT);
+    });
+
+    it("asks again after the daemon restarted, which lost the relays it ran", async () => {
+      const conv = "ec33ebf9-0cba-4100-8142-c61503f6c599";
+      const clientOf = (instance: string) =>
+        Object.assign(
+          clientWith({
+            "session.byHost": async () => ({ session: { ...me, deliveryTier: "next_turn" } }),
+            "session.setNative": async () => ({ session: { ...me, deliveryTier: "next_turn" } }),
+            "turn.end": async () => ({ messages: [], remaining: 0 }),
+          }),
+          { daemonInstance: instance },
+        );
+      const stop = (instance: string) =>
+        agy.hook(
+          "Stop",
+          { ...stopInput, conversationId: conv },
+          { client: clientOf(instance), hostPid: 1 },
+        );
+      expect(JSON.parse((await stop("aaaa1111")).stdout).reason).toBe(START_RELAY_TEXT);
+      expect(await stop("aaaa1111")).toEqual({ stdout: "", exitCode: 0 });
+      expect(JSON.parse((await stop("bbbb2222")).stdout).reason).toBe(START_RELAY_TEXT);
+      expect(await stop("bbbb2222")).toEqual({ stdout: "", exitCode: 0 });
+    });
+
+    it("asks again for a conversation resumed in another window", async () => {
+      const conv = "ec33ebf9-0cba-4100-8142-c61503f6c598";
+      const clientOf = (hostPid: number) =>
+        clientWith({
+          "session.byHost": async () => ({
+            session: { ...me, hostPid, deliveryTier: "next_turn" },
+          }),
+          "session.setNative": async () => ({
+            session: { ...me, hostPid, deliveryTier: "next_turn" },
+          }),
+          "turn.end": async () => ({ messages: [], remaining: 0 }),
+        });
+      const stop = (hostPid: number) =>
+        agy.hook(
+          "Stop",
+          { ...stopInput, conversationId: conv },
+          { client: clientOf(hostPid), hostPid },
+        );
+      expect(JSON.parse((await stop(501)).stdout).reason).toBe(START_RELAY_TEXT);
+      expect(await stop(501)).toEqual({ stdout: "", exitCode: 0 });
+      expect(JSON.parse((await stop(502)).stdout).reason).toBe(START_RELAY_TEXT);
     });
 
     it("continues again on the next Stop: only Conveno's own limit ends the chain", async () => {
@@ -1069,7 +1055,6 @@ describe("hook", () => {
         "turn.end": async () => ({
           messages: [],
           remaining: 2,
-          orchestrator: null,
         }),
       });
       expect(await agy.hook("Stop", stopInput, { client: idle, hostPid: 1 })).toEqual({
@@ -1122,33 +1107,343 @@ describe("hook", () => {
   });
 });
 
-describe("change component and kind", () => {
-  it("marks a first install as additions", async () => {
-    expect((await agy.plan(env())).map((c) => [c.component, c.kind])).toEqual([
-      ["mcp", "add"],
-      ["mcp", "add"],
-      ["hooks", "add"],
-      ["hooks", "add"],
-      ["hooks", "add"],
-    ]);
+describe("ask_question", () => {
+  const id = "ec33ebf9-0cba-4100-8142-c61503f6c587";
+  const input = {
+    toolCall: {
+      id: "call_1",
+      name: "ask_question",
+      args: {
+        questions: [
+          {
+            question: "Which color do you prefer?",
+            options: ["Red", "Blue"],
+            is_multi_select: false,
+          },
+        ],
+      },
+    },
+    stepIdx: 3,
+    conversationId: id,
+    hookEventName: "PreToolUse",
+  };
+  const helper = {
+    id: newSessionId(),
+    name: "agy@web",
+    cli: "antigravity",
+    startedBy: newSessionId(),
+  };
+  const plain = { id: newSessionId(), name: "agy@web", cli: "antigravity" };
+  const ALLOW = { stdout: '{"decision":"allow"}', exitCode: 0 };
+  const methodNotFound = Object.assign(new Error("method not found"), { code: -32601 });
+  const clientFor = (session: unknown, over: Record<string, unknown> = {}) => {
+    const set = vi.fn(async () => ({}));
+    const clear = vi.fn(async () => ({ cleared: 1 }));
+    const wait = vi.fn(async () => ({ outcome: "timeout" }));
+    const client = {
+      "session.bind": async () => ({ session }),
+      "session.setCwd": async () => ({}),
+      "needs.set": set,
+      "needs.clear": clear,
+      "needs.wait": wait,
+      ...over,
+    } as unknown as ConvenoClient;
+    return { client, set, clear, wait };
+  };
+  const run = (client: ConvenoClient, event = "PreToolUse", payload: unknown = input) =>
+    agy.hook(event, payload, { client, hostPid: 1 });
+
+  it("a helper's question is answered from Conveno: deny with the answer", async () => {
+    const { client, set, wait } = clientFor(helper, {
+      "needs.wait": vi.fn(async () => ({ outcome: "answered", answer: { optionId: "0" } })),
+    });
+    const out = await run(client);
+    expect(JSON.parse(out.stdout)).toEqual({
+      decision: "deny",
+      reason:
+        "The user already answered this question through Conveno. Which color do you prefer? Answer: Red",
+    });
+    expect(set).toHaveBeenCalledTimes(1);
+    const need = (set.mock.calls[0] as unknown as [{ need: Record<string, unknown> }])[0].need;
+    expect(need).toMatchObject({
+      id: "agy-question",
+      kind: "question",
+      answerable: "here",
+      allowText: true,
+      text: "Which color do you prefer?",
+      options: [
+        { id: "0", label: "Red", effect: "other" },
+        { id: "1", label: "Blue", effect: "other" },
+      ],
+    });
+    expect(typeof need.expiresAt).toBe("string");
+    expect(wait).not.toHaveBeenCalled();
   });
-  it("marks a moved conveno command as updates", async () => {
-    await apply(await agy.plan(env()));
-    const changes = await agy.plan(env({ conveno: { command: ["/new/conveno"] } }));
-    expect(changes.map((c) => [c.component, c.kind])).toEqual([
-      ["mcp", "update"],
-      ["hooks", "update"],
-      ["hooks", "update"],
-    ]);
+
+  it("includes a typed answer, and both when both are given", async () => {
+    for (const [answer, tail] of [
+      [{ text: "Green" }, "typed: Green"],
+      [{ optionId: "1", text: "dark" }, "Blue, typed: dark"],
+    ] as const) {
+      const { client } = clientFor(helper, {
+        "needs.wait": async () => ({ outcome: "answered", answer }),
+      });
+      expect(JSON.parse((await run(client)).stdout).reason).toMatch(new RegExp(`Answer: ${tail}$`));
+    }
   });
-  it("marks uninstall changes as removals", async () => {
-    await apply(await agy.plan(env()));
-    expect((await agy.uninstallPlan(env())).map((c) => [c.component, c.kind])).toEqual([
-      ["mcp", "remove"],
-      ["mcp", "remove"],
-      ["hooks", "remove"],
-      ["hooks", "remove"],
-      ["hooks", "remove"],
-    ]);
+
+  it("a cleared need lets the card show", async () => {
+    const { client, clear } = clientFor(helper, {
+      "needs.wait": async () => ({ outcome: "cleared" }),
+    });
+    expect(await run(client)).toEqual(ALLOW);
+    expect(clear).not.toHaveBeenCalled();
+  });
+
+  it("when the wait is used up, the need turns in-window and the card shows", async () => {
+    vi.useFakeTimers();
+    try {
+      let now = Date.now();
+      const wait = vi.fn(async (p: { timeoutMs: number }) => {
+        now += p.timeoutMs;
+        vi.setSystemTime(now);
+        return { outcome: "timeout" };
+      });
+      const { client, set, clear } = clientFor(helper, { "needs.wait": wait });
+      expect(await run(client)).toEqual(ALLOW);
+      expect(wait.mock.calls.length).toBeGreaterThan(0);
+      expect(clear).toHaveBeenCalledWith({
+        sessionId: helper.id,
+        id: "agy-question",
+        reason: "expired",
+      });
+      const last = (set.mock.calls.at(-1) as unknown as [{ need: Record<string, unknown> }])[0]
+        .need;
+      expect(last).toMatchObject({ id: "agy-question", answerable: "in-window" });
+      expect(last.expiresAt).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a failing wait falls back to the window", async () => {
+    const { client, set, clear } = clientFor(helper, {
+      "needs.wait": async () => {
+        throw new Error("down");
+      },
+    });
+    expect(await run(client)).toEqual(ALLOW);
+    expect(clear).toHaveBeenCalledTimes(1);
+    expect(
+      (set.mock.calls.at(-1) as unknown as [{ need: { answerable: string } }])[0].need.answerable,
+    ).toBe("in-window");
+  });
+
+  it("a session that is not a helper shows in-window and allows at once", async () => {
+    const { client, set, wait } = clientFor(plain);
+    expect(await run(client)).toEqual(ALLOW);
+    expect(wait).not.toHaveBeenCalled();
+    expect(set).toHaveBeenCalledWith({
+      sessionId: plain.id,
+      need: {
+        id: "agy-question",
+        kind: "question",
+        text: "Which color do you prefer?",
+        allowText: false,
+        answerable: "in-window",
+      },
+    });
+  });
+
+  it("allows on any failure: an old daemon, no session, a bad payload", async () => {
+    const gone = async () => {
+      throw methodNotFound;
+    };
+    const old = clientFor(plain, { "needs.set": gone, "needs.clear": gone, "needs.wait": gone });
+    expect(await run(old.client)).toEqual(ALLOW);
+    const oldHelper = clientFor(helper, {
+      "needs.set": gone,
+      "needs.clear": gone,
+      "needs.wait": gone,
+    });
+    expect(await run(oldHelper.client)).toEqual(ALLOW);
+    expect(await run(clientFor(null).client)).toEqual(ALLOW);
+    expect(await run(clientFor(helper).client, "PreToolUse", { conversationId: id })).toEqual(
+      ALLOW,
+    );
+    const down = {
+      "session.bind": async () => {
+        throw new Error("down");
+      },
+      "session.byHost": async () => {
+        throw new Error("down");
+      },
+    } as unknown as ConvenoClient;
+    expect(await run(down)).toEqual(ALLOW);
+  });
+
+  it("PostToolUse clears the need as answered elsewhere", async () => {
+    const { client, clear } = clientFor(plain);
+    expect(await run(client, "PostToolUse")).toEqual({ stdout: "", exitCode: 0 });
+    expect(clear).toHaveBeenCalledWith({
+      sessionId: plain.id,
+      id: "agy-question",
+      reason: "answered_elsewhere",
+    });
+    const gone = clientFor(plain, {
+      "needs.clear": async () => {
+        throw methodNotFound;
+      },
+    });
+    expect(await run(gone.client, "PostToolUse")).toEqual({ stdout: "", exitCode: 0 });
+  });
+
+  it("Stop clears an open question need and still records the turn end", async () => {
+    const open = { ...plain, needsYou: [{ id: "agy-question" }] };
+    const turnEnd = vi.fn(async () => ({ messages: [], remaining: 0 }));
+    const { client, clear } = clientFor(open, { "turn.end": turnEnd });
+    const out = await run(client, "Stop", {
+      conversationId: id,
+      terminationReason: "NO_TOOL_CALL",
+    });
+    expect(out).toEqual({ stdout: "", exitCode: 0 });
+    expect(turnEnd).toHaveBeenCalledTimes(1);
+    expect(clear).toHaveBeenCalledWith({
+      sessionId: plain.id,
+      id: "agy-question",
+      reason: "cancelled",
+    });
+  });
+
+  it("asks for a long hook budget for PreToolUse only", () => {
+    expect(agy.hookBudgetMs?.("PreToolUse")).toBeGreaterThan(120_000);
+    expect(agy.hookBudgetMs?.("Stop")).toBeUndefined();
+  });
+});
+
+describe("conversations and permission prompts", () => {
+  const root = "ec33ebf9-0cba-4100-8142-c61503f6c587";
+  const sub = "0b1f6a52-3d4e-4f60-9a71-8c2d5e7f9a10";
+  const me = { id: newSessionId(), name: "agy@web", cli: "antigravity" };
+  const withPrompt = {
+    ...me,
+    needsYou: [
+      {
+        id: "agy-permission",
+        kind: "permission",
+        text: "Antigravity wants to run: ls",
+        allowText: false,
+        answerable: "in-window",
+        since: "2026-12-08T00:00:00.000Z",
+      },
+    ],
+  };
+  const make = (session: unknown) => {
+    const bind = vi.fn(async (_p: unknown) => ({ session }));
+    const clear = vi.fn(async () => ({ cleared: 1 }));
+    const turnEnd = vi.fn(async () => ({ messages: [], remaining: 0 }));
+    const turnStart = vi.fn(async () => ({ session }));
+    const client = {
+      "session.bind": bind,
+      "session.setCwd": async () => ({}),
+      "needs.clear": clear,
+      "turn.end": turnEnd,
+      "turn.start": turnStart,
+      "message.deliver": async () => ({ messages: [], remaining: 0 }),
+    } as unknown as ConvenoClient;
+    return { client, bind, clear, turnEnd, turnStart };
+  };
+  const run = (client: ConvenoClient, event: string, payload: Record<string, unknown>) =>
+    agy.hook(event, payload, { client, hostPid: 1 });
+
+  it("a subagent's model calls and stops are not the agent's turn", async () => {
+    const { client, bind, turnEnd, turnStart } = make(me);
+    for (const event of ["SessionStart", "PreInvocation", "Stop"]) {
+      const out = await run(client, event, { conversationId: sub, rootConversationId: root });
+      expect(out).toEqual({ stdout: "", exitCode: 0 });
+    }
+    expect(bind).not.toHaveBeenCalled();
+    expect(turnEnd).not.toHaveBeenCalled();
+    expect(turnStart).not.toHaveBeenCalled();
+  });
+
+  it("the root conversation's own hooks bind the session to its id", async () => {
+    const { client, bind } = make(me);
+    await run(client, "PreInvocation", { conversationId: root, rootConversationId: root });
+    expect(bind).toHaveBeenCalledWith(expect.objectContaining({ nativeId: root, turnStart: true }));
+  });
+
+  it("a tool hook inside a subagent binds to the root conversation, not the subagent's", async () => {
+    const { client, bind } = make(me);
+    await run(client, "PostToolUse", { conversationId: sub, rootConversationId: root });
+    expect(bind).toHaveBeenCalledWith(expect.objectContaining({ nativeId: root }));
+  });
+
+  it("a hook without a root id still binds by the conversation id", async () => {
+    const { client, bind } = make(me);
+    await run(client, "PreInvocation", { conversationId: root });
+    expect(bind).toHaveBeenCalledWith(expect.objectContaining({ nativeId: root }));
+  });
+
+  it("Stop clears an open permission prompt", async () => {
+    const { client, clear, turnEnd } = make(withPrompt);
+    await run(client, "Stop", { conversationId: root, terminationReason: "NO_TOOL_CALL" });
+    expect(turnEnd).toHaveBeenCalledTimes(1);
+    expect(clear).toHaveBeenCalledWith({
+      sessionId: me.id,
+      id: "agy-permission",
+      reason: "cancelled",
+    });
+  });
+
+  it("a model call after the prompt means it was answered, and clears it", async () => {
+    const { client, clear } = make(withPrompt);
+    await run(client, "PreInvocation", { conversationId: root, rootConversationId: root });
+    expect(clear).toHaveBeenCalledWith({
+      sessionId: me.id,
+      id: "agy-permission",
+      reason: "answered_elsewhere",
+    });
+  });
+
+  it("clears nothing when no prompt is open, and survives a daemon without needs.clear", async () => {
+    const quiet = make(me);
+    await run(quiet.client, "PreInvocation", { conversationId: root });
+    await run(quiet.client, "Stop", { conversationId: root });
+    expect(quiet.clear).not.toHaveBeenCalled();
+    const old = make(withPrompt);
+    (old.client as unknown as Record<string, unknown>)["needs.clear"] = async () => {
+      throw Object.assign(new Error("method not found"), { code: -32601 });
+    };
+    const out = await run(old.client, "Stop", { conversationId: root });
+    expect(out).toEqual({ stdout: "", exitCode: 0 });
+  });
+});
+
+describe("answerFromTranscript", () => {
+  const row = (o: object) => JSON.stringify(o);
+  it("takes the last model response with text and no tool call", () => {
+    const t = [
+      row({ source: "USER_EXPLICIT", type: "USER_INPUT", content: "build it" }),
+      row({ source: "MODEL", type: "PLANNER_RESPONSE", tool_calls: [{ name: "x" }] }),
+      row({ source: "MODEL", type: "GENERIC", content: "tool output" }),
+      row({ source: "MODEL", type: "PLANNER_RESPONSE", content: "Built it." }),
+    ].join("\n");
+    expect(answerFromTranscript(t)).toBe("Built it.");
+  });
+  it("finds none while the turn's answer is not written yet", () => {
+    const t = [
+      row({ source: "MODEL", type: "PLANNER_RESPONSE", content: "old answer" }),
+      row({ source: "USER_EXPLICIT", type: "USER_INPUT", content: "next" }),
+    ].join("\n");
+    expect(answerFromTranscript(t)).toBeNull();
+    expect(answerFromTranscript("")).toBeNull();
+  });
+});
+
+describe("antigravity doctor note", () => {
+  it("says a new window wakes only after its first message", async () => {
+    const note = await agy.wakeNote?.({} as never, {} as never);
+    expect(note).toContain("first message");
   });
 });

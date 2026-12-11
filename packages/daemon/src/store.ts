@@ -32,6 +32,7 @@ export interface SessionRow {
   status: SessionStatus;
   statusText?: string;
   deliveryTier: DeliveryTier;
+  /** The session that started it with `spawn_session` (`Session.startedBy`). */
   spawnedBy?: SessionId;
   spawned: boolean;
   spawnDepth: number;
@@ -43,6 +44,10 @@ export interface SessionRow {
   nativeId?: string;
   /** A desktop app of the CLI (`Session.variant`). */
   variant?: "app";
+  /** Missed its heartbeats since then (`Session.awaySince`). */
+  awaySince?: string;
+  /** Ended for good (a Codex SessionEnd, an ACP host that exited): never adopted or revived. */
+  retiredAt?: string;
   startedAt: string;
   lastSeenAt: string;
 }
@@ -167,6 +172,85 @@ export const MIGRATIONS: Migration[] = [
     name: "008_variant",
     sql: "ALTER TABLE sessions ADD COLUMN variant TEXT;",
   },
+  {
+    // What the recipient's tool reported after taking a message: held, refused or unknown.
+    name: "009_delivery_outcome",
+    sql: `
+      ALTER TABLE mailbox ADD COLUMN outcome TEXT;
+      ALTER TABLE mailbox ADD COLUMN outcome_at TEXT;
+      ALTER TABLE mailbox ADD COLUMN outcome_detail TEXT;
+    `,
+  },
+  {
+    // A stable identity: away instead of offline, a retired mark that survives a restart, aliases
+    // for merged ids, and the person's open questions and done watches, which used to live in
+    // memory only.
+    name: "010_lead_identity",
+    sql: `
+      ALTER TABLE sessions ADD COLUMN away_since TEXT;
+      ALTER TABLE sessions ADD COLUMN reports_to TEXT;
+      ALTER TABLE sessions ADD COLUMN spawned_as_lead INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE sessions ADD COLUMN retired_at TEXT;
+      UPDATE sessions SET reports_to = spawned_by WHERE spawned_by IS NOT NULL;
+      ALTER TABLE orchestrator ADD COLUMN epoch INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE orchestrator ADD COLUMN assigned_at TEXT;
+      ALTER TABLE orchestrator ADD COLUMN assigned_via TEXT;
+      CREATE TABLE session_alias (
+        old_id TEXT PRIMARY KEY,
+        new_id TEXT NOT NULL,
+        until TEXT NOT NULL
+      );
+      CREATE TABLE needs (
+        session_id TEXT NOT NULL,
+        need_id TEXT NOT NULL,
+        ord INTEGER NOT NULL,
+        json TEXT NOT NULL,
+        PRIMARY KEY (session_id, need_id)
+      );
+      CREATE TABLE done_watch (
+        target TEXT NOT NULL,
+        watcher TEXT NOT NULL,
+        PRIMARY KEY (target, watcher)
+      );
+    `,
+  },
+  {
+    // Open tasks kept across a restart (dropped by 012).
+    name: "011_open_tasks",
+    sql: `
+      CREATE TABLE open_tasks (
+        session_id TEXT PRIMARY KEY,
+        json TEXT NOT NULL
+      );
+    `,
+  },
+  {
+    // No session holds a computer-wide role and no task results are kept. Mail that only made
+    // sense with them goes, mail sent to a role name is readdressed to the session holding it, so
+    // every row still parses. Helpers keep their whole last answer for the app.
+    name: "012_peer_model",
+    sql: `
+      DROP TABLE orchestrator;
+      DROP TABLE open_tasks;
+      ALTER TABLE sessions DROP COLUMN spawned_as_lead;
+      ALTER TABLE sessions DROP COLUMN reports_to;
+      DELETE FROM mailbox WHERE message_id IN (
+        SELECT id FROM messages WHERE json_extract(json, '$.kind') = 'system'
+          AND (json_extract(json, '$.body.event') LIKE 'orchestrator.%'
+               OR json_extract(json, '$.body.event') = 'permission.asked'));
+      DELETE FROM mailbox WHERE message_id IN (
+        SELECT id FROM messages WHERE json_extract(json, '$.to') = 'you'
+          AND json_extract(json, '$.result') IS NOT NULL);
+      UPDATE messages SET json = json_set(json, '$.to',
+          (SELECT b.session_id FROM mailbox b WHERE b.message_id = messages.id LIMIT 1))
+        WHERE json_extract(json, '$.to') IN ('lead', 'orchestrator', '@reports-to')
+          AND EXISTS (SELECT 1 FROM mailbox b WHERE b.message_id = messages.id);
+      DELETE FROM messages WHERE json_extract(json, '$.to') IN ('lead', 'orchestrator', '@reports-to');
+      DELETE FROM messages WHERE id NOT IN (SELECT message_id FROM mailbox);
+      UPDATE needs SET json = json_remove(json, '$.askIn');
+      CREATE TABLE helper_answers (session_id TEXT PRIMARY KEY, json TEXT NOT NULL);
+    `,
+  },
 ];
 
 type Row = Record<string, unknown>;
@@ -230,11 +314,15 @@ function toSessionRow(r: Row): SessionRow {
   const nativeId = str(r.native_id);
   if (nativeId !== undefined) row.nativeId = nativeId;
   if (r.variant === "app") row.variant = "app";
+  const away = str(r.away_since);
+  if (away !== undefined) row.awaySince = away;
+  const retired = str(r.retired_at);
+  if (retired !== undefined) row.retiredAt = retired;
   return row;
 }
 
 /** Wire-format session for a stored row. */
-export function toSession(row: SessionRow, isOrchestrator: boolean, unreadCount?: number): Session {
+export function toSession(row: SessionRow, unreadCount?: number): Session {
   const s: Session = {
     id: row.id,
     name: row.name,
@@ -242,7 +330,6 @@ export function toSession(row: SessionRow, isOrchestrator: boolean, unreadCount?
     deviceId: row.deviceId,
     cwd: row.cwd,
     status: row.status,
-    isOrchestrator,
     deliveryTier: row.deliveryTier,
     spawned: row.spawned,
     spawnDepth: row.spawnDepth,
@@ -261,9 +348,10 @@ export function toSession(row: SessionRow, isOrchestrator: boolean, unreadCount?
   if (row.hostPid !== undefined) s.hostPid = row.hostPid;
   if (row.hostPids !== undefined) s.hostPids = row.hostPids;
   if (row.statusText !== undefined) s.statusText = row.statusText;
-  if (row.spawnedBy !== undefined) s.spawnedBy = row.spawnedBy;
+  if (row.spawnedBy !== undefined) s.startedBy = row.spawnedBy;
   if (row.nativeId !== undefined) s.nativeId = row.nativeId;
   if (row.variant !== undefined) s.variant = row.variant;
+  if (row.awaySince !== undefined && row.status !== "offline") s.awaySince = row.awaySince;
   return s;
 }
 
@@ -282,6 +370,19 @@ function toEntry(r: Row): MailboxEntry {
   if (a) entry.ackedAt = a;
   const hops = num(r.hops);
   if (hops !== undefined && hops > 0) entry.hops = hops;
+  const outcome = str(r.outcome);
+  if (
+    outcome === "delivered" ||
+    outcome === "held" ||
+    outcome === "refused" ||
+    outcome === "unknown"
+  ) {
+    entry.outcome = outcome;
+    const oa = str(r.outcome_at);
+    const od = str(r.outcome_detail);
+    if (oa) entry.outcomeAt = oa;
+    if (od) entry.outcomeDetail = od;
+  }
   return entry;
 }
 
@@ -334,14 +435,28 @@ export class Store {
     return id;
   }
 
+  /** A value kept in the meta table, or undefined. */
+  meta(key: string): string | undefined {
+    const r = this.all("SELECT value FROM meta WHERE key = ?", key)[0];
+    return r ? String(r.value) : undefined;
+  }
+
+  setMeta(key: string, value: string): void {
+    this.run(
+      "INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+      key,
+      value,
+    );
+  }
+
   /* ---- sessions ---- */
 
   insertSession(s: SessionRow): void {
     this.run(
       `INSERT INTO sessions (id, name, cli, cli_version, device_id, cwd, repo_root, repo_remote_hash,
         pid, host_pid, host_pids, status, status_text, delivery_tier, spawned_by, spawned, spawn_depth,
-        auto_runs, turn_hops, started_at, last_seen_at, variant)
-       VALUES (?, ?, ?,?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        auto_runs, turn_hops, started_at, last_seen_at, variant, native_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       s.id,
       s.name,
       s.cli,
@@ -364,6 +479,7 @@ export class Store {
       s.startedAt,
       s.lastSeenAt,
       s.variant ?? null,
+      s.nativeId ?? null,
     );
   }
 
@@ -393,10 +509,41 @@ export class Store {
       /** The repo moves with the folder: a new root, or `null` for none. Its remote hash is cleared. */
       repoRoot?: string | null;
       variant?: "app";
+      /** `null` clears these. */
+      awaySince?: string | null;
+      spawnedBy?: string;
+      retiredAt?: string | null;
+      hostPid?: number | null;
+      hostPids?: number[] | null;
+      cliVersion?: string;
     },
   ): void {
     const sets: string[] = [];
     const vals: SQLInputValue[] = [];
+    if (fields.awaySince !== undefined) {
+      sets.push("away_since = ?");
+      vals.push(fields.awaySince);
+    }
+    if (fields.spawnedBy !== undefined) {
+      sets.push("spawned_by = ?");
+      vals.push(fields.spawnedBy);
+    }
+    if (fields.retiredAt !== undefined) {
+      sets.push("retired_at = ?");
+      vals.push(fields.retiredAt);
+    }
+    if (fields.hostPid !== undefined) {
+      sets.push("host_pid = ?");
+      vals.push(fields.hostPid);
+    }
+    if (fields.hostPids !== undefined) {
+      sets.push("host_pids = ?");
+      vals.push(fields.hostPids === null ? null : JSON.stringify(fields.hostPids));
+    }
+    if (fields.cliVersion !== undefined) {
+      sets.push("cli_version = ?");
+      vals.push(fields.cliVersion);
+    }
     if (fields.cwd !== undefined) {
       sets.push("cwd = ?");
       vals.push(fields.cwd);
@@ -445,15 +592,79 @@ export class Store {
     this.run(`UPDATE sessions SET ${sets.join(", ")} WHERE id = ?`, ...vals, id);
   }
 
-  /* ---- orchestrator ---- */
+  /* ---- aliases ---- */
 
-  holder(): SessionId | null {
-    const r = this.all("SELECT session_id FROM orchestrator WHERE slot = 1")[0];
-    return (str(r?.session_id) as SessionId | undefined) ?? null;
+  /** Messages and references to `oldId` reach `newId` until `until`. */
+  setAlias(oldId: string, newId: string, until: string): void {
+    this.run(
+      "INSERT INTO session_alias (old_id, new_id, until) VALUES (?, ?, ?) ON CONFLICT(old_id) DO UPDATE SET new_id = excluded.new_id, until = excluded.until",
+      oldId,
+      newId,
+      until,
+    );
+    // Aliases that pointed at the old id now point at the new one.
+    this.run("UPDATE session_alias SET new_id = ? WHERE new_id = ?", newId, oldId);
   }
 
-  setHolder(id: SessionId | null): void {
-    this.run("UPDATE orchestrator SET session_id = ? WHERE slot = 1", id);
+  aliasOf(oldId: string): SessionId | undefined {
+    const r = this.all("SELECT new_id FROM session_alias WHERE old_id = ?", oldId)[0];
+    return str(r?.new_id) as SessionId | undefined;
+  }
+
+  pruneAliases(now: string): void {
+    this.run("DELETE FROM session_alias WHERE until <= ?", now);
+  }
+
+  /* ---- needs and done watches (restored after a restart) ---- */
+
+  saveNeeds(sessionId: string, needs: readonly unknown[]): void {
+    this.run("DELETE FROM needs WHERE session_id = ?", sessionId);
+    needs.forEach((n, i) => {
+      this.run(
+        "INSERT INTO needs (session_id, need_id, ord, json) VALUES (?, ?, ?, ?)",
+        sessionId,
+        String((n as { id: string }).id),
+        i,
+        JSON.stringify(n),
+      );
+    });
+  }
+
+  allNeeds(): { sessionId: string; json: string }[] {
+    return this.all("SELECT session_id, json FROM needs ORDER BY session_id, ord").map((r) => ({
+      sessionId: r.session_id as string,
+      json: r.json as string,
+    }));
+  }
+
+  saveWatch(target: string, watcher: string, on: boolean): void {
+    if (on) {
+      this.run("INSERT OR IGNORE INTO done_watch (target, watcher) VALUES (?, ?)", target, watcher);
+    } else {
+      this.run("DELETE FROM done_watch WHERE target = ? AND watcher = ?", target, watcher);
+    }
+  }
+
+  allWatches(): { target: string; watcher: string }[] {
+    return this.all("SELECT target, watcher FROM done_watch").map((r) => ({
+      target: r.target as string,
+      watcher: r.watcher as string,
+    }));
+  }
+
+  /** Keep a helper's last answer (JSON), replacing the one before. */
+  saveAnswer(sessionId: string, json: string): void {
+    this.run(
+      "INSERT INTO helper_answers (session_id, json) VALUES (?, ?) ON CONFLICT(session_id) DO UPDATE SET json = excluded.json",
+      sessionId,
+      json,
+    );
+  }
+
+  answerOf(sessionId: string): string | undefined {
+    return str(
+      this.all("SELECT json FROM helper_answers WHERE session_id = ?", sessionId)[0]?.json,
+    );
   }
 
   /* ---- messages and mailbox ---- */
@@ -488,8 +699,19 @@ export class Store {
     this.run("UPDATE OR IGNORE mailbox SET session_id = ? WHERE session_id = ?", to, from);
   }
 
+  /** The person typed to this session: what it still holds from a stopped chain starts over. */
+  resetQueuedHops(id: string): void {
+    this.run(
+      "UPDATE mailbox SET hops = 0 WHERE session_id = ? AND state = 'queued' AND hops > 0",
+      id,
+    );
+  }
+
   /** Remove a session, its mailbox, and any message no mailbox refers to any more. */
   deleteSession(id: string): void {
+    this.run("DELETE FROM needs WHERE session_id = ?", id);
+    this.run("DELETE FROM done_watch WHERE target = ? OR watcher = ?", id, id);
+    this.run("DELETE FROM helper_answers WHERE session_id = ?", id);
     this.run("DELETE FROM mailbox WHERE session_id = ?", id);
     this.run("DELETE FROM messages WHERE id NOT IN (SELECT message_id FROM mailbox)");
     this.run("DELETE FROM sessions WHERE id = ?", id);
@@ -514,12 +736,28 @@ export class Store {
     }));
   }
 
+  /**
+   * Mailbox entries of the given messages wherever they went, with their recipient. For
+   * `message.status`.
+   */
+  entriesOf(ids: readonly MessageId[]): { recipient: SessionId; entry: MailboxEntry }[] {
+    if (ids.length === 0) return [];
+    return this.all(
+      `SELECT m.json, b.session_id, b.state, b.queued_at, b.delivered_at, b.read_at, b.acked_at,
+         b.hops, b.outcome, b.outcome_at, b.outcome_detail
+       FROM mailbox b JOIN messages m ON m.id = b.message_id
+       WHERE b.message_id IN (${ids.map(() => "?").join(",")})`,
+      ...ids,
+    ).map((r) => ({ recipient: r.session_id as SessionId, entry: toEntry(r) }));
+  }
+
   /** Mailbox entries of one session, optionally limited to the given states or message ids. */
   entries(
     sessionId: SessionId,
     filter: { states?: MailboxState[]; ids?: readonly MessageId[] } = {},
   ): MailboxEntry[] {
-    let sql = `SELECT m.json, b.state, b.queued_at, b.delivered_at, b.read_at, b.acked_at, b.hops
+    let sql = `SELECT m.json, b.state, b.queued_at, b.delivered_at, b.read_at, b.acked_at, b.hops,
+         b.outcome, b.outcome_at, b.outcome_detail
        FROM mailbox b JOIN messages m ON m.id = b.message_id WHERE b.session_id = ?`;
     const params: SQLInputValue[] = [sessionId];
     if (filter.states) {
@@ -535,12 +773,16 @@ export class Store {
 
   saveEntry(sessionId: SessionId, e: MailboxEntry): void {
     this.run(
-      `UPDATE mailbox SET state = ?, delivered_at = ?, read_at = ?, acked_at = ?
+      `UPDATE mailbox SET state = ?, delivered_at = ?, read_at = ?, acked_at = ?,
+         outcome = ?, outcome_at = ?, outcome_detail = ?
        WHERE session_id = ? AND message_id = ?`,
       e.state,
       e.deliveredAt ?? null,
       e.readAt ?? null,
       e.ackedAt ?? null,
+      e.outcome ?? null,
+      e.outcomeAt ?? null,
+      e.outcomeDetail ?? null,
       sessionId,
       e.message.id,
     );

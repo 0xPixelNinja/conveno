@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { DeviceId, SessionId } from "./ids.js";
+import { NEEDS_MAX_PER_SESSION, NeedsYou } from "./needs-you.js";
 import {
   CliKind,
   DeliveryTier,
@@ -43,7 +44,7 @@ export const Session = z.object({
   name: z.union([SessionName, RemoteSessionName]),
   cli: CliKind,
   cliVersion: z.string().min(1).max(64).optional(),
-  /** The model and effort a background worker runs on (`sonnet · high`), when known. Not stored. */
+  /** The model and effort a background helper runs on (`sonnet · high`), when known. Not stored. */
   model: z.string().min(1).max(200).optional(),
   /** Set when the session is a desktop app of `cli` rather than the CLI. Screens say "Antigravity app". */
   variant: SessionVariant.optional(),
@@ -61,15 +62,34 @@ export const Session = z.object({
   /** The MCP server's raw ancestor chain, nearest first, at most `HOST_PIDS_MAX`. Diagnostic. */
   hostPids: HostPids.optional(),
   status: SessionStatus,
+  /**
+   * The session missed its heartbeats since then, but its host process may still be alive (a busy
+   * CLI, a computer that slept). Nothing changes for an away session: it keeps its mail, its questions and its permission requests, and messages to it are kept. Absent: present.
+   */
+  awaySince: IsoTimestamp.optional(),
   statusText: z.string().max(STATUS_TEXT_MAX).optional(),
-  isOrchestrator: z.boolean(),
   deliveryTier: DeliveryTier,
-  spawnedBy: SessionId.optional(),
-  /** Started by `conveno spawn` or `spawn_session`, by a person or an agent. `spawnedBy` names the agent, if any. */
+  /** A background session with no window, run over ACP. The dashboard calls it a helper. */
+  helper: z.literal(true).optional(),
+  /**
+   * The session that started this one with `spawn_session`. Fixed for life; it follows only a
+   * merge of that session (an alias). Absent when the person started it (dashboard, `conveno spawn`).
+   */
+  startedBy: SessionId.optional(),
+  /** `startedBy`'s name now, while that session still exists. Set by the daemon, not stored. */
+  startedByName: z.union([SessionName, RemoteSessionName]).optional(),
+  /**
+   * On a session of another computer only: it waits for the person there. What it asks stays on
+   * that computer.
+   */
+  waitingForYou: z.literal(true).optional(),
+  /** Started by `conveno spawn` or `spawn_session`, by a person or a session. `startedBy` names the session, if any. */
   spawned: z.boolean().default(false),
   spawnDepth: z.number().int().min(0),
   /** Messages queued for this session that it has not been shown yet. */
   unreadCount: z.number().int().min(0).optional(),
+  /** How many of the unread messages were sent as "record only" (`wake: false`): they wake no one. */
+  unreadQuiet: z.number().int().min(0).optional(),
   startedAt: IsoTimestamp,
   lastSeenAt: IsoTimestamp,
   /** When the session last sent a message. Absent until it has sent one. */
@@ -85,6 +105,26 @@ export const Session = z.object({
    * until the user's next prompt. Absent on a daemon or device that does not report it.
    */
   wakeable: z.boolean().optional(),
+  /**
+   * An Antigravity window that has not had its first turn yet: it cannot be woken before the
+   * person types its first message, so messages to it wait until then. Absent otherwise.
+   */
+  awaitsFirstMessage: z.literal(true).optional(),
+  /**
+   * What the session is waiting on the person for, oldest first: a permission or a question.
+   * Absent or empty: nothing. Kept across a daemon restart, except a permission request's.
+   */
+  needsYou: z.array(NeedsYou).max(NEEDS_MAX_PER_SESSION).optional(),
+  /**
+   * Conveno stopped waking this session by itself, and why: `quick_wakes` (Claude Code would
+   * stop taking wakes after 8 quick ones in a row), `chain` (too many automatic turns with no
+   * person in between) or `hourly` (the automatic-turn limit per hour). Messages wait for the next
+   * prompt the person types, or a message they send it. Cleared when the person types; `hourly`
+   * also when the hour has room again. Not stored.
+   */
+  wakeStopped: z
+    .object({ reason: z.enum(["quick_wakes", "chain", "hourly"]), since: IsoTimestamp })
+    .optional(),
   /** Set on sessions of the owner's other devices, reached through the relay. */
   remote: z.literal(true).optional(),
   /** Display name of the device a remote session runs on. */

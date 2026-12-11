@@ -1,4 +1,4 @@
-import { ConvenoError } from "@conveno/core";
+import { ConvenoError, jwtClaim } from "@conveno/core";
 import {
   type ChainEntry,
   CryptoError,
@@ -15,13 +15,16 @@ import {
 } from "@conveno/crypto";
 import {
   type DeviceId,
+  FREE_MAX_DEVICES,
   type IpcParams,
   newMessageId,
   type PairStatus,
   RELAY_FRAME_VERSION,
+  RELAY_MAX_DEVICES,
   RpcErrorCode,
 } from "@conveno/protocol";
 import type { RelayHub } from "./hub.js";
+import { limitText } from "./hub-account.js";
 import { greet, isRevoked, paired, publishList, setChain } from "./hub-chain.js";
 import { evaluate, saveIdentity } from "./hub-link.js";
 import { publishTo } from "./hub-sessions.js";
@@ -32,7 +35,7 @@ const PAIRING_TIMEOUT_MS = 5 * 60_000;
 const PAIR_CODE_ATTEMPTS = 3;
 
 /** After this long with nobody answering, the status carries a hint about the other computer. */
-export const PAIR_HINT_AFTER_MS = 20_000;
+const PAIR_HINT_AFTER_MS = 20_000;
 /** A sign of another inviter (or joiner) counts for this long. */
 const PAIR_SIGN_MS = 8_000;
 /** Connecting for longer than this while waiting counts as the relay being out of reach. */
@@ -89,6 +92,8 @@ export interface Pairing {
   joiner?: JoinerPairing;
   state: PairStatus["state"];
   error?: string;
+  /** Why it failed, when the owner can act on it: the plan's device limit. */
+  limit?: true;
   peerDevice?: DeviceId;
   localConfirmed: boolean;
   /** Sent again every pairResendMs until the next step arrives. */
@@ -113,6 +118,32 @@ export interface Pairing {
 export function pairingActive(hub: RelayHub): boolean {
   const p = hub.pairing;
   return !!p && p.state !== "done" && p.state !== "failed";
+}
+
+/** How many computers the login's plan links, from its token (see the relay's README). */
+function planLimit(token: string | null): number | undefined {
+  if (!token) return undefined;
+  const mdv = jwtClaim(token, "mdv");
+  if (typeof mdv === "number" && Number.isSafeInteger(mdv) && mdv >= 1) return mdv;
+  return jwtClaim(token, "plan") === "pro" ? RELAY_MAX_DEVICES : FREE_MAX_DEVICES;
+}
+
+/**
+ * Say so before waiting for a new computer the relay would turn away. The stored token may be
+ * from before a plan was bought, so look for a fresh one before refusing.
+ */
+async function checkRoom(hub: RelayHub): Promise<void> {
+  const members = () => hub.chainState?.members.size ?? 1;
+  let limit = planLimit(await hub.accessToken(false, hub.identity.deviceId));
+  if (limit === undefined || members() < limit) return;
+  try {
+    limit = planLimit(await hub.renewToken()) ?? limit;
+  } catch {
+    // The account server is unreachable: go by what is stored.
+  }
+  if (members() >= limit) {
+    throw new ConvenoError(RpcErrorCode.Conflict, limitText(limit), "device_limit");
+  }
 }
 
 export async function pairStart(hub: RelayHub, p: IpcParams<"devices.pair">): Promise<PairStatus> {
@@ -141,6 +172,7 @@ export async function pairStart(hub: RelayHub, p: IpcParams<"devices.pair">): Pr
   if (p.role === "invite" && hub.chainState && !hub.chainState.members.has(hub.identity.deviceId)) {
     throw new ConvenoError(RpcErrorCode.Conflict, "This device is not in its own device list.");
   }
+  if (p.role === "invite") await checkRoom(hub);
   if (pairingActive(hub)) failPairing(hub, PAIR_TEXT.replaced, true, "replaced");
   saveIdentity(hub);
   const record = hub.record();
@@ -160,15 +192,10 @@ export async function pairStart(hub: RelayHub, p: IpcParams<"devices.pair">): Pr
   }
   hub.pairing = pairing;
   await evaluate(hub);
-  if (hub.connState === "logged_out" || hub.connState === "not_pro") {
+  if (hub.connState === "logged_out") {
     const detail = hub.detail ?? "Cannot pair now.";
-    const signedOut = hub.connState === "logged_out";
     failPairing(hub, detail, false);
-    throw new ConvenoError(
-      RpcErrorCode.PermissionRequired,
-      detail,
-      ...(signedOut ? (["signed_out"] as const) : []),
-    );
+    throw new ConvenoError(RpcErrorCode.PermissionRequired, detail, "signed_out");
   }
   const tick = setInterval(() => pairingTick(hub), hub.pairResendMs);
   tick.unref();
@@ -201,7 +228,7 @@ function candidates(hub: RelayHub): DeviceId[] {
   );
 }
 
-export function sendPair(hub: RelayHub, m: PairMessage, to?: DeviceId): void {
+function sendPair(hub: RelayHub, m: PairMessage, to?: DeviceId): void {
   if (!hub.link || !hub.linkReady) return;
   hub.link.send({
     t: "pair",
@@ -281,7 +308,7 @@ export function onPair(
   }
 }
 
-export function onPairAsInviter(
+function onPairAsInviter(
   hub: RelayHub,
   p: Pairing,
   inv: InviterPairing,
@@ -326,7 +353,7 @@ export function onPairAsInviter(
   }
 }
 
-export function onPairAsJoiner(
+function onPairAsJoiner(
   hub: RelayHub,
   p: Pairing,
   j: JoinerPairing,
@@ -377,7 +404,7 @@ export function onPairAsJoiner(
  * Both owners typed the right codes: add the joiner to the list, and once the relay has
  * accepted the new list, send the joiner its welcome.
  */
-export async function finishInvite(hub: RelayHub, p: Pairing, inv: InviterPairing): Promise<void> {
+async function finishInvite(hub: RelayHub, p: Pairing, inv: InviterPairing): Promise<void> {
   if (p.finishing || p.state === "done") return;
   p.finishing = true;
   p.state = "waiting_peer";
@@ -417,6 +444,7 @@ export function pairStatus(hub: RelayHub, q: IpcParams<"devices.pairStatus">): P
     out.peer = { deviceId: peer.deviceId, name: peer.name, fingerprint: deviceFingerprint(peer) };
   }
   if (p.error !== undefined) out.error = p.error;
+  if (p.limit && p.state === "failed") out.reason = "device_limit";
   if (p.state === "waiting" && hub.connState !== "connected") {
     out.error = hub.detail ?? "Connecting to the relay.";
   }

@@ -13,7 +13,7 @@
  * shadow on its right (none below: that row is the page's). With 16 colours the screen is only drawn in bright black.
  *
  *   const dialog = useDialog();
- *   dialog.push(<DialogConfirm message="Make Codex the lead?" onYes={lead} />, { title: "Lead" });
+ *   dialog.push(<DialogConfirm message="Stop Codex api-fix?" onYes={stop} />, { title: "Stop" });
  */
 
 import type { DOMElement } from "ink";
@@ -72,6 +72,11 @@ interface DialogOptions {
   back?: boolean;
   /** Called when the dialog is closed by any means. */
   onClose?: () => void;
+  /**
+   * Rows at the bottom of the window the dialog leaves to the page. Default 1 (the key bar); 2
+   * also keeps the status line above it (a toast) readable.
+   */
+  keepRows?: 1 | 2;
 }
 
 interface Entry extends DialogOptions {
@@ -125,10 +130,10 @@ const EntryContext = createContext<DialogEntryApi>({
   done: () => undefined,
   hold: () => undefined,
 });
-const useDialogEntry = (): DialogEntryApi => useContext(EntryContext);
+export const useDialogEntry = (): DialogEntryApi => useContext(EntryContext);
 
 /** Whether the open prompt has text, set by `DialogPrompt` and read by `drafting()`. */
-const DraftContext = createContext<{ current: boolean }>({ current: false });
+export const DraftContext = createContext<{ current: boolean }>({ current: false });
 
 const LOUD: (keyof Colours)[] = ["ink", "entry", "stamp", "ok", "warn", "error", "info"];
 
@@ -156,6 +161,7 @@ export function dialogBox(
   columns: number,
   rows: number,
   size: DialogSize = "medium",
+  keepRows: 1 | 2 = 1,
 ): { top: number; left: number; width: number; maxHeight: number; full: boolean } {
   const full = !atLeast(breakpointOf(columns), "medium");
   if (full) return { top: 0, left: 0, width: columns, maxHeight: rows, full };
@@ -171,7 +177,7 @@ export function dialogBox(
     top,
     left: Math.floor((columns - width) / 2),
     width,
-    maxHeight: Math.max(3, rows - top - 1),
+    maxHeight: Math.max(3, rows - top - keepRows),
     full,
   };
 }
@@ -316,7 +322,7 @@ function DialogLayer({
   // A click outside the panel closes it; a click inside that nothing else takes does nothing.
   useClick(backdrop, onOutside, { isActive: active });
   useClick(panel, () => undefined, { isActive: active });
-  const place = dialogBox(columns, rows, entry.size);
+  const place = dialogBox(columns, rows, entry.size, entry.keepRows);
   const label =
     entry.label ??
     (entry.dismissable === false ? undefined : entry.back ? "esc back" : "esc close");
@@ -423,7 +429,7 @@ export function DialogSelect({
   const fixed = (filter ? (grouped ? 1 : 2) : 0) + 2;
   const gutterW = grouped
     ? Math.min(
-        Math.floor(room.width / 3),
+        Math.floor((room.width * 2) / 5),
         Math.max(0, ...items.map((i) => cellWidth(i.group ?? ""))) + 2,
       )
     : 0;
@@ -494,7 +500,9 @@ export function DialogSelect({
                     {padCells(item.label, labelW, { ascii: k.ascii })}
                   </Text>
                   <Text {...k.quiet}>
-                    {cutCells(hint, Math.max(0, room.width - 2 - gutterW - labelW), k.ascii)}
+                    {room.width - 2 - gutterW - labelW < Math.min(4, cellWidth(hint))
+                      ? ""
+                      : cutCells(hint, room.width - 2 - gutterW - labelW, k.ascii)}
                   </Text>
                 </Text>
               </Box>

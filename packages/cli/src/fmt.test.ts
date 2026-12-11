@@ -26,7 +26,7 @@ describe("tilde", () => {
 });
 
 describe("hang", () => {
-  it("wraps under the lead and keeps a long path whole", () => {
+  it("wraps under the prefix and keeps a long path whole", () => {
     const path = "C:\\Users\\Alexandra.Whitfield\\AppData\\Roaming\\npm\\node_modules\\conveno";
     const out = hang("  fix  ", `Close Codex, then delete ${path} and try again.`, 40);
     const rows = out.split("\n");

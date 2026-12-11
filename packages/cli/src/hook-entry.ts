@@ -3,6 +3,7 @@
 // leaves out the MCP server, the ACP host, the daemon and the other commands, which load far more
 // code than a hook ever runs. `bin.ts` imports it on demand.
 
+import { spawn } from "node:child_process";
 import { homedir } from "node:os";
 import { connect } from "@conveno/client";
 import { dataDir, hookLogPath, readAncestry } from "@conveno/core";
@@ -32,6 +33,22 @@ export function isProcessAlive(pid: number): boolean {
   }
 }
 
+/**
+ * Runs this same conveno with `args`, detached: its own session, no terminal, outliving the hook
+ * (a hook runner ends the hook's process group at its time limit). Nothing is awaited or logged.
+ */
+function startBackground(args: string[]): void {
+  const entry = process.argv[1];
+  if (!entry) return;
+  const child = spawn(process.execPath, [entry, ...args], {
+    detached: true,
+    stdio: "ignore",
+    windowsHide: true,
+  });
+  child.on("error", () => undefined);
+  child.unref();
+}
+
 export function createHookCtx(): HookCtx {
   const launcherPaths = process.argv[1] ? [process.argv[1]] : [];
   const data = dataDir(process.platform, process.env, homedir());
@@ -47,6 +64,8 @@ export function createHookCtx(): HookCtx {
     ancestry: (timeoutMs) => readAncestry({ timeoutMs, launcherPaths }),
     hostLookup: { ppid: process.ppid, launcherPaths },
     isAlive: isProcessAlive,
+    // Windows has no Unix socket for Grok's listener (and nothing there was tested): no background start.
+    ...(process.platform === "win32" ? {} : { startBackground }),
     // Windows starts slower, and the daemon's process walk (WMI) is slower there too.
     hookTimeoutMs: process.platform === "win32" ? 3_500 : 2_000,
     ...(process.env.CONVENO_HOOK_TIMING_LOG

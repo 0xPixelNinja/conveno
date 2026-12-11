@@ -122,7 +122,7 @@ describe.each(SIZES)("at %ix%i", (columns, rows) => {
   it("the details show a long folder whole", async () => {
     const state = {
       ...team(),
-      sessions: [fakeSession(1, { name: "boss", model: "claude-opus-4-1 · high", cwd: WINPROJ })],
+      sessions: [fakeSession(1, { name: "main", model: "claude-opus-4-1 · high", cwd: WINPROJ })],
     };
     const frame = await frameOf(home(state), columns, rows, [" "]);
     expectFits(frame, columns, rows, columns >= 100 || rows >= 24 ? [WINPROJ] : []);

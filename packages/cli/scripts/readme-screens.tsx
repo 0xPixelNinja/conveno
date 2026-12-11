@@ -1,7 +1,7 @@
 /**
  * Draws three screens for the README's feature list, with a small made-up team, and writes each as
  * two SVGs in brand/assets: readme-setup-*.svg (the first run, setting things up, with details),
- * readme-helper-*.svg (starting a helper) and readme-computers-*.svg (other computers, Pro).
+ * readme-helper-*.svg (starting a helper) and readme-computers-*.svg (other computers).
  * The home screen comes from readme-shot.tsx. Like there, the app sits on a dark terminal and only
  * the window frame follows the page theme.
  *
@@ -34,7 +34,13 @@ const NOW = Date.parse("2026-12-05T10:30:00.000Z");
 Date.now = () => NOW;
 
 const ago = (min: number): string => new Date(NOW - min * 60_000).toISOString();
-const by = (n: number): Session["id"] => sid(n) as Session["id"];
+const startedBy = (n: number, name: string): Partial<Session> => ({
+  helper: true,
+  deliveryTier: "acp",
+  spawned: true,
+  startedBy: sid(n) as Session["id"],
+  startedByName: name as never,
+});
 const flush = async (): Promise<void> => {
   for (let i = 0; i < 10; i++) await new Promise((r) => setImmediate(r));
 };
@@ -55,7 +61,6 @@ const setup = play(
   { type: "begin" },
   { type: "pick", ids: picked },
   { type: "submitTools" },
-  { type: "chooseLead", cli: "claude" },
   { type: "chooseAccess", access: "edit" },
   ...done("claude", [
     "changes ~/.claude.json: add the conveno MCP server",
@@ -93,11 +98,9 @@ async function drawSetup(COLUMNS: number): Promise<string> {
 
 const team = (): Session[] => [
   fakeSession(1, {
-    name: "boss",
-    isOrchestrator: true,
+    name: "main",
     status: "busy",
     statusText: "planning the work",
-    model: "opus · high",
     cwd: "/code/shop",
     startedAt: ago(42),
   }),
@@ -106,10 +109,8 @@ const team = (): Session[] => [
     name: "api",
     status: "busy",
     statusText: "fixing auth tests",
-    model: "gpt-5 · high",
     cwd: "/code/shop",
-    spawned: true,
-    spawnedBy: by(1),
+    ...startedBy(1, "main"),
     startedAt: ago(31),
   }),
   fakeSession(3, {
@@ -117,17 +118,15 @@ const team = (): Session[] => [
     name: "login-page",
     status: "busy",
     statusText: "building the form",
-    model: "kimi-k2",
     cwd: "/code/shop",
-    spawned: true,
-    spawnedBy: by(1),
+    ...startedBy(1, "main"),
     startedAt: ago(29),
   }),
 ];
 const lines = [
-  'Claude Code (boss) → Codex (api) "fix the failing auth tests"',
-  'Claude Code (boss) → OpenCode (login-page) "build the login form"',
-  'Codex (api) → Claude Code (boss) "2 of 3 fixed, one to go"',
+  'Claude Code (main) → Codex (api) "fix the failing auth tests"',
+  'Claude Code (main) → OpenCode (login-page) "build the login form"',
+  'Codex (api) → Claude Code (main) "2 of 3 fixed, one to go"',
 ];
 const activity = lines.map((text, i) => ({
   id: i + 1,
@@ -212,7 +211,7 @@ async function drawComputers(cols: number): Promise<string> {
     sessions: team(),
     activity,
     setup: setupOf(),
-    account: { signedIn: true, plan: "pro" },
+    account: { signedIn: true, plan: "free" },
     relay: {
       state: "connected",
       device: { deviceId: "desk", name: "desk", fingerprint: "ab:cd" },
@@ -234,7 +233,7 @@ const SHOTS: { file: string; draw: (cols: number) => Promise<string>; alt: strin
   {
     file: "readme-helper",
     draw: drawHelper,
-    alt: "Starting a helper from the Conveno home screen. A dialog asks you to check the details: a Codex session in ~/code/shop, in the background, allowed to read and edit, with the task: write tests for the cart.",
+    alt: "Starting a helper from the Conveno home screen. A dialog asks you to check the details: a Codex session in ~/code/shop, in the background, allowed to edit, with the task: write tests for the cart.",
   },
   {
     file: "readme-computers",

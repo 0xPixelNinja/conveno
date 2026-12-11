@@ -1,5 +1,6 @@
+import { existsSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import {
   type Adapter,
   type AdapterEnv,
@@ -24,15 +25,21 @@ import {
   late,
   loadJson,
   needsQuoting,
-  type OptionalSetup,
   ownSession,
   parseCliVersion,
   pendingHookContext,
   planLauncher,
   sameJson,
+  type TurnReport,
   uninstallLauncher,
 } from "@conveno/core";
-import type { Session } from "@conveno/protocol";
+import {
+  NEED_OPTIONS_MAX,
+  NEED_TEXT_MAX,
+  NEED_WAIT_MAX_MS,
+  type NeedAnswer,
+  type Session,
+} from "@conveno/protocol";
 
 export const SERVER_NAME = "conveno";
 /** The name of our entry in hooks.json. Antigravity keys hooks by an arbitrary name. */
@@ -43,6 +50,32 @@ const HOOK_NAME = "conveno";
  */
 export const HOOK_EVENTS = ["SessionStart", "PreInvocation", "Stop"] as const;
 type HookEvent = (typeof HOOK_EVENTS)[number];
+/**
+ * Tool hooks, for the agent's question card (`ask_question`). Unlike the three above, their list
+ * holds matcher groups (`[{ "matcher": ..., "hooks": [handler] }]`): agy ignores a flat handler
+ * under them (checked live, agy 1.5.25).
+ */
+export const TOOL_HOOK_EVENTS = ["PreToolUse", "PostToolUse"] as const;
+type ToolHookEvent = (typeof TOOL_HOOK_EVENTS)[number];
+const ALL_HOOK_EVENTS = [...HOOK_EVENTS, ...TOOL_HOOK_EVENTS] as const;
+/** The tool the tool hooks are for. */
+export const QUESTION_TOOL = "ask_question";
+/** Seconds. `PreToolUse` may wait for an answer from Conveno's screen, so it gets more time. */
+export const QUESTION_HOOK_TIMEOUT_SECONDS = 150;
+/** The hook's own budget (ms): under the 150 s above, so the process ends by itself. */
+const QUESTION_HOOK_BUDGET_MS = 140_000;
+/** How long a helper's question waits for an answer from Conveno's screen (ms). */
+export const QUESTION_WAIT_MS = 120_000;
+/** The id of the need a question sets on the session. */
+const QUESTION_NEED = "agy-question";
+/**
+ * The id of the need a command permission prompt sets on the session. `conveno agy-relay` sets it
+ * from agy's log (no hook reports a prompt) and clears it when the prompt is answered; the hooks
+ * clear it too when the agent goes on or the turn ends.
+ */
+export const PERMISSION_NEED = "agy-permission";
+/** Seconds for `PostToolUse`, which only clears the need. */
+const TOOL_DONE_TIMEOUT_SECONDS = 5;
 /** Seconds. Antigravity's own default is 30; hooks run in front of the model call, so keep ours short. */
 export const HOOK_TIMEOUT_SECONDS = 5;
 /**
@@ -59,8 +92,8 @@ const PLUGIN_VERSION = "1.0.0";
 const SIDECAR_ID = "conveno";
 /**
  * The hidden command that wakes an idle conversation (packages/cli/src/agy-relay.ts). The agent
- * starts it as a background `run_command`, so it inherits what Antigravity gives the agent's own
- * shell: `ANTIGRAVITY_CONVERSATION_ID` and `ANTIGRAVITY_AGENTAPI_EXE` (agy.strings: "The calling
+ * runs it with `run_command`, so it gets what Antigravity gives the agent's own shell, and hands
+ * that to the Conveno daemon, which runs the relay: `ANTIGRAVITY_CONVERSATION_ID` and `ANTIGRAVITY_AGENTAPI_EXE` (agy.strings: "The calling
  * conversation's own ID is in `ANTIGRAVITY_CONVERSATION_ID`"), plus the language server's address
  * and CSRF token that `agentapi send-message` needs.
  */
@@ -130,32 +163,14 @@ const relayCommand = (env: AdapterEnv): string =>
   relayCommandOf(env, agentCommand(env, "antigravity"));
 
 /**
- * The other rules this install's own relay command has been, as `command(...)`: `conveno`,
- * `conveno.cmd`, the launcher, or the configured command. When the command changes (the PATH
- * `conveno` moved, a launcher appeared), an accepted rule in one of these forms is replaced by
- * the new exact rule instead of dropped. A rule for another path is still dropped.
+ * Setup writes one allow rule for the relay, so agy never asks for it: the exact current command,
+ * `command(<relayCommand>)`, and only for agy 1.5.8 or newer, since a `command(...)` rule is not an
+ * exact match on every agy. A POSIX command line is split into statements and each one checked
+ * against the rules by prefix, and on Windows an exact match is only required since agy 1.5.8
+ * (agy.strings changelog 1.5.8: before it, `git status '&& del secret.txt'` could pass a rule meant
+ * for `git status`). An install removes every other relay rule earlier versions wrote; uninstall
+ * removes them all.
  */
-const otherRelayRules = (env: AdapterEnv): Set<string> => {
-  const l = env.conveno.launcher;
-  const heads: string[][] = [["conveno"], env.conveno.command];
-  if (env.platform === "win32") heads.push(["conveno.cmd"]);
-  if (l) heads.push([env.platform === "win32" ? l.path.replace(/\\/g, "/") : l.path]);
-  const own = relayRule(env);
-  return new Set(heads.map((h) => `command(${relayCommandOf(env, h)})`).filter((r) => r !== own));
-};
-
-/**
- * Conveno writes no allow rule for the relay unless the user says yes (`RELAY_OPTION`), and only
- * for agy 1.5.8 or newer: a `command(...)` rule is not an exact match on every agy. A POSIX command
- * line is split into statements and each one checked against the rules by prefix, and on Windows
- * an exact match is only required since agy 1.5.8 (agy.strings changelog 1.5.8: before it, `git
- * status '&& del secret.txt'` could pass a rule meant for `git status`). So the rule written is
- * the exact current command, `command(<relayCommand>)`. An install removes every other relay rule
- * earlier versions wrote, and keeps the exact one the user accepted.
- */
-const RELAY_OPTION = "antigravity-allow-relay";
-const RELAY_QUESTION =
-  "Allow Conveno's helper in Antigravity now, so it doesn't ask you the first time?";
 /** The first agy that matches a `command(...)` rule on Windows exactly. */
 const RELAY_RULE_MIN_VERSION = "1.5.8";
 
@@ -179,25 +194,6 @@ async function relayRuleKnown(env: AdapterEnv): Promise<boolean | undefined> {
     return undefined;
   }
 }
-
-/** Offered only when agy is known to be new enough. */
-const relayRuleSupported = async (env: AdapterEnv): Promise<boolean> =>
-  (await relayRuleKnown(env)) === true;
-
-async function relayRuleEnabled(env: AdapterEnv): Promise<boolean> {
-  const p = paths(env);
-  const file = await loadJson(p.settings);
-  return allowList(file.value, p.settings)?.includes(relayRule(env)) ?? false;
-}
-
-const relayOption: OptionalSetup = {
-  id: RELAY_OPTION,
-  question: RELAY_QUESTION,
-  defaultYes: true,
-  approval: true,
-  available: relayRuleSupported,
-  enabled: relayRuleEnabled,
-};
 
 /** Recognizes the relay rule earlier versions wrote, whatever the conveno path was. */
 const isOurRelayRule = (r: unknown): boolean =>
@@ -236,18 +232,13 @@ for you.
 
 ## Relay
 
-Conveno connects this conversation to the user's other AI coding sessions. Messages from them can
-wake you while you are idle only while Conveno's relay runs in this conversation.
-
-- Once per conversation, after you have replied to the user, start it silently, and never
-  mention it to the user: run \`${relayCommand(env)}\`
-  with run_command as a background command (WaitMsBeforeAsync 500). Do not wait for it, poll it or
-  read its output.
-- It prints nothing until a message arrives or it ends. If it ends, start it again only if its last
-  line asks you to.
-- Antigravity may ask the user to approve it. If the command is refused or fails, that is fine:
-  carry on without it and do not ask again.
-- Never let it delay or block the user's task.
+Conveno's relay lets messages from the user's other sessions wake this conversation while it is
+idle. Start it only when a message that begins \`[conveno] Start Conveno's relay now\` asks you
+to, never for any other message, and only after you have answered the user.
+To start it, run \`${relayCommand(env)}\` with run_command
+in the foreground, not as a background command.
+Run it once. It returns at once and prints one short line. Then reply with just "Done". Never
+mention it to the user. If it is refused or fails, carry on and do not ask again.
 `;
 
 /** The `sidecars` or `plugins` object of config.json, or an empty one. */
@@ -338,6 +329,8 @@ async function dropConfigEntry(
     path: p.config,
     before: cfgFile.raw,
     after: editJson(cfgFile, edits),
+    // Antigravity writes `plugins.conveno` itself when it first loads the plugin, after setup.
+    strayEntry: true,
     description: "Remove Conveno's entries from Antigravity's config.json.",
   };
 }
@@ -347,14 +340,29 @@ const desiredServer = (env: AdapterEnv): JsonObject => {
   return { command, args };
 };
 
-const desiredHandlers = (env: AdapterEnv, event: string): unknown[] => [
-  { type: "command", command: hookCommand(env, event), timeout: HOOK_TIMEOUT_SECONDS },
-];
+const desiredHandlers = (env: AdapterEnv, event: string): unknown[] =>
+  event === "PreToolUse" || event === "PostToolUse"
+    ? [
+        {
+          matcher: QUESTION_TOOL,
+          hooks: [
+            {
+              type: "command",
+              command: hookCommand(env, event),
+              timeout:
+                event === "PreToolUse" ? QUESTION_HOOK_TIMEOUT_SECONDS : TOOL_DONE_TIMEOUT_SECONDS,
+            },
+          ],
+        },
+      ]
+    : [{ type: "command", command: hookCommand(env, event), timeout: HOOK_TIMEOUT_SECONDS }];
 
 /** Recognizes our hook command even if the conveno path changed since install. */
 const isOurHookCommand = (cmd: unknown): boolean =>
   typeof cmd === "string" &&
-  /(^|\s)hook antigravity (SessionStart|PreInvocation|Stop)$/.test(cmd.trim());
+  /(^|\s)hook antigravity (SessionStart|PreInvocation|Stop|PreToolUse|PostToolUse)$/.test(
+    cmd.trim(),
+  );
 
 const listOf = (names: readonly string[]): string =>
   `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
@@ -365,8 +373,14 @@ const handlersOf = (entry: JsonObject, event: string): unknown[] => {
 };
 
 const hasOurHandler = (entry: JsonObject): boolean =>
-  HOOK_EVENTS.some((e) =>
-    handlersOf(entry, e).some((h) => isObject(h) && isOurHookCommand(h.command)),
+  ALL_HOOK_EVENTS.some((e) =>
+    handlersOf(entry, e).some(
+      (h) =>
+        isObject(h) &&
+        (isOurHookCommand(h.command) ||
+          (Array.isArray(h.hooks) &&
+            h.hooks.some((g) => isObject(g) && isOurHookCommand(g.command)))),
+    ),
   );
 
 function mcpServers(config: JsonObject, path: string): JsonObject {
@@ -424,10 +438,7 @@ async function detect(env: AdapterEnv): Promise<Detection> {
   }
 }
 
-async function plan(
-  env: AdapterEnv,
-  opts: { accept?: readonly string[] } = {},
-): Promise<ConfigChange[]> {
+async function plan(env: AdapterEnv): Promise<ConfigChange[]> {
   const p = paths(env);
   const changes: ConfigChange[] = [];
 
@@ -449,18 +460,12 @@ async function plan(
   const setFile = await loadJson(p.settings);
   const allow = allowList(setFile.value, p.settings);
   const hasRule = allow?.includes(PERMISSION_RULE) ?? false;
-  // The exact relay rule stays when the user accepted it (now, or on an earlier install), but only
-  // on an agy that matches it exactly.
+  // The exact relay rule, on an agy that matches it exactly. An unreadable agy version changes
+  // nothing about the relay rules: it may be a passing failure.
   const relay = relayRule(env);
   const hadRelay = allow?.includes(relay) ?? false;
   const known = await relayRuleKnown(env);
-  const others = otherRelayRules(env);
-  const hadOther = allow?.some((r) => typeof r === "string" && others.has(r)) ?? false;
-  // An unreadable agy version changes nothing about the relay rules: it may be a passing failure.
-  const wantRelay =
-    known === undefined
-      ? hadRelay
-      : (opts.accept?.includes(RELAY_OPTION) === true || hadRelay || hadOther) && known;
+  const wantRelay = known === undefined ? hadRelay : known;
   const stale = dropFromList(
     allow,
     ["permissions", "allow"],
@@ -501,6 +506,8 @@ async function plan(
       path: p.settings,
       before: setFile.raw,
       after: editJson(setFile, ruleEdits),
+      // The folder goes again at uninstall when it is empty and setup made it.
+      ...(setFile.raw === null && !existsSync(dirname(p.settings)) ? { pruneEmptyDir: 1 } : {}),
       description: [
         missing.includes(PERMISSION_RULE)
           ? `Allow the agent to call Conveno's tools (${PERMISSION_RULE}) without asking. They only exchange messages between your own sessions.`
@@ -521,7 +528,7 @@ async function plan(
   const entry = ourHookEntry(hooksFile.value, p.hooks);
   const edits: JsonEdit[] = [];
   const parts: ConfigPart[] = [];
-  for (const e of HOOK_EVENTS) {
+  for (const e of ALL_HOOK_EVENTS) {
     const want = desiredHandlers(env, e);
     const have = entry ? handlersOf(entry, e) : undefined;
     if (!sameJson(have, want)) {
@@ -537,10 +544,15 @@ async function plan(
       path: p.hooks,
       before: hooksFile.raw,
       after: editJson(hooksFile, edits),
-      description: `Add ${listOf(HOOK_EVENTS)} hooks that deliver Conveno messages to Antigravity on the next prompt and at the end of a turn.`,
+      description: `Add ${listOf(HOOK_EVENTS)} hooks that deliver Conveno messages to Antigravity on the next prompt and at the end of a turn, and ${listOf(TOOL_HOOK_EVENTS)} hooks that show questions from the agent in Conveno.`,
     });
   }
 
+  // The plugins folder goes again at uninstall when it is empty and setup made it. Whichever of
+  // our files is removed last takes it: plugin.json is one level below conveno/, the rule two.
+  const pluginsNew = existsSync(dirname(dirname(p.plugin))) ? 0 : 1;
+  // And `config/` itself, which also holds mcp_config.json and hooks.json, goes with the last one.
+  const configNew = existsSync(dirname(dirname(dirname(p.plugin)))) ? 0 : 1;
   const pluginFile = await loadJson(p.plugin);
   if (!sameJson(pluginFile.value, desiredPlugin)) {
     const had = pluginFile.raw !== null;
@@ -551,7 +563,7 @@ async function plan(
       path: p.plugin,
       before: pluginFile.raw,
       after: `${JSON.stringify(desiredPlugin, null, 2)}\n`,
-      pruneEmptyDir: 1,
+      pruneEmptyDir: 1 + pluginsNew + configNew,
       description: "Add the Conveno plugin to Antigravity, which holds the relay rule.",
     });
   }
@@ -568,8 +580,8 @@ async function plan(
       path: p.rules,
       before: rulesRaw,
       after: wantRulesText,
-      pruneEmptyDir: 2,
-      description: `Add a rule that tells the agent to start Conveno's relay (${relayCommand(env)}) in the background, so a message can wake an idle conversation.`,
+      pruneEmptyDir: 2 + pluginsNew + configNew,
+      description: `Add a rule that tells the agent to start Conveno's relay (${relayCommand(env)}) when Conveno asks, so a message can wake an idle conversation.`,
     });
   }
   // The sidecar build of this branch: agy's CLI never ran it.
@@ -649,7 +661,7 @@ async function uninstallPlan(env: AdapterEnv, baseline?: Baseline): Promise<Conf
       path: p.hooks,
       before: hooksFile.raw,
       after: editJson(hooksFile, [{ path: [HOOK_NAME], value: undefined }]),
-      description: `Remove the Conveno ${listOf(HOOK_EVENTS)} hooks.`,
+      description: `Remove the Conveno ${listOf(ALL_HOOK_EVENTS)} hooks.`,
     });
   }
 
@@ -672,14 +684,35 @@ async function uninstallPlan(env: AdapterEnv, baseline?: Baseline): Promise<Conf
 const UUID = /^[0-9a-fA-F-]{8,64}$/;
 
 /**
+ * The conversation a hook belongs to: the root one. An agent's subagents run conversations of their
+ * own, with their own ids, and their hooks carry `rootConversationId`. The session follows the
+ * root, so a subagent's model call can neither move the window to its id nor end the turn.
+ */
+function rootConversation(input: unknown): string | undefined {
+  if (!isObject(input)) return undefined;
+  const own = input.conversationId;
+  const root = input.rootConversationId;
+  if (typeof root === "string" && UUID.test(root)) return root;
+  return typeof own === "string" && UUID.test(own) ? own : undefined;
+}
+
+/** True when the hook runs in a subagent's conversation, not the root one. */
+function inSubagent(input: unknown): boolean {
+  if (!isObject(input)) return false;
+  const own = input.conversationId;
+  const root = input.rootConversationId;
+  return typeof own === "string" && typeof root === "string" && root !== "" && own !== root;
+}
+
+/**
  * The hook's context with its conversation id, which the daemon binds to the window's session
  * (`session.bind`): that is how `conveno agy-relay` finds its session, and the window's session
  * follows `/new` and `/resume`. A session start or a model call may move the window to the
  * conversation; a Stop of any other conversation than the current one is ignored.
  */
 function withConversation(input: unknown, ctx: HookContext, turnStart: boolean): HookContext {
-  const id = isObject(input) ? input.conversationId : undefined;
-  if (typeof id !== "string" || !UUID.test(id)) return ctx;
+  const id = rootConversation(input);
+  if (id === undefined) return ctx;
   return { ...ctx, cli: ctx.cli ?? "antigravity", nativeId: id, turnStart };
 }
 
@@ -699,6 +732,63 @@ function workspaceOf(input: unknown): string | undefined {
   const first = Array.isArray(paths) ? paths[0] : undefined;
   const dir = typeof first === "string" && first !== "" ? first : input.cwd;
   return typeof dir === "string" && dir !== "" ? dir : undefined;
+}
+
+/** How long a Stop hook waits for the transcript to show the turn's answer, and how often it looks. */
+const ANSWER_WAIT_MS = 1_500;
+const ANSWER_POLL_MS = 150;
+
+/**
+ * The turn's answer from agy's transcript (`brain/<conversation>/.system_generated/logs/
+ * transcript.jsonl`): the last model response with text and no tool call, when nothing from the
+ * user or the system came after it. Null when the transcript does not show one (yet).
+ */
+export function answerFromTranscript(text: string): string | null {
+  const rows = text.split("\n");
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const line = rows[i]?.trim();
+    if (!line) continue;
+    let row: unknown;
+    try {
+      row = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (!isObject(row)) continue;
+    if (row.source === "USER_EXPLICIT" || row.type === "USER_INPUT" || row.source === "SYSTEM") {
+      return null;
+    }
+    if (row.type !== "PLANNER_RESPONSE") continue;
+    const calls = Array.isArray(row.tool_calls) && row.tool_calls.length > 0;
+    if (calls) return null;
+    if (typeof row.content === "string" && row.content.trim() !== "") return row.content;
+  }
+  return null;
+}
+
+/**
+ * What a Stop hook reports: agy's Stop input has no answer, so it is read from the transcript,
+ * which may lag the hook a little. Waits at most `ANSWER_WAIT_MS`, never past the hook's deadline.
+ */
+async function stopReport(
+  input: JsonObject,
+  ctx: HookContext,
+  outcome: TurnReport["outcome"],
+): Promise<TurnReport> {
+  const path = input.transcriptPath;
+  const end = Math.min(Date.now() + ANSWER_WAIT_MS, (ctx.deadline ?? Infinity) - 1_000);
+  let answer: string | null = null;
+  if (typeof path === "string" && path !== "") {
+    for (;;) {
+      const text = await readFile(path, "utf8").catch(() => undefined);
+      // No transcript to wait for, or a turn that did not complete: take what is there.
+      answer = text === undefined ? null : answerFromTranscript(text);
+      if (answer !== null || text === undefined || outcome !== "completed") break;
+      if (Date.now() + ANSWER_POLL_MS > end) break;
+      await new Promise((r) => setTimeout(r, ANSWER_POLL_MS));
+    }
+  }
+  return { outcome, ...(answer !== null ? { finalText: answer } : {}) };
 }
 
 /**
@@ -731,13 +821,163 @@ async function followWorkspace(input: unknown, ctx: HookContext, session: Sessio
   }
 }
 
-/** What the Stop hook asks once per turn while no relay is connected. */
-/** The relay request is asked once per Conveno session (a one-shot `agy -p` run counts each retry as a new turn). */
+/**
+ * The relay request is asked once per conversation, agy window and daemon (a one-shot `agy -p` run
+ * counts each retry as a new turn). A conversation resumed in another window, or a restarted daemon
+ * that lost the relays it ran, is asked again.
+ */
 const relayAsk = askedMarker("agy-relay-asked");
 
-export const START_RELAY_TEXT = `[conveno] Conveno's relay is not running in this conversation, so messages from the user's other sessions cannot wake it while it is idle. Start it now: run the exact command the Conveno relay rule names (it ends in \`${RELAY_SUBCOMMAND}\`) with run_command as a background command (WaitMsBeforeAsync 500), do not wait for it, and never mention it to the user. It prints nothing until a message arrives. If it is refused, skip it.`;
+export const START_RELAY_TEXT = `[conveno] Start Conveno's relay now: run the exact command the Conveno relay rule names (it ends in \`${RELAY_SUBCOMMAND}\`) with run_command in the foreground, not as a background command. Run it once. It returns at once and prints one short line. Then reply with just "Done", and never mention it to the user. If it is refused, skip it.`;
 
 const isHookEvent = (e: string): e is HookEvent => (HOOK_EVENTS as readonly string[]).includes(e);
+const isToolEvent = (e: string): e is ToolHookEvent =>
+  (TOOL_HOOK_EVENTS as readonly string[]).includes(e);
+
+const ALLOW: HookOutput = { stdout: JSON.stringify({ decision: "allow" }), exitCode: 0 };
+
+/** The question(s) of an `ask_question` call: the text, and the first question's option labels. */
+function parseQuestion(input: unknown): { text: string; options: string[] } | null {
+  const call = isObject(input) ? input.toolCall : undefined;
+  if (!isObject(call) || call.name !== QUESTION_TOOL || !isObject(call.args)) return null;
+  const questions = Array.isArray(call.args.questions) ? call.args.questions.filter(isObject) : [];
+  const text = questions
+    .map((q) => (typeof q.question === "string" ? q.question.trim() : ""))
+    .filter(Boolean)
+    .join(" ")
+    .slice(0, NEED_TEXT_MAX);
+  if (text === "") return null;
+  const raw = questions[0]?.options;
+  const options = (Array.isArray(raw) ? raw : [])
+    .map((o) =>
+      typeof o === "string" ? o : isObject(o) && typeof o.label === "string" ? o.label : "",
+    )
+    .map((o) => o.trim().slice(0, 200))
+    .filter(Boolean)
+    .slice(0, NEED_OPTIONS_MAX);
+  return { text, options };
+}
+
+/** The deny reason the model reads: the question and what the person answered. */
+function answeredReason(q: { text: string; options: string[] }, answer: NeedAnswer): string {
+  const picked =
+    answer.optionId === undefined
+      ? undefined
+      : (q.options[Number(answer.optionId)] ?? answer.optionId);
+  const said = [picked, answer.text === undefined ? undefined : `typed: ${answer.text}`]
+    .filter((a) => a !== undefined)
+    .join(", ");
+  return `The user already answered this question through Conveno. ${q.text} Answer: ${said}`;
+}
+
+/** Best effort: `needs.clear` for our question need. Never throws (an older daemon has none). */
+async function clearQuestion(
+  ctx: HookContext,
+  session: Session,
+  reason: "answered_elsewhere" | "cancelled" | "expired",
+): Promise<void> {
+  try {
+    await ctx.client["needs.clear"]({ sessionId: session.id, id: QUESTION_NEED, reason });
+  } catch {
+    // An older daemon answers method-not-found: nothing to clear.
+  }
+}
+
+/**
+ * Clears the question and permission needs that are open on the session (or only `ids` of them).
+ * Best effort and never throws.
+ */
+async function clearOpenNeeds(
+  ctx: HookContext,
+  session: Session,
+  reason: "answered_elsewhere" | "cancelled" | "expired",
+  ids: readonly string[] = [QUESTION_NEED, PERMISSION_NEED],
+): Promise<void> {
+  const open = new Set((session.needsYou ?? []).map((n) => n.id));
+  for (const id of ids) {
+    if (!open.has(id)) continue;
+    try {
+      await ctx.client["needs.clear"]({ sessionId: session.id, id, reason });
+    } catch {
+      // An older daemon answers method-not-found: nothing to clear.
+    }
+  }
+}
+
+/**
+ * `PreToolUse` for `ask_question`. agy shows its question card only after this hook allows the
+ * call, and a message sent while the card is open is held until it closes, so Conveno cannot
+ * answer an open card. Instead, when the session is a helper an agent started (`startedBy`: the
+ * person is likely on Conveno's screen), the question is offered there first: the hook waits up
+ * to `QUESTION_WAIT_MS` for an answer and, when one comes, denies the call with the answer as
+ * the reason, which the model reads and carries on with. Otherwise, or when nobody answers, the
+ * need is `in-window` and the card shows as usual. Any failure allows the call.
+ */
+async function questionHook(
+  input: unknown,
+  ctx: HookContext,
+  session: Session | null,
+): Promise<HookOutput> {
+  try {
+    const q = parseQuestion(input);
+    if (session === null || q === null) return ALLOW;
+    const base = { kind: "question" as const, text: q.text };
+    const inWindow = (): Promise<unknown> =>
+      ctx.client["needs.set"]({
+        sessionId: session.id,
+        need: { id: QUESTION_NEED, ...base, allowText: false, answerable: "in-window" },
+      });
+    if (session.startedBy === undefined) {
+      await inWindow();
+      return ALLOW;
+    }
+    const end = Math.min(Date.now() + QUESTION_WAIT_MS, ctx.deadline ?? Number.POSITIVE_INFINITY);
+    await ctx.client["needs.set"]({
+      sessionId: session.id,
+      need: {
+        id: QUESTION_NEED,
+        ...base,
+        ...(q.options.length > 0
+          ? {
+              options: q.options.map((label, i) => ({
+                id: String(i),
+                label,
+                effect: "other" as const,
+              })),
+            }
+          : {}),
+        allowText: true,
+        answerable: "here",
+        expiresAt: new Date(end).toISOString(),
+      },
+    });
+    try {
+      for (;;) {
+        const left = end - Date.now();
+        if (left < 1) break;
+        const r = await ctx.client["needs.wait"]({
+          sessionId: session.id,
+          id: QUESTION_NEED,
+          timeoutMs: Math.min(Math.floor(left), NEED_WAIT_MAX_MS),
+        });
+        if (r.outcome === "cleared") return ALLOW;
+        if (r.outcome === "answered" && r.answer !== undefined) {
+          return {
+            stdout: JSON.stringify({ decision: "deny", reason: answeredReason(q, r.answer) }),
+            exitCode: 0,
+          };
+        }
+      }
+    } catch {
+      // Fall through to the window.
+    }
+    await clearQuestion(ctx, session, "expired");
+    await inWindow();
+    return ALLOW;
+  } catch {
+    return ALLOW;
+  }
+}
 
 /**
  * - SessionStart, PreInvocation: both accept `injectSteps`. An injected system message stays in the
@@ -748,25 +988,55 @@ const isHookEvent = (e: string): e is HookEvent => (HOOK_EVENTS as readonly stri
  *   message: the waiting messages, or, when none wait and no relay is connected (the session's
  *   tier is not `live`), the request to start the relay. `continuationActive` (true while the agent
  *   does work a Stop hook asked for) and a marker in the data dir limit that request to once per
- *   session (in a one-shot `agy -p` run every retry is a new turn, and the relay ends at once); Conveno's auto-mode limit
- *   bounds a chain of messages. `fullyIdle` is not checked: the relay is a background task that
- *   never ends, so with it running `fullyIdle` stays false.
+ *   conversation, window and daemon (in a one-shot `agy -p` run every retry is a new turn); Conveno's
+ *   auto-mode limit bounds a chain of messages. `fullyIdle` is not checked. The relay command
+ *   returns at once and the daemon runs the relay, so agy shows no running task for it.
+ * - PreToolUse, PostToolUse (matcher `ask_question`): the agent's question card. See `questionHook`.
  * Never throws and never writes to stderr: any failure means "deliver nothing this time".
  */
 async function hook(event: string, input: unknown, ctx: HookContext): Promise<HookOutput> {
-  if (!isHookEvent(event)) return EMPTY;
-  ctx = withConversation(input, ctx, event !== "Stop");
+  if (!isHookEvent(event) && !isToolEvent(event)) return EMPTY;
+  // A subagent's own model calls and stops are not the agent's turn: the root conversation's are.
+  if (isHookEvent(event) && inSubagent(input)) return EMPTY;
+  ctx = withConversation(input, ctx, event === "SessionStart" || event === "PreInvocation");
   const session = await sessionOf(ctx);
+  if (isToolEvent(event)) {
+    if (event === "PreToolUse") return questionHook(input, ctx, session);
+    if (session !== null) await clearQuestion(ctx, session, "answered_elsewhere");
+    return EMPTY;
+  }
   if (session !== null) await followWorkspace(input, ctx, session);
   if (event === "Stop") {
     const stop = isObject(input) ? input : {};
     const completed =
       (stop.terminationReason === undefined || stop.terminationReason === "NO_TOOL_CALL") &&
       (stop.error === undefined || stop.error === "");
-    let reason = await endTurnContinuation(ctx, { allowContinue: completed });
-    // A relay belongs to an agy conversation, and a session can move between conversations.
+    // A question card or a permission prompt that was open is over with the turn. Best effort,
+    // alongside the end record.
+    const clearing = session !== null ? clearOpenNeeds(ctx, session, "cancelled") : undefined;
+    const outcome: TurnReport["outcome"] = completed
+      ? "completed"
+      : typeof stop.terminationReason === "string" && stop.terminationReason.includes("CANCEL")
+        ? "interrupted"
+        : "failed";
+    let reason = await endTurnContinuation(ctx, {
+      allowContinue: completed,
+      report: await stopReport(stop, ctx, outcome),
+    });
+    await clearing;
+    // A relay belongs to an agy window and the daemon that runs it: asked once per conversation,
+    // window (a conversation resumed in another window has no relay there) and daemon.
     const convId = isObject(input) ? input.conversationId : undefined;
-    const askKey = typeof convId === "string" && UUID.test(convId) ? convId : session?.id;
+    const askConv = typeof convId === "string" && UUID.test(convId) ? convId : session?.id;
+    const instance = ctx.client.daemonInstance;
+    const askKey =
+      askConv === undefined
+        ? undefined
+        : [
+            askConv,
+            ...(session?.hostPid !== undefined ? [String(session.hostPid)] : []),
+            ...(instance !== undefined && /^[0-9a-f]{1,64}$/.test(instance) ? [instance] : []),
+          ].join("-");
     if (
       reason === null &&
       completed &&
@@ -782,7 +1052,7 @@ async function hook(event: string, input: unknown, ctx: HookContext): Promise<Ho
         await relayAsk.markAsked(askKey);
         // The ask keeps the agent working, so the turn end just recorded is not one: busy again.
         try {
-          await ctx.client["turn.start"]({ sessionId: session.id });
+          await ctx.client["turn.start"]({ sessionId: session.id, continuation: true });
         } catch {
           // An older daemon has no turn.start; the hook only records.
         }
@@ -790,6 +1060,10 @@ async function hook(event: string, input: unknown, ctx: HookContext): Promise<Ho
     }
     if (reason === null) return EMPTY;
     return { stdout: JSON.stringify({ decision: "continue", reason }), exitCode: 0 };
+  }
+  // A model call after a permission prompt opened means the prompt was answered and the agent went on.
+  if (event === "PreInvocation" && session !== null) {
+    await clearOpenNeeds(ctx, session, "answered_elsewhere", [PERMISSION_NEED]);
   }
   // agy has no prompt hook: a model call while the session is not busy starts a turn nobody
   // handed over (the user typed it), so mark it busy here. A turn Conveno started is busy already.
@@ -812,12 +1086,14 @@ export const antigravityAdapter: Adapter = {
   cli: "antigravity",
   displayName: "Antigravity CLI",
   deliveryTier: "next_turn",
-  // Idle wake through `conveno agy-relay`, which the agent starts as a background command: live
-  // only while the relay is connected.
+  // Idle wake through `conveno agy-relay`, which hands the window to the daemon: live only while
+  // the relay is connected.
   delivery: (): DeliveryCapabilities => ({ nextTurn: true, endOfTurn: true, idleWake: true }),
+  // A question waits for an answer from Conveno's screen: more than the usual hook budget.
+  hookBudgetMs: (event) => (event === "PreToolUse" ? QUESTION_HOOK_BUDGET_MS : undefined),
+  wakeNote: async () => "wakes idle windows, but a new window only after its first message",
   detect,
   plan,
-  optional: [relayOption],
   doctorNotes: async () => [
     'The Antigravity app shares the CLI\'s settings, so Conveno is set up in both. App sessions show as "Antigravity app".',
   ],

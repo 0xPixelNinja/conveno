@@ -10,10 +10,15 @@ import {
   defaultProcessIo,
   localDeviceDetails,
   loginAccountApi,
+  type ProcessIo,
   pollDeviceCode,
   readAccountTokens,
   readProcessList,
+  readSettings,
   requestDeviceCode,
+  SPAWN_TABLE,
+  versionLabel,
+  writeSettings,
 } from "@conveno/core";
 import type { CliKind } from "@conveno/protocol";
 import { openInBrowser, showCode } from "../../account.js";
@@ -22,6 +27,7 @@ import { StoppedError } from "../../apply.js";
 import { adapterEnv, type Ctx } from "../../ctx.js";
 import { partState } from "../../doctor.js";
 import { plainError, tilde } from "../../fmt.js";
+import { readWorkerAccess, saveWorkerAccess, type WorkerAccess } from "../../helper-access.js";
 import { detectAll } from "../../init.js";
 import {
   findAfterInstall,
@@ -33,7 +39,7 @@ import {
   updatePlan,
 } from "../../installers.js";
 import { chosenTools, saveChoice } from "../../tools.js";
-import { readWorkerAccess, saveWorkerAccess, type WorkerAccess } from "../../worker-access.js";
+import { noticeShownBySetup, reportSetupDone, type SetupResult } from "../../usage.js";
 import { applyFix, fixIdWith, planFix } from "../setup-data.js";
 import { TOOL_ORDER, toolName } from "./copy.js";
 
@@ -96,13 +102,12 @@ export interface OnboardingDeps {
   /** The tools saved from an earlier setup. Empty on the first one. */
   chosen(): Promise<CliKind[]>;
   /**
-   * Save the choice once the setup worked: the tools that were set up, and the lead among them.
-   * A saved lead that is no longer among the tools is cleared.
+   * Save the choice once the setup worked: the tools that were set up.
    */
-  saveChoice(tools: CliKind[], lead?: CliKind): Promise<void>;
-  /** What workers may do, as saved (the default when never chosen). */
+  saveChoice(tools: CliKind[]): Promise<void>;
+  /** What helpers may do, as saved (the default when never chosen). */
   workerAccess(): Promise<WorkerAccess>;
-  /** Save what workers may do. */
+  /** Save what helpers may do. */
   saveWorkerAccess(access: WorkerAccess): Promise<void>;
   signedIn(): Promise<boolean>;
   /** Browser sign-in. `onCode` gets the page and the code to check. Aborting cancels. */
@@ -119,8 +124,12 @@ export interface OnboardingDeps {
   probe(clis: CliKind[], io: { signal?: AbortSignal }): Promise<void>;
   /** Forget what the probes found, so a retry looks again. */
   resetProbes(): void;
+  /** The last screen showed the terms line: record that, so usage data may be sent. Never throws. */
+  noticeShown(): void;
+  /** Setup ended. Anonymous usage data, fire and forget. Never throws. */
+  setupDone(result: SetupResult, clis: CliKind[], startedMs: number): void;
   /**
-   * Get the workers' adapters ready (see `acp-warm.ts`). `io.start` is called only when there is
+   * Get the helpers' adapters ready (see `acp-warm.ts`). `io.start` is called only when there is
    * something to download, which is when the row shows. Never rejects; resolves with whether
    * everything is ready. Failure or no network is not an error for setup.
    */
@@ -153,6 +162,11 @@ export async function needsOnboarding(ctx: Ctx): Promise<boolean> {
   return true;
 }
 
+/** "Grok Build (beta)" for a version that is in beta, as doctor and Your tools say it. */
+function betaName(cli: CliKind, name: string, version: string | undefined): string {
+  return version !== undefined && versionLabel(cli, version) !== version ? `${name} (beta)` : name;
+}
+
 async function detectTools(ctx: Ctx): Promise<ToolInfo[]> {
   const env = adapterEnv(ctx);
   const tools = await Promise.all(
@@ -183,7 +197,7 @@ async function detectTools(ctx: Ctx): Promise<ToolInfo[]> {
       const major = Number.parseInt((detection.version ?? "").replace(/^v/i, ""), 10) < 2;
       return {
         cli,
-        name: toolName(cli, adapter.displayName),
+        name: betaName(cli, toolName(cli, adapter.displayName), detection.version),
         installed: detection.installed,
         ...(detection.version ? { version: detection.version } : {}),
         connected,
@@ -408,23 +422,68 @@ function splitCommand(command: string): { name: string; args: string } | undefin
  * `opencode serve --service`). Those outlive every window, so they say nothing about whether the
  * tool is open.
  */
-function openTools(processes: { command?: string }[], clis: CliKind[]): CliKind[] {
-  const open = new Set<string>();
+function openTools(processes: { pid?: number; command?: string }[], clis: CliKind[]) {
+  const open = new Map<string, number[]>();
   for (const p of processes) {
     if (p.command === undefined) continue;
     const parts = splitCommand(p.command);
-    if (parts && !SERVER_ARGS.test(parts.args)) open.add(parts.name);
+    if (parts && !SERVER_ARGS.test(parts.args)) {
+      open.set(parts.name, [...(open.get(parts.name) ?? []), p.pid ?? 0]);
+    }
   }
-  return clis.filter((c) => open.has(processName(c)));
+  return clis
+    .filter((c) => open.has(processName(c)))
+    .map((cli) => ({
+      cli,
+      pids: open.get(processName(cli)) ?? [],
+    }));
 }
 
-async function runningTools(ctx: Ctx, clis: CliKind[]): Promise<CliKind[]> {
+/** True when the process runs with this HOME. Only Linux says so (`/proc/<pid>/environ`). */
+async function usesHome(io: ProcessIo, pid: number, home: string | undefined): Promise<boolean> {
+  if (io.platform !== "linux" || !home || pid <= 0) return true;
+  try {
+    const env = await io.readFile(`/proc/${pid}/environ`);
+    return env.split("\0").includes(`HOME=${home}`);
+  } catch {
+    // Not readable: it is another user's process.
+    return false;
+  }
+}
+
+/** Which of `clis` are open and use this computer's HOME (a copy of the tool elsewhere is no matter). */
+export async function runningTools(ctx: Ctx, clis: CliKind[]): Promise<CliKind[]> {
   try {
     const io = ctx.processIo ?? { ...defaultProcessIo, platform: ctx.platform };
     const list = await readProcessList(io);
-    return list ? openTools(list, clis) : [];
+    if (!list) return [];
+    const out: CliKind[] = [];
+    for (const { cli, pids } of openTools(list, clis)) {
+      for (const pid of pids) {
+        if (await usesHome(io, pid, ctx.env.HOME ?? ctx.env.USERPROFILE)) {
+          out.push(cli);
+          break;
+        }
+      }
+    }
+    return out;
   } catch {
     return [];
+  }
+}
+
+/**
+ * Default setup must just work: Claude Code and Codex helpers need an adapter, so unless the person
+ * already answered (Helper downloads, or `--no-acp-adapters`), setup allows fetching it with npx.
+ */
+export function allowAdapterDownloads(ctx: Ctx, clis: readonly CliKind[]): void {
+  try {
+    if (!clis.some((c) => SPAWN_TABLE[c]?.acp?.adapterPackage)) return;
+    const path = dataPaths(ctx.platform, ctx.dataDir).settings;
+    if (readSettings(path).acpAdapterNpx === undefined)
+      writeSettings(path, { acpAdapterNpx: true });
+  } catch {
+    // Not saving is fine: the helpers step in Conveno's menu turns it on later.
   }
 }
 
@@ -452,9 +511,11 @@ export function createOnboardingDeps(ctx: Ctx): OnboardingDeps {
       await Promise.allSettled(clis.map((c) => exec(processName(c), ["--version"])));
     },
     resetProbes: () => probes.reset(),
+    noticeShown: () => noticeShownBySetup(ctx),
+    setupDone: (result, clis, startedMs) => reportSetupDone(ctx, result, clis, startedMs),
     chosen: () => chosenTools(ctx),
-    saveChoice: async (tools, lead) => {
-      saveChoice(ctx, tools, lead);
+    saveChoice: async (tools) => {
+      saveChoice(ctx, tools);
     },
     workerAccess: async () => readWorkerAccess(ctx).access,
     saveWorkerAccess: async (access) => {
@@ -490,6 +551,7 @@ export function createOnboardingDeps(ctx: Ctx): OnboardingDeps {
       return runningTools(ctx, clis);
     },
     prepareWorkers: async (clis, io) => {
+      allowAdapterDownloads(ctx, clis);
       const r = await warmAcpAdapters(ctx, clis, {
         onStart: io.start,
         onLine: io.line,

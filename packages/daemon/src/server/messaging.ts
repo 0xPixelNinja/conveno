@@ -1,11 +1,13 @@
 import {
   ackEntries,
   ConvenoError,
+  cliDescriptor,
   formatHookContext,
   type MailboxEntry,
   markDelivered,
   type NamedSession,
   pendingForInjection,
+  presenceOf,
   RESPONSE_BUDGET_BYTES,
   readInbox,
   resolveRecipient,
@@ -22,17 +24,19 @@ import {
   OWNER_SESSION_ID,
   RECENT_TEXT_MAX,
   RpcErrorCode,
-  type SessionId,
+  SessionId,
   sanitizeLine,
+  toolNamedBy,
 } from "@conveno/protocol";
 import { relayDownMessage, type Unreachable } from "../relay/hub-sessions.js";
 import type { SessionRow } from "../store.js";
 import type { Conn, Daemon } from "./context.js";
 import { emitMessage } from "./events.js";
 import { requireCli } from "./ipc.js";
+import { pausedNow } from "./loop.js";
 import { sendToRemote } from "./relay.js";
-import { namedOf, requireSession, touchHook } from "./sessions.js";
-import { tierFor } from "./wake.js";
+import { namedOf, requireOnline, requireSession, resolveId, touchHook } from "./sessions.js";
+import { awaitsFirstMessage, tierFor } from "./wake.js";
 
 /** Unread messages one session may hold. */
 export const MAX_UNREAD_PER_SESSION = 1000;
@@ -58,13 +62,8 @@ function unreachableError(u: Unreachable | undefined): ConvenoError | undefined 
 }
 
 export function sendMessage(daemon: Daemon, p: IpcParams<"message.send">) {
-  const sender = requireSession(daemon, p.sessionId);
-  if (sender.status === "offline") {
-    throw new ConvenoError(
-      RpcErrorCode.NotFound,
-      `Session "${sender.name}" is offline. Register the session again before sending.`,
-    );
-  }
+  // Sending is proof of life: an away sender is back.
+  const sender = requireOnline(daemon, p.sessionId);
   if (p.kind === "system") {
     throw new ConvenoError(
       RpcErrorCode.InvalidParams,
@@ -81,13 +80,13 @@ export function sendMessage(daemon: Daemon, p: IpcParams<"message.send">) {
     },
     p,
   );
-  // An ACP host reads this to tell whether its worker replied during a turn. Memory only.
+  // An ACP host reads this to tell whether its helper replied during a turn. Memory only.
   daemon.lastSent.set(sender.id, daemon.iso());
   return sent;
 }
 
 /** The recipient names the owner: `you`, or the id of a message the owner sent. */
-export function isOwnerRecipient(to: string): boolean {
+function isOwnerRecipient(to: string): boolean {
   return to === OWNER_ALIAS || to === OWNER_SESSION_ID;
 }
 
@@ -95,7 +94,7 @@ export function isOwnerRecipient(to: string): boolean {
  * Route one message from \`sender\` (a session, or the owner) to a session, or to a session on
  * another device. The owner is not a session and has no inbox: a session cannot message \`you\`.
  */
-export function deliverFrom(
+function deliverFrom(
   daemon: Daemon,
   sender: { id: SessionId; name: string; cli?: CliKind; hops: number },
   p: {
@@ -104,6 +103,8 @@ export function deliverFrom(
     body: Message["body"];
     urgent: boolean;
     replyTo?: Message["id"];
+    /** False: "record only", the message never wakes the recipient. Default true. */
+    wake?: boolean;
   },
 ) {
   if (p.replyTo !== undefined && !daemon.store.hasMessage(p.replyTo)) {
@@ -126,6 +127,7 @@ export function deliverFrom(
       fromName: sender.name,
       ...(sender.cli !== undefined ? { fromCli: sender.cli } : {}),
       ...(p.replyTo !== undefined ? { replyTo: p.replyTo } : {}),
+      ...(p.wake === false ? { quiet: true } : {}),
     }) as Message;
   if (isOwnerRecipient(p.to)) {
     throw new ConvenoError(
@@ -136,8 +138,21 @@ export function deliverFrom(
     );
   }
   let target: NamedSession;
+  /** The closed window named in `to`, when the message went to the open one that took its place. */
+  let insteadOf: string | undefined;
   try {
-    target = resolveRecipient(p.to, namedOf(rows), daemon.store.holder());
+    // An id a merge or a replacement retired reaches the session it became.
+    const to =
+      SessionId.safeParse(p.to).success && !rows.some((r) => r.id === p.to)
+        ? (resolveId(daemon, p.to)?.id ?? p.to)
+        : p.to;
+    target = resolveRecipient(to, namedOf(rows), sender.id);
+    const open =
+      sender.id === OWNER_SESSION_ID ? undefined : openInstead(rows, target, to, sender.id);
+    if (open) {
+      insteadOf = target.name;
+      target = open;
+    }
   } catch (e) {
     // No local session by that name or id: try the owner's other devices.
     const remote =
@@ -156,17 +171,73 @@ export function deliverFrom(
   if (daemon.store.unreadCount(targetRow.id) >= MAX_UNREAD_PER_SESSION) {
     throw new ConvenoError(
       RpcErrorCode.LimitExceeded,
-      tooManyUnreadMessage(targetRow.name, MAX_UNREAD_PER_SESSION),
+      tooManyUnreadMessage(targetRow.name, MAX_UNREAD_PER_SESSION) +
+        (presenceOf(target) === "here" ? "" : ` It is ${presenceOf(target)} right now.`),
     );
   }
-  const message = make(p.to);
+  // A tool word ("Claude Code") is stored as the session it reached.
+  const message = make(
+    toolNamedBy(p.to) !== undefined && target.name !== p.to ? target.name : p.to,
+  );
   daemon.store.insertMessage(message, targetRow.id, at, sender.hops);
+  daemon.usageStats.messages++;
   emitMessage(daemon, message, targetRow.id);
+  // A limit paused the recipient: the person's own messages still go through, others wait.
+  const paused =
+    sender.id === OWNER_SESSION_ID ? undefined : pausedNow(daemon, targetRow, sender.hops);
   return {
     message,
     delivery: tierFor(daemon, targetRow),
-    deliveredTo: { id: targetRow.id, name: targetRow.name },
+    deliveredTo: {
+      id: targetRow.id,
+      name: targetRow.name,
+      presence: presenceOf(target),
+      ...(targetRow.status === "busy" ? { busy: true as const } : {}),
+      ...(paused !== undefined ? { paused } : {}),
+      ...(insteadOf !== undefined ? { insteadOf } : {}),
+      ...(awaitsFirstMessage(daemon, targetRow)
+        ? {
+            awaitsFirstMessage: true as const,
+            cli: targetRow.cli,
+            ...(daemon.observers[targetRow.cli]?.pathTooLong?.()
+              ? { pathTooLong: true as const }
+              : {}),
+          }
+        : {}),
+    },
   };
+}
+
+/**
+ * A message named a window that is closed, while the same tool has a window open in the same
+ * folder: a sender that remembers the old window's name means the open one. One open window takes
+ * it; several are an error that lists them, so the sender picks. Background helpers, ids and
+ * tool words ("codex") are left alone: a tool word already means the open window.
+ */
+function openInstead(
+  rows: readonly SessionRow[],
+  target: NamedSession,
+  to: string,
+  from: SessionId,
+): NamedSession | undefined {
+  if (to !== target.name || presenceOf(target) !== "offline" || target.helper === true) {
+    return undefined;
+  }
+  const closed = rows.find((r) => r.id === target.id);
+  if (!closed?.cli) return undefined;
+  const open = namedOf(
+    rows.filter(
+      (r) => r.id !== from && r.id !== closed.id && r.cli === closed.cli && r.cwd === closed.cwd,
+    ),
+  ).filter((s) => s.retired !== true && s.helper !== true && presenceOf(s) !== "offline");
+  if (open.length === 1) return open[0];
+  if (open.length > 1) {
+    throw new ConvenoError(
+      RpcErrorCode.NotFound,
+      `${target.name} is closed. These ${cliDescriptor(closed.cli)?.name ?? closed.cli} windows are open in its folder: ${open.map((s) => s.name).join(", ")}. Pick one.`,
+    );
+  }
+  return undefined;
 }
 
 /** The last messages between sessions, oldest first, for the app's activity list. */
@@ -191,6 +262,7 @@ export function recent(daemon: Daemon, conn: Conn, p: IpcParams<"message.recent"
         toCli: to.cli,
         text,
         createdAt: m.createdAt,
+        ...(m.finished !== undefined ? { finished: true as const } : {}),
       },
     ];
   });
@@ -207,6 +279,7 @@ export function ownerSend(daemon: Daemon, conn: Conn, p: IpcParams<"owner.send">
       kind: "text",
       body: { text: p.text },
       urgent: p.urgent,
+      wake: p.wake,
       ...(p.replyTo !== undefined ? { replyTo: p.replyTo } : {}),
     },
   );
@@ -217,16 +290,24 @@ export function inbox(daemon: Daemon, p: IpcParams<"message.inbox">) {
   return readInboxOf(daemon, p.sessionId, p.unreadOnly, p.limit);
 }
 
-/** A mailbox's messages, oldest first, marked read. */
-export function readInboxOf(daemon: Daemon, id: SessionId, unreadOnly: boolean, limit: number) {
+/**
+ * A mailbox's messages, marked read. Unread ones come oldest first, in the order to act on them;
+ * the whole mailbox comes newest first, so the latest is never cut off.
+ */
+function readInboxOf(daemon: Daemon, id: SessionId, unreadOnly: boolean, limit: number) {
   const at = daemon.iso();
   return daemon.store.tx(() => {
     const entries = daemon.store.entries(id, unreadOnly ? { states: ["queued"] } : {});
-    const res = readInbox(entries, { unreadOnly, limit, maxBytes: RESPONSE_BUDGET_BYTES }, at);
+    const res = readInbox(
+      entries,
+      { unreadOnly, limit, maxBytes: RESPONSE_BUDGET_BYTES, newest: !unreadOnly },
+      at,
+    );
     const changed = new Set(res.returned.map((e) => e.message.id));
     for (const e of res.entries) if (changed.has(e.message.id)) daemon.store.saveEntry(id, e);
+    const messages = res.returned.map((e) => e.message);
     // With unreadOnly only unread entries were loaded, so unreadCount is complete either way.
-    return { messages: res.returned.map((e) => e.message), unreadCount: res.unreadCount };
+    return { messages: unreadOnly ? messages : messages.reverse(), unreadCount: res.unreadCount };
   });
 }
 
@@ -240,7 +321,7 @@ export function deliver(daemon: Daemon, p: IpcParams<"message.deliver">) {
     const { taken, preview } =
       p.maxChars === undefined
         ? { taken: fit }
-        : takeWithinChars(fit, p.maxChars, (ms) => formatHookContext(ms));
+        : takeWithinChars(fit, p.maxChars, formatHookContext);
     const updated = markDelivered(
       taken,
       taken.map((e) => e.message.id),
@@ -258,7 +339,7 @@ export function ack(daemon: Daemon, p: IpcParams<"message.ack">) {
   return ackFor(daemon, p.sessionId, p.ids);
 }
 
-export function ackFor(daemon: Daemon, id: SessionId, ids: Message["id"][]) {
+function ackFor(daemon: Daemon, id: SessionId, ids: Message["id"][]) {
   const at = daemon.iso();
   return daemon.store.tx(() => {
     const entries: MailboxEntry[] = daemon.store.entries(id, { ids });
@@ -269,6 +350,6 @@ export function ackFor(daemon: Daemon, id: SessionId, ids: Message["id"][]) {
 }
 
 /** The first line of a text that has something on it. */
-export function firstLineOf(text: string): string {
+function firstLineOf(text: string): string {
   return text.split(/\r?\n/).find((l) => l.trim() !== "") ?? "";
 }

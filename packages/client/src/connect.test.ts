@@ -1,8 +1,9 @@
+import { existsSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { ConvenoError } from "@conveno/core";
 import { type EventPayload, newSessionId, RpcErrorCode } from "@conveno/protocol";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ClientError, connect } from "./index.js";
 import {
   type FakeServer,
@@ -39,18 +40,33 @@ async function client(s: FakeServer, extra: { requestTimeoutMs?: number } = {}) 
 }
 const settle = () => new Promise((r) => setTimeout(r, 50));
 
+// The tests start stand-in daemons directly; WMI is covered in win-start.test.ts and live.
+process.env.CONVENO_DAEMON_START = "detached";
+
 describe("connect", () => {
   it("sends hello with protocol version, kind and a nonce, never the token", async () => {
     const s = await setup();
     await client(s);
-    expect(s.hellos).toEqual([
-      {
-        protocolVersion: "conveno/1",
-        client: "cli",
-        nonce: expect.stringMatching(/^[0-9a-f]{64}$/),
-      },
-    ]);
+    expect(s.hellos).toHaveLength(1);
+    // usageOff depends on this machine's environment (CI turns usage data off): checked below.
+    const { usageOff: _off, ...hello } = s.hellos[0] as Record<string, unknown>;
+    expect(hello).toEqual({
+      protocolVersion: "conveno/1",
+      client: "cli",
+      nonce: expect.stringMatching(/^[0-9a-f]{64}$/),
+    });
     expect(s.raw.join("")).not.toContain(TOKEN);
+  });
+
+  it("tells the daemon when usage data is off in its environment", async () => {
+    vi.stubEnv("DO_NOT_TRACK", "1");
+    try {
+      const s = await setup();
+      await client(s);
+      expect((s.hellos[0] as Record<string, unknown>).usageOff).toBe(true);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("exposes the daemon's version from the handshake", async () => {
@@ -104,11 +120,18 @@ describe("connect", () => {
   it("maps JSON-RPC errors to ConvenoError with code and message", async () => {
     const s = await setup();
     const c = await client(s);
-    const err = await c["orchestrator.claim"]({ sessionId: newSessionId() }).catch((e) => e);
+    const err = await c["helper.stop"]({ sessionId: newSessionId(), target: "planner" }).catch(
+      (e) => e,
+    );
     expect(err).toBeInstanceOf(ConvenoError);
-    expect(err.code).toBe(RpcErrorCode.Conflict);
-    expect(err.message).toBe("Another session holds the role.");
-    expect(err.reason).toBe("list_conflict");
+    expect(err.code).toBe(RpcErrorCode.PermissionRequired);
+    expect(err.message).toBe(
+      "planner isn't a helper you started. The user can stop it in Conveno.",
+    );
+    expect(err.reason).toBeUndefined();
+    const conflict = await c["devices.revoke"]({ device: "laptop" }).catch((e) => e);
+    expect(conflict.code).toBe(RpcErrorCode.Conflict);
+    expect(conflict.reason).toBe("list_conflict");
   });
 
   it("fails when the daemon returns a result that breaks the schema", async () => {
@@ -148,6 +171,38 @@ describe("connect", () => {
     );
   });
 
+  it("lets needs.wait wait past the request timeout, for its own timeoutMs plus a margin", async () => {
+    const s = await setup();
+    const c = await client(s, { requestTimeoutMs: 100 });
+    s.ignore.add("needs.wait");
+    s.ignore.add("session.heartbeat");
+    const wait = c["needs.wait"]({ sessionId: newSessionId(), id: "cc-a", timeoutMs: 5_000 });
+    const plain = c["session.heartbeat"]({ sessionId: newSessionId() });
+    const settled = vi.fn();
+    wait.then(settled, settled);
+    await expect(plain).rejects.toThrow(/timed out/);
+    await new Promise((r) => setTimeout(r, 200));
+    expect(settled).not.toHaveBeenCalled();
+    // Closing the client ends the wait.
+    await c.close();
+    await expect(wait).rejects.toBeDefined();
+  });
+
+  it("waits with no limit on a permission.ask with timeoutMs 0, and times out one with a limit", async () => {
+    const s = await setup();
+    const c = await client(s, { requestTimeoutMs: 50 });
+    s.ignore.add("permission.ask");
+    const forever = c["permission.ask"]({ sessionId: newSessionId(), timeoutMs: 0 });
+    const settled = vi.fn();
+    forever.then(settled, settled);
+    // Past the margin a limited ask would get (timeoutMs + 10 s is too long to wait for here, so
+    // check against the plain request timeout and that nothing was scheduled at all).
+    await new Promise((r) => setTimeout(r, 300));
+    expect(settled).not.toHaveBeenCalled();
+    await c.close();
+    await expect(forever).rejects.toBeDefined();
+  });
+
   it("delivers event notifications and supports unsubscribe", async () => {
     const s = await setup();
     const c = await client(s);
@@ -155,7 +210,7 @@ describe("connect", () => {
     const off = c.onEvent((e) => seen.push(e));
     await c["events.subscribe"]({ sessionId: newSessionId() });
     await settle();
-    expect(seen.map((e) => e.event)).toEqual(["orchestrator.changed"]);
+    expect(seen.map((e) => e.event)).toEqual(["needs.answered"]);
     off();
     await c["events.subscribe"]({ sessionId: newSessionId() });
     await settle();
@@ -183,6 +238,44 @@ describe("connect", () => {
     await expect(
       connect({ kind: "cli", dataDir: dir, socketPath: tempSocketPath(dir), autoStart: false }),
     ).rejects.toThrow(/No Conveno daemon is listening.*conveno daemon start/);
+  });
+
+  it("does not start the daemon for an MCP server or a hook after an uninstall, but a command does", async () => {
+    const dir = await tempDataDir();
+    const marker = join(dir, "uninstalled");
+    await writeFile(marker, "");
+    for (const kind of ["mcp", "adapter"] as const) {
+      await expect(
+        connect({ kind, dataDir: dir, socketPath: tempSocketPath(dir), daemonEntry: "/nope.js" }),
+      ).rejects.toThrow(/No Conveno daemon is listening/);
+      expect(existsSync(marker)).toBe(true);
+    }
+    // A person's own command starts it, and clears the marker (this one has no real daemon to start).
+    await connect({
+      kind: "cli",
+      dataDir: dir,
+      socketPath: tempSocketPath(dir),
+      daemonEntry: "/nope.js",
+      startTimeoutMs: 200,
+    }).catch(() => undefined);
+    expect(existsSync(marker)).toBe(false);
+  });
+
+  it("keeps the daemon stopped after an uninstall for a command connect that asks to", async () => {
+    const dir = await tempDataDir();
+    const marker = join(dir, "uninstalled");
+    await writeFile(marker, "");
+    const err = await connect({
+      kind: "cli",
+      dataDir: dir,
+      socketPath: tempSocketPath(dir),
+      daemonEntry: "/nope.js",
+      keepStopped: true,
+    }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ClientError);
+    expect((err as ClientError).kind).toBe("uninstalled");
+    expect((err as Error).message).toContain("conveno setup");
+    expect(existsSync(marker)).toBe(true);
   });
 
   it("will not guess where the daemon program is when auto-start has no daemonEntry", async () => {
@@ -259,6 +352,25 @@ describe("reconnect", () => {
     expect(s.subscribes).toHaveLength(2);
     expect(s.subscribes[1]).toMatchObject({ sessionId });
     expect(seen).toHaveLength(2);
+  });
+
+  it("does not start the daemon again on a reconnect after an uninstall stopped it", async () => {
+    const s = await setup();
+    const c = await connect({
+      kind: "cli",
+      dataDir: s.dataDir,
+      socketPath: s.socketPath,
+      daemonEntry: "/nope.js",
+      startTimeoutMs: 200,
+    });
+    closers.push(() => c.close());
+    expect((await c["session.list"]({})).sessions).toHaveLength(1);
+    const marker = join(s.dataDir, "uninstalled");
+    await writeFile(marker, "");
+    await s.stop();
+    const err = await c["session.list"]({}).catch((e: unknown) => e);
+    expect((err as ClientError).kind).toBe("uninstalled");
+    expect(existsSync(marker)).toBe(true);
   });
 
   it("does not reconnect after close", async () => {
@@ -349,6 +461,10 @@ describe("auto-start", { timeout: 30_000 }, () => {
     expect((err as ClientError).kind).toBe("start_exited");
     expect((err as Error).message).toMatch(/exited with code 3 before it listened/);
     expect((err as Error).message).toContain("boom: cannot open the database");
+    // The first line of the start log says how the daemon was started.
+    expect(await readFile(join(dir, "logs", "daemon-start.log"), "utf8")).toMatch(
+      /^\[conveno\] daemon start: (detached|via wmi)/,
+    );
     expect((err as Error).message).toContain(join(dir, "logs", "daemon-start.log"));
     expect(Date.now() - started).toBeLessThan(10_000);
   });

@@ -1,7 +1,7 @@
 # Contributing to Conveno
 
 Conveno is young and moving fast. It has a protocol, daemon, client, core, MCP
-server and CLI; an ACP host for background workers; the relay and crypto packages; and
+server and CLI; an ACP host for background helpers; the relay and crypto packages; and
 adapters for Claude, Codex, OpenCode, Grok and Antigravity. The most useful contributions right now
 are bug reports, tests, docs, protocol review and adapter research. Open an issue before starting
 anything large.
@@ -125,7 +125,7 @@ is one descriptor in `packages/core/src/clis/<cli>.ts`; the tables the code read
 it. Grok is the worked example: `grep -n grok <file>` shows what to copy. The compiler flags a
 `CliKind` missing from the descriptor list or the adapter map, and
 `packages/cli/src/cli-coverage.test.ts` fails when a descriptor is missing from the adapter
-package, `compat.json`, or the hand-kept lists in steps 5 to 7 and the README tables. The "only
+package, `compat.json`, or the hand-kept lists in steps 5 to 6 and the README tables. The "only
 when" items and the prose are on you.
 
 1. **The kind.** Add the id to `CLI_KINDS` in `packages/protocol/src/primitives.ts`. If the CLI
@@ -139,9 +139,7 @@ when" items and the prose are on you.
    there is the order lists show). It holds the display and short names, the binaries, the
    vendor's own install route and the folders it installs to, the spawn and ACP flags with `docs`
    naming where each is documented, `oneWindowPerHost`, and, only if they apply, `launcher` and
-   `conversationMetaKey`. Add `clis.grok.verified` to `packages/core/src/compat.json` (and
-   `minimum` only for a concrete requirement); the README "Checked up to" table repeats these
-   numbers.
+   `conversationMetaKey`. Add `tools.grok.minimum` to `packages/core/src/compat.json`.
 4. **Only when the CLI needs them:** `packages/core/src/spawn/access.ts` if it words its tool
    calls in a way the access filter must parse; in `packages/cli/src`, `hook-skip.ts` (Grok runs
    Claude's hooks, so `GROK_HOOK_EVENT` skips them), `watch.ts` and `main.ts` (Grok's idle-wake
@@ -151,14 +149,10 @@ when" items and the prose are on you.
    signed-out pattern), `wake.ts` (its start command), the pair and auto steps in `run.mjs`,
    `DEFAULT_CLIS` in `perm.mjs`, the `--clis` help text in `run.mjs`, `wake.mjs` and `perm.mjs`, and
    `real-cli/README.md`.
-6. **Nightly compatibility check:** `scripts/compat/check.mjs` (`BINARY` and a `VENDOR` entry that
-   checks the MCP server and hooks without signing in), `scripts/compat/install.mjs` (the
-   vendor's install route and the folders it uses), and `.github/workflows/compat.yml` (the
-   `cli` choice list and the `clis` matrix).
-7. **Docs:** say in the PR which conveno.dev pages need updating (the CLI pages, the commands
+6. **Docs:** say in the PR which conveno.dev pages need updating (the CLI pages, the commands
    reference, the landing page and the getting-started, delivery, spawn and troubleshooting pages).
-8. **Reference sources:** `scripts/refs.json`, for the vendor's docs and source (`pnpm refs`).
-9. **Root docs:** the tables in `README.md` (supported CLIs, delivery, what setup changes, and
+7. **Reference sources:** `scripts/refs.json`, for the vendor's docs and source (`pnpm refs`).
+8. **Root docs:** the tables in `README.md` (supported CLIs, delivery, what setup changes, and
    compatibility), and `CONTRIBUTING.md` above if the list of adapters changes.
 
 Finish with `pnpm build`, `pnpm typecheck`, `pnpm test` and `pnpm lint`.

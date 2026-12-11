@@ -180,7 +180,7 @@ afterAll(async () => {
 });
 
 async function token(
-  claims: JWTPayload & { plan?: string; did?: string; rep?: number } = {},
+  claims: JWTPayload & { plan?: string; did?: string; rep?: number; mdv?: number } = {},
   expSeconds = 600,
   header: { alg: string; kid?: string; typ?: string } = { alg: "EdDSA", kid: "k1" },
 ) {
@@ -298,8 +298,16 @@ async function open(bearer?: string): Promise<Client> {
 }
 
 /** Connect with a login bound to `id`, and finish the hello. */
-async function connect(id: DeviceIdentity, sub = "user-1", iat?: number, epoch = 0) {
-  const c = await open(await token({ sub, did: id.deviceId, rep: epoch, ...(iat ? { iat } : {}) }));
+async function connect(
+  id: DeviceIdentity,
+  sub = "user-1",
+  iat?: number,
+  epoch = 0,
+  claims: { plan?: string } = {},
+) {
+  const c = await open(
+    await token({ sub, did: id.deviceId, rep: epoch, ...(iat ? { iat } : {}), ...claims }),
+  );
   const challenge = await c.next("challenge");
   c.send(signRelayHello(id, challenge.nonce));
   const ready = await c.next("ready");
@@ -318,6 +326,22 @@ async function helloError(id: DeviceIdentity, sub: string, did = id.deviceId) {
 }
 
 const device = () => generateIdentity(newDeviceId());
+
+/**
+ * Wait until the room has handled every frame `c` sent, and `c` has every frame the room sent it
+ * before. The room handles a socket's frames one at a time, in order, and answers an `error` frame
+ * from a device with `bad_frame`.
+ */
+async function settle(c: Client): Promise<void> {
+  c.send({ t: "error", code: "settle", message: "" });
+  await c.next("error", (f) => f.code === "bad_frame" && f.message.includes('"error"'));
+}
+
+/** `c` got no frame of type `t` (that a test has not taken yet). */
+async function expectNone(c: Client, t: RelayFrame["t"]): Promise<void> {
+  await settle(c);
+  expect(c.frames.filter((f) => f.t === t)).toEqual([]);
+}
 
 /** A device list made by `ids[0]`, adding the others. */
 function listOf(...ids: DeviceIdentity[]): ChainEntry[] {
@@ -415,11 +439,12 @@ describe("worker", () => {
         headers: { Authorization: `Bearer ${bearer}` },
       });
     expect((await plain(await token())).status).toBe(426);
-    expect((await plain(await token({ plan: "free" }))).status).toBe(403);
+    expect((await plain(await token({ plan: "free" }))).status).toBe(426);
+    expect((await plain(await token({ plan: "team" }))).status).toBe(401);
     expect((await mf.dispatchFetch(new URL("/v1/connect", base))).status).toBe(401);
   });
 
-  it("refuses a missing, forged, expired, foreign or free-plan token", async () => {
+  it("refuses a missing, forged, expired, foreign or unknown-plan token", async () => {
     expect(await connectError()).toEqual({ status: 401, code: "unauthorized" });
     expect(await connectError("not.a.jwt")).toEqual({ status: 401, code: "unauthorized" });
     const good = await token();
@@ -437,9 +462,13 @@ describe("worker", () => {
       status: 401,
       code: "unauthorized",
     });
-    expect(await connectError(await token({ plan: "free" }))).toEqual({
-      status: 403,
-      code: "plan_required",
+    expect(await connectError(await token({ plan: "team" }))).toEqual({
+      status: 401,
+      code: "unauthorized",
+    });
+    expect(await connectError(await token({ mdv: 0 }))).toEqual({
+      status: 401,
+      code: "unauthorized",
     });
   });
 
@@ -621,19 +650,18 @@ describe("account room", () => {
     const e2 = seal(a, b, "two");
     ca.c.send(e1);
     ca.c.send(e2);
-    // Give the room a moment to store both.
-    await new Promise((r) => setTimeout(r, 200));
+    await settle(ca.c);
 
     const cb = await connect(b, "user-queue");
     expect((await cb.c.next("envelope")).id).toBe(e1.id);
     expect((await cb.c.next("envelope")).id).toBe(e2.id);
     cb.c.send({ t: "ack", id: e1.id });
-    await new Promise((r) => setTimeout(r, 200));
+    await settle(cb.c);
     await cb.c.close();
 
     const again = await connect(b, "user-queue");
     expect((await again.c.next("envelope")).id).toBe(e2.id);
-    await expect(again.c.next("envelope", () => true, 500)).rejects.toThrow(/timed out/);
+    await expectNone(again.c, "envelope");
     await again.c.close();
     await ca.c.close();
   });
@@ -660,7 +688,7 @@ describe("account room", () => {
     cs.c.send(seal(stranger, a, "from a stranger"));
     expect((await cs.c.next("error")).code).toBe("not_member");
     await cs.c.close();
-    await expect(co.c.next("envelope", () => true, 500)).rejects.toThrow(/timed out/);
+    await expectNone(co.c, "envelope");
     await ca.c.close();
     await co.c.close();
   });
@@ -682,7 +710,7 @@ describe("account room", () => {
     expect(e.message).toMatch(/from this device/);
     // Another device can still reach b.
     cc.c.send(seal(c, b, "from c"));
-    await expect(cc.c.next("error", () => true, 500)).rejects.toThrow(/timed out/);
+    await expectNone(cc.c, "error");
     await ca.c.close();
     await cc.c.close();
   });
@@ -716,7 +744,7 @@ describe("account room", () => {
     expect((await ca.c.next("presence", (f) => f.deviceId === x.deviceId)).online).toBe(true);
     await cb.c.close();
     await ca.c.next("presence", (f) => f.deviceId === b.deviceId && !f.online);
-    await expect(cx.c.next("presence", () => true, 300)).rejects.toThrow(/timed out/);
+    await expectNone(cx.c, "presence");
     // Once the list adds it, it is told who is online.
     await publish(ca.c, appendAdd(chain, a, publicRecord(x, "x"), Date.now()));
     expect((await cx.c.next("presence", (f) => f.deviceId === a.deviceId)).online).toBe(true);
@@ -804,7 +832,7 @@ describe("account room", () => {
     // b queues something for c while c is away, then a revokes b.
     await cc.c.close();
     cb.c.send(seal(b, c, "from the thief"));
-    await new Promise((r) => setTimeout(r, 200));
+    await settle(cb.c);
     const revoked = appendRevoke(chain, a, b.deviceId, Date.now());
     await publish(ca.c, revoked);
     expect((await cb.c.next("error")).code).toBe("device_revoked");
@@ -815,7 +843,7 @@ describe("account room", () => {
     // c gets nothing b queued.
     const back = await connect(c, "user-revoke");
     expect(back.list.chain).toEqual(revoked);
-    await expect(back.c.next("envelope", () => true, 500)).rejects.toThrow(/timed out/);
+    await expectNone(back.c, "envelope");
     back.c.send({ t: "list", v: 1, chain: appendRevoke(chain, c, a.deviceId, Date.now()) });
     expect((await back.c.next("error")).code).toBe("list_rejected");
     // The relay told the account service, which ends b's logins.
@@ -849,7 +877,7 @@ describe("account room", () => {
     await cc.c.waitClosed();
     await ca.c.close();
     cb.c.send(seal(b, a, "from the thief"));
-    await new Promise((r) => setTimeout(r, 200));
+    await settle(cb.c);
     // A login from before the reset, still within its token's lifetime.
     const old = await token({
       sub: "user-reset",
@@ -887,7 +915,7 @@ describe("account room", () => {
     const back = await connect(c, "user-reset", resetSecond + 1, 1);
     expect(back.list).toEqual({ t: "list", v: 1, chain: [] });
     const ba = await connect(a, "user-reset", resetSecond + 1, 1);
-    await expect(ba.c.next("envelope", () => true, 500)).rejects.toThrow(/timed out/);
+    await expectNone(ba.c, "envelope");
     await publish(ba.c, listOf(a, c));
     for (const x of [back, ba]) await x.c.close();
   });
@@ -926,7 +954,7 @@ describe("account room", () => {
       if (!cs || !ci) throw new Error("not connected");
       await ci.c.close();
       cs.c.send(seal(sender, idle, "stale"));
-      await new Promise((r) => setTimeout(r, 200));
+      await settle(cs.c);
       await cs.c.close();
       await closeLeftovers();
       await mf2.dispose();
@@ -960,7 +988,7 @@ describe("account room", () => {
         "device_key_mismatch",
       );
       const back = await connect(idle, "user-idle");
-      await expect(back.c.next("envelope", () => true, 500)).rejects.toThrow(/timed out/);
+      await expectNone(back.c, "envelope");
       await back.c.close();
     } finally {
       base = saved;
@@ -1085,7 +1113,7 @@ describe("account room", () => {
     const cx = await connect(x, "user-pair-other");
     ca.c.send({ t: "pair", v: 1, fromDevice: a.deviceId, data: btoa("hi") });
     expect((await cb.c.next("pair")).data).toBe(btoa("hi"));
-    await expect(cx.c.next("pair", () => true, 500)).rejects.toThrow(/timed out/);
+    await expectNone(cx.c, "pair");
     for (const c of [ca, cb, cx]) await c.c.close();
   });
 
@@ -1103,7 +1131,7 @@ describe("account room", () => {
     cx.c.send({ t: "pair", v: 1, fromDevice: x.deviceId, data: btoa("candidate") });
     expect((await ca.c.next("pair")).data).toBe(btoa("candidate"));
     expect((await cb.c.next("pair")).data).toBe(btoa("candidate"));
-    await expect(cy.c.next("pair", () => true, 300)).rejects.toThrow(/timed out/);
+    await expectNone(cy.c, "pair");
     // A member answers the candidate by name; it cannot broadcast.
     ca.c.send({ t: "pair", v: 1, fromDevice: a.deviceId, data: btoa("all") });
     expect((await ca.c.next("error")).code).toBe("bad_frame");
@@ -1121,13 +1149,11 @@ describe("account room", () => {
   });
 
   it("closes a connection when its access token expires", async () => {
+    // Expired a second ago: the Worker still lets it in (it allows for clock skew), but the room
+    // goes by the token's own expiry, so the next frame closes the connection.
     const a = device();
-    const c = await open(await token({ sub: "user-exp-conn", did: a.deviceId }, 2));
-    const challenge = await c.next("challenge");
-    c.send(signRelayHello(a, challenge.nonce));
-    await c.next("ready");
-    await new Promise((r) => setTimeout(r, 2_500));
-    c.send({ t: "ack", id: newMessageId() });
+    const c = await open(await token({ sub: "user-exp-conn", did: a.deviceId }, -1));
+    c.send(signRelayHello(a, (await c.next("challenge")).nonce));
     expect((await c.next("error")).code).toBe("token_expired");
     await c.waitClosed();
     expect(c.closed?.code).toBe(4001);
@@ -1213,12 +1239,277 @@ describe("the daemon's relay client against the relay", () => {
   });
 
   it("explains a refused upgrade with the relay's error code", async () => {
-    const C = client(device(), await token({ sub: "user-free", plan: "free" }));
-    await until(() => C.ev.down.length > 0, "down");
-    expect(C.ev.down[0]?.code).toBe("plan_required");
     const D = client(device(), await token({ sub: "user-exp" }, -120));
     await until(() => D.ev.down.length > 0, "down");
     expect(D.ev.down[0]?.code).toBe("token_expired");
+  });
+});
+
+describe("the device limit of the plan", () => {
+  /** Connect `id` on a login with the given plan claims. */
+  async function connectAs(
+    id: DeviceIdentity,
+    sub: string,
+    claims: { plan?: string; mdv?: number },
+  ) {
+    const c = await open(await token({ sub, did: id.deviceId, ...claims }));
+    c.send(signRelayHello(id, (await c.next("challenge")).nonce));
+    return c;
+  }
+
+  it("lets a free account link two computers and refuses a third", async () => {
+    const [a, b, c] = [device(), device(), device()] as [
+      DeviceIdentity,
+      DeviceIdentity,
+      DeviceIdentity,
+    ];
+    const ca = await connectAs(a, "user-free-2", { plan: "free" });
+    await ca.next("ready");
+    const cb = await connectAs(b, "user-free-2", { plan: "free" });
+    await cb.next("ready");
+    const cc = await connectAs(c, "user-free-2", { plan: "free" });
+    const e = await cc.next("error");
+    expect(e).toMatchObject({ code: "device_limit", maxDevices: 2 });
+    await cc.waitClosed();
+    expect(cc.closed?.code).toBe(1008);
+    // The two it has keep working, and a known device reconnects.
+    await ca.close();
+    const again = await connectAs(a, "user-free-2", { plan: "free" });
+    await again.next("ready");
+    await again.close();
+    await cb.close();
+  });
+
+  it("takes a revoked device's place back", async () => {
+    const [a, b, c] = [device(), device(), device()] as [
+      DeviceIdentity,
+      DeviceIdentity,
+      DeviceIdentity,
+    ];
+    const sub = "user-free-revoke";
+    const { conns, chain } = await account(sub, a, b);
+    const [ca] = conns as { c: Client }[];
+    if (!ca) throw new Error("not connected");
+    const revoked = appendRevoke(chain, a, b.deviceId, Date.now());
+    await publish(ca.c, revoked);
+    const cc = await connectAs(c, sub, { plan: "free" });
+    await cc.next("ready");
+    for (const x of [ca, ...conns.slice(1)]) await x.c.close();
+    await cc.close();
+  });
+
+  it("refuses a device list that grows past the limit, and lets it shrink", async () => {
+    const [a, b, c] = [device(), device(), device()] as [
+      DeviceIdentity,
+      DeviceIdentity,
+      DeviceIdentity,
+    ];
+    const sub = "user-free-list";
+    const ca = await connectAs(a, sub, { plan: "pro" });
+    await ca.next("ready");
+    await ca.next("list");
+    // A pro login stores three members, then the same account on a free login cannot add a fourth.
+    const three = listOf(a, b, c);
+    await publish(ca, three);
+    await ca.close();
+    const free = await connectAs(a, sub, { plan: "free" });
+    await free.next("ready");
+    await free.next("list");
+    const four = appendAdd(three, a, publicRecord(device(), "x"), Date.now());
+    free.send({ t: "list", v: 1, chain: four });
+    expect(await free.next("error")).toMatchObject({ code: "device_limit", maxDevices: 2 });
+    // Shrinking is always allowed.
+    await publish(free, appendRevoke(three, a, c.deviceId, Date.now()));
+    await free.close();
+  });
+
+  it("pauses all but the 2 most recently used computers when Pro ends, and brings them back", async () => {
+    const [a, b, c] = [device(), device(), device()] as [
+      DeviceIdentity,
+      DeviceIdentity,
+      DeviceIdentity,
+    ];
+    const sub = "user-pro-ended";
+    for (const id of [a, b, c]) {
+      const x = await connectAs(id, sub, { plan: "pro" });
+      await x.next("ready");
+      await x.close();
+      await new Promise((r) => setTimeout(r, 15));
+    }
+    // a was used longest ago: it is the one that pauses.
+    const stale = await connectAs(a, sub, { plan: "free", mdv: 2 });
+    const e = await stale.next("error");
+    expect(e).toMatchObject({ code: "device_limit", maxDevices: 2 });
+    expect(e.message).toMatch(/paused.*Remove a computer or subscribe/);
+    await stale.waitClosed();
+    for (const id of [b, c]) {
+      const x = await connectAs(id, sub, { plan: "free", mdv: 2 });
+      await x.next("ready");
+      await x.close();
+    }
+    // Refusing a did not make it more recent: it is still the one paused. Nothing was deleted.
+    const again = await connectAs(a, sub, { plan: "free", mdv: 2 });
+    expect((await again.next("error")).code).toBe("device_limit");
+    // Pro again: it reconnects.
+    const back = await connectAs(a, sub, { plan: "pro" });
+    await back.next("ready");
+    await back.close();
+  });
+
+  it("follows the token's own limit, and the plan's default without one", async () => {
+    const [a, b, c] = [device(), device(), device()] as [
+      DeviceIdentity,
+      DeviceIdentity,
+      DeviceIdentity,
+    ];
+    for (const claims of [{ plan: "pro" }, { plan: "free", mdv: 3 }]) {
+      const sub = `user-limit-${claims.mdv ?? claims.plan}`;
+      const open3 = [];
+      for (const id of [a, b, c]) {
+        const x = await connectAs(id, sub, claims);
+        await x.next("ready");
+        open3.push(x);
+      }
+      for (const x of open3) await x.close();
+    }
+    const one = await connectAs(a, "user-one", { plan: "pro", mdv: 1 });
+    await one.next("ready");
+    const two = await connectAs(b, "user-one", { plan: "pro", mdv: 1 });
+    expect((await two.next("error")).code).toBe("device_limit");
+    await one.close();
+  });
+
+  it("the daemon's client reports device_limit and stops retrying fast", async () => {
+    const sub = "user-free-daemon";
+    for (const id of [device(), device()]) {
+      const x = await connectAs(id, sub, { plan: "free" });
+      await x.next("ready");
+    }
+    const id = device();
+    const down: { code?: string }[] = [];
+    const conn = new RelayConnection({
+      url: wsUrl(),
+      identity: id,
+      token: await token({ sub, did: id.deviceId, plan: "free" }),
+      events: { ready: () => {}, frame: () => {}, down: (_d, code) => down.push({ code }) },
+    });
+    conn.start();
+    await eventually(async () => down[0], "down");
+    expect(down[0]).toEqual({ code: "device_limit" });
+    conn.stop();
+  });
+});
+
+describe("ephemeral envelopes and the daily cap", () => {
+  /** Run `f` on every Durable Object database in `dir` that is a room's. */
+  function onRoomDb(dir: string, f: (db: DatabaseSync) => void): void {
+    const files = readdirSync(dir, { recursive: true, encoding: "utf8" }).filter(
+      (n) => n.endsWith(".sqlite") && !n.includes("metadata"),
+    );
+    for (const n of files) {
+      const db = new DatabaseSync(join(dir, n));
+      try {
+        if (db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'queue'").get()) f(db);
+      } finally {
+        db.close();
+      }
+    }
+  }
+
+  /** Run the body against a relay that keeps its storage in a directory, then clean up. */
+  async function persisted(body: (dir: string, restart: () => Promise<void>) => Promise<void>) {
+    const dir = mkdtempSync(join(tmpdir(), "conveno-relay-eph-"));
+    const saved = base;
+    let mf2 = startRelay(dir);
+    try {
+      base = await mf2.ready;
+      await body(dir, async () => {
+        await closeLeftovers();
+        await mf2.dispose();
+        mf2 = startRelay(dir);
+        base = await mf2.ready;
+      });
+    } finally {
+      base = saved;
+      await closeLeftovers();
+      await mf2.dispose();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  it("sends an ephemeral envelope live, stores nothing and drops it for an offline device", async () => {
+    await persisted(async (dir, restart) => {
+      const a = device();
+      const b = device();
+      const {
+        conns: [ca, cb],
+      } = await account("user-eph", a, b);
+      if (!ca || !cb) throw new Error("not connected");
+      const live = { ...seal(a, b, "live"), eph: true as const };
+      ca.c.send(live);
+      expect(await cb.c.next("envelope")).toEqual(live);
+      await cb.c.close();
+      ca.c.send({ ...seal(a, b, "dropped"), eph: true });
+      const kept = seal(a, b, "kept");
+      ca.c.send(kept);
+      await settle(ca.c);
+      const back = await connect(b, "user-eph");
+      expect((await back.c.next("envelope")).id).toBe(kept.id);
+      await expectNone(back.c, "envelope");
+      await back.c.close();
+      await ca.c.close();
+      // Restarting stops the relay, so its database is complete on disk.
+      await restart();
+      let rooms = 0;
+      onRoomDb(dir, (db) => {
+        rooms++;
+        expect(db.prepare("SELECT COUNT(*) AS n FROM queue").get()).toEqual({ n: 1 });
+      });
+      expect(rooms).toBe(1);
+    });
+  });
+
+  it.each([
+    ["free", 2_000],
+    ["pro", 20_000],
+  ])("counts a %s account's envelopes per UTC day and refuses the rest", async (plan, cap) => {
+    await persisted(async (dir, restart) => {
+      const a = device();
+      const b = device();
+      const free = { plan };
+      const conns = [await connect(a, `user-cap-${plan}`, undefined, 0, free)];
+      conns.push(await connect(b, `user-cap-${plan}`, undefined, 0, free));
+      const [ca, cb] = conns as [(typeof conns)[number], (typeof conns)[number]];
+      await publish(ca.c, listOf(a, b));
+      await cb.c.next("list", (f) => f.chain.length > 0);
+      await restart();
+      // One envelope below the cap, as the room saved it earlier today.
+      const today = new Date().toISOString().slice(0, 10);
+      onRoomDb(dir, (db) =>
+        db
+          .prepare("INSERT OR REPLACE INTO kv (key, value) VALUES ('daily', ?)")
+          .run(`${today}:${cap - 1}`),
+      );
+      await restart();
+      const fa = await connect(a, `user-cap-${plan}`, undefined, 0, free);
+      const fb = await connect(b, `user-cap-${plan}`, undefined, 0, free);
+      const last = seal(a, b, "last of the day");
+      fa.c.send(last);
+      expect((await fb.c.next("envelope")).id).toBe(last.id);
+      fa.c.send(seal(a, b, "over"));
+      expect((await fa.c.next("error")).code).toBe("daily_limit");
+      await expectNone(fb.c, "envelope");
+      // Session lists are not counted.
+      const eph = { ...seal(a, b, "list"), eph: true as const };
+      fa.c.send(eph);
+      expect((await fb.c.next("envelope")).id).toBe(eph.id);
+      await restart();
+      onRoomDb(dir, (db) => {
+        expect(db.prepare("SELECT value FROM kv WHERE key = 'daily'").get()).toEqual({
+          value: `${today}:${cap}`,
+        });
+      });
+    });
   });
 });
 

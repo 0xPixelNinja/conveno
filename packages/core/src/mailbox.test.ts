@@ -5,10 +5,12 @@ import {
   createEntry,
   isUnread,
   MAILBOX_STATES,
+  type MailboxEntry,
   markDelivered,
   orderEntries,
   pendingForInjection,
   previewOf,
+  readDelivered,
   readInbox,
   takeWithinBytes,
   takeWithinChars,
@@ -177,5 +179,29 @@ describe("takeWithinChars", () => {
     for (const max of [1_000, 2_000, 9_000]) {
       expect(render([previewOf(m, max, render)]).length).toBeLessThanOrEqual(max);
     }
+  });
+});
+
+describe("readDelivered", () => {
+  const at = "2026-01-01T00:00:00.000Z";
+  const mk = (id: string, state: MailboxEntry["state"], outcome?: MailboxEntry["outcome"]) => ({
+    ...createEntry({ id } as never, at),
+    state,
+    ...(outcome ? { outcome } : {}),
+  });
+  it("reads delivered entries, stamps readAt, and skips the rest", () => {
+    const entries = [
+      mk("a", "delivered"),
+      mk("b", "delivered", "delivered"),
+      mk("c", "delivered", "held"),
+      mk("d", "delivered", "unknown"),
+      mk("e", "delivered", "refused"),
+      mk("f", "queued"),
+      mk("g", "acked"),
+    ];
+    const changed = readDelivered(entries, at);
+    expect(changed.map((e) => e.message.id)).toEqual(["a", "b"]);
+    expect(changed.every((e) => e.state === "read" && e.readAt === at)).toBe(true);
+    expect(readDelivered(entries, at, ["b" as never]).map((e) => e.message.id)).toEqual(["b"]);
   });
 });

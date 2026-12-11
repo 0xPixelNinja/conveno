@@ -7,14 +7,14 @@ import { IsoTimestamp } from "./primitives.js";
 export const RELAY_STATES = [
   /** Not logged in (no usable `account.json`). */
   "logged_out",
-  /** Logged in, but the account is not on Pro. */
-  "not_pro",
-  /** Logged in to Pro, but this device is not paired with another one and no pairing runs. */
+  /** Logged in, but this device is not paired with another one and no pairing runs. */
   "unpaired",
   "connecting",
   "connected",
   /** The last attempt failed; the daemon retries with backoff. `detail` says why. */
   "disconnected",
+  /** The relay will not take this device: the account's plan links no more computers. */
+  "device_limit",
   /** This device was revoked from the device list. */
   "revoked",
   /** The relay refuses this version of Conveno; the daemon stops trying until it is updated. */
@@ -117,6 +117,8 @@ const PairStatus = z.object({
   sas: z.string().optional(),
   peer: z.object({ deviceId: DeviceId, name: DeviceName, fingerprint: Fingerprint }).optional(),
   error: z.string().max(500).optional(),
+  /** With `failed`: the relay turned this computer away because the plan links no more. */
+  reason: z.literal("device_limit").optional(),
   /**
    * While nobody has answered (`waiting`): a plain hint, such as both computers choosing Add, the
    * relay being out of reach, or what to do on the other computer after a while.

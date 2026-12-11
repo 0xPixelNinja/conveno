@@ -70,14 +70,14 @@ export function topBorder(
   // `─ Title ` on the left, ` label ─` on the right, at least one `─` between.
   let t = title ? ` ${title} ` : "";
   let l = label ? ` ${label} ` : "";
-  const lead = t ? 1 : 0;
+  const edge = t ? 1 : 0;
   const tail = l ? 1 : 0;
-  if (lead + cellWidth(t) + 1 + cellWidth(l) + tail > avail) l = "";
-  const room = avail - lead - (l ? cellWidth(l) + 1 : 0) - 1;
+  if (edge + cellWidth(t) + 1 + cellWidth(l) + tail > avail) l = "";
+  const room = avail - edge - (l ? cellWidth(l) + 1 : 0) - 1;
   if (t && cellWidth(t) > room) {
     t = room >= 3 ? ` ${cutCells(title ?? "", room - 2, ascii)} ` : "";
   }
-  const used = (t ? lead + cellWidth(t) : 0) + (l ? cellWidth(l) + tail : 0);
+  const used = (t ? edge + cellWidth(t) : 0) + (l ? cellWidth(l) + tail : 0);
   const fill = Math.max(0, avail - used);
   if (width < 2)
     return { left: "", title: "", fill: h.repeat(Math.max(0, width)), label: "", right: "" };

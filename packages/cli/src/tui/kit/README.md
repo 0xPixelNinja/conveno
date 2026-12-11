@@ -156,7 +156,7 @@ with no fill and no shadow.
 
 ```tsx
 const dialog = useDialog();
-dialog.push(<DialogConfirm message="Make Codex the lead?" onYes={lead} />, { title: "Lead" });
+dialog.push(<DialogConfirm message="Stop Codex api-fix?" onYes={stop} />, { title: "Stop" });
 ```
 
 The terminal reports clicks and the wheel, not plain pointer moves, so there is no hover.

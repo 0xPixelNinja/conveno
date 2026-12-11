@@ -52,7 +52,7 @@ export function Steps({ rows, width }: StepsProps) {
   const { labelW, beside: noteW, under } = noteRoom(rows, full);
   const glyphs = k.ascii
     ? { done: "+", failed: "x", waiting: ".", skipped: "-" }
-    : { done: "✓", failed: "✗", waiting: "·", skipped: "–" };
+    : { done: "✓", failed: "✗", waiting: "·", skipped: "○" };
 
   return (
     <Box flexDirection="column">

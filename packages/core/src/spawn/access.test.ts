@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   accessAllows,
+  accessEnvFor,
   accessRules,
   DEFAULT_WORKER_ACCESS,
   isSafeReadCommand,
@@ -8,8 +9,8 @@ import {
   WORKER_ACCESS,
 } from "./access.js";
 
-describe("worker access", () => {
-  it("parses the three presets and nothing else", () => {
+describe("helper access", () => {
+  it("parses the presets and nothing else", () => {
     for (const a of WORKER_ACCESS) expect(parseWorkerAccess(a)).toBe(a);
     expect(parseWorkerAccess("FULL")).toBe("full");
     expect(parseWorkerAccess("admin")).toBeUndefined();
@@ -19,9 +20,17 @@ describe("worker access", () => {
 
   it("has the rules of each preset", () => {
     const kinds = (a: "read" | "edit" | "full") => accessRules(a).map((r) => r.kind);
-    expect(kinds("read")).toEqual(["read", "search", "think"]);
-    expect(kinds("edit")).toEqual(["read", "search", "think", "edit", "move", "fetch"]);
+    expect(kinds("read")).toEqual(["read", "search", "think", "fetch"]);
+    expect(kinds("edit")).toEqual(["read", "search", "think", "fetch", "edit", "move"]);
     expect(accessRules("full")).toEqual([{ kind: "*" }]);
+  });
+
+  it("read may fetch from the web and run plain read-only commands, not edit", () => {
+    expect(accessAllows("read", { kind: "fetch" })).toBe(true);
+    expect(accessAllows("read", { kind: "edit" })).toBe(false);
+    expect(accessAllows("read", { kind: "execute", title: "ls -la" })).toBe(true);
+    // The old fourth level reads as read.
+    expect(parseWorkerAccess("Research")).toBe("read");
   });
 
   it("allows by preset and safe commands", () => {
@@ -106,4 +115,33 @@ describe("isSafeReadCommand", () => {
     "Executes ls",
     "Execute `ls` `rm x`",
   ])("rejects %j", (c) => expect(isSafeReadCommand(c)).toBe(false));
+});
+
+describe("accessEnvFor", () => {
+  const table = {
+    edit: {
+      OPENCODE_CONFIG_CONTENT: '{"permissions":[{"action":"shell","resource":"*","effect":"ask"}]}',
+    },
+  };
+  it("gives edit access its variables and the other presets none", () => {
+    expect(accessEnvFor(table, "edit", {})).toEqual(table.edit);
+    for (const a of ["read", "full"] as const) expect(accessEnvFor(table, a, {})).toEqual({});
+    expect(accessEnvFor(undefined, "edit", {})).toEqual({});
+  });
+  it("merges into a JSON object the user set and wins on conflict", () => {
+    const user = JSON.stringify({
+      model: "x/y",
+      permissions: [{ action: "shell", resource: "*", effect: "allow" }],
+    });
+    const out = accessEnvFor(table, "edit", { OPENCODE_CONFIG_CONTENT: user });
+    expect(JSON.parse(out.OPENCODE_CONFIG_CONTENT as string)).toEqual({
+      model: "x/y",
+      permissions: [
+        { action: "shell", resource: "*", effect: "allow" },
+        { action: "shell", resource: "*", effect: "ask" },
+      ],
+    });
+    // Not JSON: ours replaces it.
+    expect(accessEnvFor(table, "edit", { OPENCODE_CONFIG_CONTENT: "nope" })).toEqual(table.edit);
+  });
 });

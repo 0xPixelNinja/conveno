@@ -1,5 +1,297 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- Pro's wording now says it links up to 64 computers, the real limit.
+- Linked computers send their session list only when it changes, plus a check every 10 minutes, instead of every minute.
+- Session lists between linked computers go straight to the other computer and are no longer stored on the relay.
+- Linked computers have a daily message limit, much higher on Pro. Normal use stays well under it.
+
+## 0.2.6-rc.7 (2026-12-11)
+
+### Fixed
+
+- A permission prompt from a Claude background helper stays on Conveno's screen after the main turn ends, until it is answered.
+
+### Changed
+
+- Conveno keeps its 20 newest error logs and removes older ones.
+- Docs and README pictures now match the current app.
+
+## 0.2.6-rc.6 (2026-12-11)
+
+Setup now ends with one line: by using Conveno you agree to the Terms and Privacy Policy.
+
+### Added
+
+- Anonymous usage data: version, system, rough counts in ranges and a short code for a known failure, with a random id that changes every month. Nothing is sent until the terms line has been shown once. `DO_NOT_TRACK=1` or `CONVENO_TELEMETRY=0` turns it off, `CONVENO_TELEMETRY_DEBUG=1` prints each event and sends nothing. See the README.
+
+### Fixed
+
+- With two Codex windows open in one folder, the list no longer shows a third idle row for the folder's shared connection, here or on linked computers.
+
+## 0.2.6-rc.5 (2026-12-10)
+
+### Changed
+
+- Helpers have three levels instead of four: Read only, Edit and Everything. Research is gone because it was almost the same as Read only. A saved Research setting now reads as Read only, and the setup step uses one short line per choice.
+
+### Fixed
+
+- A "needs you" for a permission prompt no longer stays on Conveno's screen after the prompt is gone from its window. It ends when the window's turn ends.
+- A Codex window that opened with a second conversation no longer shows as an extra session. Once only one is left, Conveno folds them into one row.
+
+## 0.2.6-rc.4 (2026-12-10)
+
+After updating, restart your open AI windows and update every computer you linked. A window or a computer still on the old version can't read the new session data.
+
+### Changed
+
+- All sessions are equal now. There is no lead. Any session can message any other session and wake it, and the session that gets the message replies itself when it is asked to, the way Claude Code's own sessions do. Nothing comes back by itself. A message from another session shows the sender's name, a line saying it is from another session and not from you, and how to reply.
+- Setup only asks which tools to connect. The lead question is gone, and so are `conveno lead`, the `--lead` flag, the `become_lead` and `orchestrate` tools, the `lead` recipient and "Let the lead answer too". A message sent to `lead` now fails with "No session named lead".
+- A helper is a background session with no window, from any tool, and any session can start one with `spawn_session`. It stays until it is stopped. Each time it finishes, the session that started it gets one short "finished" note with its last answer, up to 2,000 characters. The whole answer is in the helper's details in Conveno. Helpers no longer send a result for every task.
+- Only you answer a helper's question or permission request. It shows on Conveno's screen and in a question box in the window of the session that started the helper, and nowhere else. A question from a session you opened yourself stays in that window and on Conveno's screen.
+- The home screen groups sessions by computer, then by folder. A helper sits under the session that started it and reads "helper · started by <name>". A session on another computer that is waiting for you shows as waiting, and what it asks stays on that computer.
+- The STATE column shows one word, such as working, idle or closed, with more text only when you have to act: a permission request, a question, a denial, or a pause from a limit. The model column is gone.
+- `list_sessions` has a "STARTED BY" column instead of "LEAD", and `whoami` prints "Helper: started by <name>" for a helper.
+
+### Added
+
+- A `stop_helper` tool. A session can stop a helper it started. You can stop any helper on your computer from Conveno or with `conveno stop`. When the session that started a helper closes, the helper stops once it is idle.
+
+### Fixed
+
+- Setup and uninstall leave your Claude Code and OpenCode config files exactly as they were, byte for byte. Before, an entry you wrote on one line could be reformatted.
+- A message waiting for a window that closed no longer goes to a new window that later gets the same name. It stays undelivered, and the sender is told.
+- When Codex's folder path is too long for Conveno to reach its background server, Conveno says so instead of a connection error.
+
+## 0.2.6-rc.3 (2026-12-09)
+
+### Fixed
+
+- A lead working in a folder outside your home folder (for example `C:\Projects\app`) can start helpers there again. A helper may now start in your home folder, or in any folder where a tool connected to Conveno is open, or inside one. This includes the lead's own folder, which is the default. Other folders, like `C:\Windows` or `/etc`, are still refused, and the message says which folders are allowed. `conveno spawn` without `--cwd` follows the same rule. Windows drive letters, letter case on Windows and macOS, and linked folders are compared correctly.
+
+## 0.2.6-rc.2 (2026-12-09)
+
+After updating, run `conveno setup` once so every tool gets the new hooks and plugins.
+
+### Added
+
+- OpenCode (2.4.5 and newer): a window that is still on its home screen wakes when a message comes for it. Conveno opens a session in that window with its model, shows it and runs the message as the first turn. It waits until you have not typed for two seconds, and a draft you were writing stays on the home screen. Two windows in one folder are now two sessions, so a message wakes only the window it was sent to. A message for a window that is already in a session works as before. Run `conveno setup` to get the new plugin; older OpenCode keeps waiting for the first prompt.
+- A new "research" level for what background helpers may do: they can read, search and look things up on the web, but cannot edit files or run commands. `conveno spawn --access research`, the `spawn_session` tool and setup take it too. The default stays "everything".
+- When a helper waits on you for a permission or a question, the lead's window can now show it as a question box. Conveno tells the lead, the lead opens the box, and you pick the answer there. The lead never sees what you typed. With no lead, the box goes to the session that last messaged the helper. If neither can show it, you answer on Conveno's screen or in the helper's window as before. The first answer counts, and the box closes everywhere else. Esc closes the box without answering.
+- A "Limits" item in Conveno's settings menu. Choose how many turns a session may start by itself in an hour (100, 300, 1000 or no limit) and how long sessions may go back and forth with nobody typing (50, 100, 300 or no limit). The usual 300 and 100 stay. The change applies at once.
+- A helper's question can now wait "until I answer". The wait choices are 1, 2, 5, 15 and 30 minutes, or until you answer; 30 minutes stays the usual.
+- Claude Code: a turn that ends on an error from Claude (rate limit, sign-in, server error) now reaches the lead as a failed result with the error text, instead of nothing (run `conveno setup` again to add the hook). Grok's failed turns carry their error text too.
+- A helper started from a terminal, with no lead set, keeps its result for you. It shows as an unread result on the helper in Conveno.
+- Grok Build 2.0.15 and later: a window you just opened now wakes and runs a turn as soon as a message arrives, even before you type. Grok is no longer asked to start a watcher, so there is no extra command to approve. In the default full-screen view the turn runs right away and shows when you touch the window. With `--minimal` it shows live. Grok 1, and windows where this cannot work, keep using the watcher.
+
+### Changed
+
+- One set of words everywhere: the session in charge is the "lead" and the others are "helpers". The menu items are now "Helper access" and "Helper models", the setup flag is `--helper-access`, `conveno stop <helper>` says helper, and the messages and tool descriptions Conveno shows to AI tools say lead and helper. The old `--worker-access` flag, the `orchestrate` tool and the `orchestrator` recipient still work, and saved settings are unchanged.
+- The `list_sessions` column that marked the lead is now "LEAD" (was "ORCH"), and `whoami` prints "Lead:".
+- The lead stays the lead. A missed heartbeat, a computer that slept, an MCP reconnect, a closed window or a daemon restart no longer clear it. Only you change it (or remove it), or the lead session ends for good.
+- A session that stops answering for a moment is now "away" instead of offline, and nothing is lost: its permission requests, questions and "tell me when done" watches stay. Messages to an away or closed session are kept for it, as long as the docs promised (7 days with unread messages, 24 hours without), instead of being deleted after a minute and at every daemon start.
+- Switching the lead moves the work with it: reports sent to the lead, helpers the old lead started, their waiting requests and the "tell me when done" watches. Both sessions get a notice that wakes them, and a task the old lead sent before the switch is still a task.
+- A Claude Code window you just opened now wakes on a Conveno message before its first prompt. This was off by default; set `wakeBeforeFirstPrompt` to `false` in settings to turn it off.
+- The app keeps an away session on the map, dimmed, with "away since 14:02", and keeps a closed lead as "closed". After 2 minutes without the lead, a line at the top says its messages are kept and lets you pick another lead or keep waiting. When the lead changes, one note says what moved to the new one.
+- A new Codex window now wakes on a Conveno message before you type anything, when Codex uses its shared background server (the default). Two new windows in one folder each get only their own messages. A window started with `--no-daemon` gets its messages after its first prompt, and `conveno doctor` says so.
+- OpenCode: the plugin is now a folder, `plugins/conveno/`, not the single file `plugins/conveno.js`. `conveno setup` moves an old install over by itself, and `conveno uninstall` removes the folder.
+- Limits no longer stop real work. A session can wake itself 300 times an hour (was 60), and a chain of replies runs 100 rounds (was 20). Conveno's own notices (a helper finished, a helper needs you) do not count toward either. When a limit does stop a session, the lead and the sender get a plain notice, and it shows on the session's row: "<name> paused: it woke itself 300 times this hour. It goes on when you send it a message."
+
+- Antigravity: the wake relay is now almost invisible. The agent runs `conveno agy-relay` once per window, when Conveno asks, and it returns at once: agy shows one folded line and no running task, and nothing more after `/clear` or `/resume`. Conveno's background service now runs the relay for the window, keeps what it needs in memory only, follows the window to its new conversation, and stops when the window closes. Setup now allows the relay command by default, so agy never asks for it, and uninstall removes the rule. After the background service restarts, the next turn starts the relay again. Run `conveno setup` again.
+
+### Fixed
+
+- A message to a session that a limit paused no longer says "It starts on it now". The lead is told it is paused and waits until the person writes to it, or, for the hourly limit, until the hour has room again.
+- What the person types in a Claude Code helper's window while its task runs now reaches the lead, even when Claude Code holds it and runs it after the task's result.
+- A message sent by name to a Codex window that was closed goes to the Codex window open in the same folder, and the lead is told. With several open there, the lead is asked to pick one.
+- After Codex's background server updates itself, its open windows and new ones show up in Conveno again without restarting anything. Conveno now checks the server's list every 30 seconds and connects again when it gets no answer.
+- A Codex window started with its own server (for example `codex --profile`) is now shown as waiting for its first message, and the lead is told to ask the person to type there first, instead of "Saved for its next turn".
+- A lead window you quit and brought back (`codex resume`, `claude --resume`) is asked for a helper's question again. Before, Conveno forgot that the window could show a question box, so the lead was told to send you to Conveno's screen instead.
+
+- Codex: while a window waits on a permission or a question, Conveno reads the conversation again every few seconds. If Codex's shared background server restarted behind the scenes (it updates itself), the "needs you" line now goes away instead of staying for good. A turn that ends already cleared it.
+- A turn-end report that starts with a byte order mark (a Windows tool writing the input) is read instead of dropped. When a Codex answer still arrives empty, it is the model service sending the final message without its text, as one gateway does; Codex shows nothing then either, and the lead is told Conveno could not read the answer.
+- Codex: an open window is no longer taken for closed because a word in its prompt or options looks like a Codex command (`codex "review and apply the fix"`, `codex --profile debug`). Only the command itself counts, and on Linux each argument is read apart. A window started with `-C` in another folder counts for that folder. A check that finds no window now never takes a session in a turn offline, nor one whose window it never saw.
+- Codex: a new window no longer takes the name of a closed window that can come back. The old window returns under its own name, and mail sent to that name waits for it.
+- Codex: a question box in a Codex lead no longer ends after 60 seconds. `conveno setup` sets `tool_timeout_sec = 900` on Conveno's MCP server in Codex's config (a longer value you set stays), and `conveno uninstall` removes it with the rest.
+- When Conveno restarts while a question box is open, an answer in that box is no longer called "answered elsewhere". The lead is told the question is still open and to show it again.
+- Merging two sessions of one Codex window now also moves the folded session's open questions, the "tell me when done" watches on it and its paused wakes.
+- A question box shows the next question when the oldest one belongs to a session that is gone.
+- Conveno remembers which Codex windows it saw open or closed across a restart, compares folders without case on macOS, and reads the process list once per check round on Windows.
+- An Antigravity window's wake runs only agy itself.
+- Codex: opening a new `codex` in a folder where a window was quit no longer brings the old session back or runs its stored messages in a hidden conversation. The old session stays closed with its messages until its own conversation is resumed. If it was the lead, the new window becomes the lead and gets the stored messages and open tasks.
+- Codex: a closed session now comes back only when its own conversation is back in a window (`codex resume <id>`). A new `codex` in the same folder, or resuming another conversation there, no longer brings it back or runs its saved message where nobody can see it. A new window in a closed lead's folder still takes over the lead, and its saved messages go to that window's conversation.
+- The back-and-forth limit stops a lead and helper loop for real. Before, the lead's own answer to the pause note restarted the loop at once. Now a paused session takes nothing until you type in its window, send it a message from Conveno or raise the limit in Settings: not the lead's next task, not a note. A turn started by a pause note or a "finished" note still counts toward the limit. The hourly pause ends when the hour has room again or when you write; a task from the lead no longer lifts it.
+- A helper's answer always reaches the lead. Before, it was dropped when the helper had sent the lead anything since the task came, such as a progress note, or Conveno's own note that a model could not be set or a tool call was not allowed. Now the result always comes, says "it also sent you 2 messages while on it" when it did, and Conveno's notes about a helper come from Conveno, not from the helper.
+- What you type in a helper's window goes to the lead only while its task is still open: before its answer came back, or when that answer ended with a question or was interrupted or failed. Once the task came back done, your chat in that window stays there and does not wake the lead.
+- A turn end kept on disk is no longer posted again later as the answer to the next task. Conveno removes the copy it took, remembers which turn ends it already has, and old copies are cleaned up while Conveno is not running.
+- When the lead has 1000 unread messages, a helper's result no longer sticks to its task and comes back later with the next turn's text.
+- A lead whose window cannot show question boxes (Grok, Antigravity) is no longer told to call `show_need` in Conveno's notes.
+
+- A lead with no question boxes (Grok, Antigravity) is now told when a window working on its task waits on you. The note says you answer on Conveno's screen or in that window.
+- Grok: pressing Ctrl+C on a lead's task no longer sends the lead an older turn's text as what it wrote so far. With nothing written, it says so.
+- A lead or a closed session whose only unread item is a lead-change notice shows "idle", not "waking up".
+- Notes to the lead call background helpers "helpers", not windows, and no longer say "ACP".
+- Grok on Windows: a new window cannot wake before its first message, and the lead and Conveno's screen now say so, as they do for Antigravity.
+- `conveno send` to a Codex window that was quit now says "Saved for when its window is back." instead of "Delivered.".
+- A Codex window you quit now shows as closed within about 30 seconds, not only after something is sent to it. When you open it again with `codex resume`, Conveno marks it live and hands over what waited, with no need to type first.
+- An OpenCode lead now gets Conveno's held notices, such as "You are now the lead", with the next prompt you type, and wakes no longer say "1 more waits" for them.
+- `conveno setup --yes` (and setup without a terminal) now lets helpers fetch their add-ons, like the setup wizard. `--no-acp-adapters` turns it off.
+- Setup no longer fails over "A settings file changed while we waited" when Claude Code moves an old `bypassPermissionsModeAccepted` setting into `~/.claude/settings.json` while setup runs. It plans the rest again from what Claude Code left.
+- A Codex permission or question that Conveno showed is cleared when the turn ends, even if Codex's shared server restarted meanwhile.
+- Grok Build: a helper window that Conveno woke now reports back. Before, the lead heard nothing, the task stayed open, and the next thing you typed in that window was sent to the lead as the answer. Now the lead gets the answer when the turn ends, an "interrupted" result with what was written so far if you press Ctrl+C, and a "failed" result if the turn fails. What you type later is marked as typed by you.
+- `conveno setup --cli grok` (or any `--cli`) now adds to the tools you already chose and keeps your lead. Before, it replaced the list with that one tool and dropped the lead, so "tell it to ..." stopped bringing answers back. The setup screen also keeps ticking the tools that are already connected, so adding one no longer asks to remove the others.
+- Grok Build as lead: questions for you now show on Conveno's screen, not as a box in Grok. Grok 2.0.15 keeps a closed box on screen and ignores its keys, which hid the next question.
+- A message to a helper from a session that is not the lead now says so: no answer comes back by itself, and how to become the lead. A message to an idle window says it starts now, a busy one that it starts after its current turn.
+- Closing your lead's window and opening the same tool again in the same folder now keeps the lead. The new window is the lead, with the same name, helpers, open tasks and waiting results, so what it sends comes back to it. Before, it became a second session with the same name, the lead stayed on the closed one and no results came back. The first new window takes it. This works for every tool.
+- Mail for a closed session no longer reaches a new window of the same tool in that folder. The notice that a closed lead lost its role was handed to the new window, which then thought it had lost the role.
+- Grok Build 2 on Windows is woken again. The Conveno listener cannot run there yet, so Grok is asked to start the watcher as before.
+- An OpenCode helper with "Read and edit" access now asks before it runs a shell command, as the setup menu says. Before, it ran them without asking.
+- A helper that finishes its turn while Conveno is busy, restarting or not answering no longer loses its result and stays "working". The turn end is kept on disk and Conveno posts it when it is back, once (Claude Code, Codex, Grok and OpenCode).
+- When the lead sends a task, Conveno now says "Its answer comes back to you by itself when it finishes. You can end your turn." instead of pointing at `message_status`, so the lead stops checking in a loop.
+- A helper's turn that fails now reaches the lead as "X's turn failed: <the error>" instead of the error shown as what the helper wrote so far.
+- A question box that stays open in a lead's window after you answered on Conveno's screen: the lead is told it does nothing, and if you answer it anyway the lead tells you the first answer stands.
+- An answer now applies to exactly the one request it answered. Before, "Yes (once)" was reused for the same command for ten minutes, so a repeated command ran again with nobody asked, and a repeated question got the old choice. A later identical request is a new question. "Don't ask again" is still the tool's own setting.
+- "Until I answer" now really waits. Before, a helper's request was told no after 10 seconds while the question still showed on Conveno's screen. An answer that comes after a request has ended is refused with a plain message.
+- Conveno's own notes to the lead (such as "call show_need") are now marked as coming from Conveno, so the lead opens the question box instead of treating them as a message from another session.
+- In the lead's question box, a typed reply can be sent on its own and is no longer dropped when a choice is also picked. The typed reply wins.
+- When you answered in the helper's own window, the lead is now told it was answered there, not that the helper "stopped waiting".
+- OpenCode: a window you close now goes offline within seconds, and messages for it wait. Before, the session stayed idle and a message ran a turn in OpenCode's background service with no window open. Opening a window in the folder again brings the session back with its messages.
+- Codex: a window you quit no longer takes work. A message for it waits until you open Codex in that folder again, instead of running a turn nobody sees.
+- Codex: after you stop a turn (Esc, declining an approval, Ctrl+C) the next task from the lead wakes Codex again. Before, it waited until you typed something.
+- Codex: when Codex restarts its background server by itself (it does this after updates), the window keeps its Conveno session, its open task and its result. Before, the window came back as a new session and the lead never got the result.
+- Switching the lead now moves the open tasks too. A task the old lead gave a window or a helper reports to the new lead, so results that come after the switch reach and wake the new lead, not the old one. Questions that were routed to the old lead's window move to the new lead's window, and the old lead's open question box closes. The switch dialog and the note afterwards say what moved.
+- The session list follows the lead switch at once: a helper is drawn under the lead it now reports to.
+- Limits: "No limit" for back and forth in a row now means no limit, also when the hourly limit is lower. A message you type starts the count over for the session you typed in, and an old chain that stopped no longer holds back or lends its count to a new one.
+- After an hourly limit stopped a session, typing in its window now lifts the pause, instead of giving it one turn and pausing it again.
+- When a limit stops a session, Conveno's screen now says so in a line at the top, with how to go on. A paused lead is no longer told about itself, and a helper's question is shown on Conveno's screen, not sent to a window that cannot be woken.
+- Default `conveno setup` now sets up the Claude Code and Codex helper add-ons: it lets Conveno fetch them with npx unless you said no before. `conveno doctor` points to Helper downloads in Conveno's Helper settings, which exists, instead of back to setup.
+- Helper access: "Let the lead answer too" (was "Lead answers") reads on or off, and the wait screen says that questions show on Conveno's screen and in the lead's window and only you answer them.
+- `conveno doctor` and `conveno status` after an uninstall say "Conveno is not set up. Type conveno to set it up." with no advice to start the service.
+- `conveno uninstall`: says where your history and backups stay, puts a restored file back with its old permissions (Codex's `config.toml` came back as 600), removes the empty `~/.gemini` folders Conveno made, names one date ("Conveno will undo the setup from 8 Dec 12:31.") and says it is stopping the background service.
+- The setup screen no longer uses a long dash for a skipped tool, counts the Codex approval question from the first step, calls Grok Build 2 "(beta)" the same way everywhere, and only says "Claude Code is open. Restart it" when that Claude Code runs with this home folder. The Antigravity "choose always allow" note is gone, since setup writes that rule. Setup details say "you", and `conveno setup --help` matches the walk-through.
+- A closed lead now says "Your lead's window is closed." (away still says away). The details and keys boxes no longer cover "No one's in charge" at 80x24. A session that hit its hourly limit shows as idle in its details, not "waking up".
+- "computer" instead of "machine" in sign-in messages, and `conveno spawn` prints plain words (no ACP, host pid or adapter).
+- The `orchestrate` tool is no longer listed to the lead's model; it still works as an alias for `become_lead`.
+- A message to "claude", "codex", "antigravity" and the other tools' plain names now reaches the one other window of that tool. With several, the reply lists them: "There are 2 Claude Code windows: claude@a-1, claude@b-2. Pick one." A session's exact name still wins.
+- Codex as the lead: while Conveno's own question box is open, the lead no longer also shows as "needs you · Codex is waiting for your permission".
+- Antigravity: the relay command now prints one short line ("Relay on. End your turn now.") and the model is asked to reply with just "Done". Before, it printed nothing, and one model thought for minutes about an empty reply while another ran the command twice. Running it twice is harmless.
+- Antigravity: when a lead sends to a new window that has not had its first message yet, it is now told that Antigravity can only wake after its first message and to ask you to type anything there. Conveno's screen shows "waits for its first message" on that window, and `conveno doctor` says so too.
+- Antigravity: the short reply to Conveno's own relay start (a "." after the first message) is no longer sent to the lead as a result, so it no longer starts another lead turn.
+- A new lead window no longer starts a turn nobody typed. Becoming (or stopping being) the lead now shows with the next turn instead of waking the session.
+- The lead's own question box no longer shows up as something the lead is waiting on, and a need of the lead is never passed on to a helper. It stays on Conveno's screen.
+- Notices from Conveno now read as plain sentences ("Conveno: You are now the lead session.") with no internal names.
+- Windows: Conveno's background service now starts outside the window that started it. Before, closing an Antigravity window (or a terminal tab or SSH session) that had started it ended it, and every other window stopped waking until its next turn. It is now started through WMI, so it stays up whatever window opens or closes. If WMI is not available it starts as before. The first line of `daemon-start.log` says which way it started.
+- The first Claude Code window after login could not be woken until its first turn ended, because its listener gave up when Conveno's background service was not running yet. It now waits up to a minute for it.
+- When the lead gives a session a task, the session's answer now comes back to the lead by itself when its turn ends, like a subagent's. This works for windows you opened in Claude Code, Codex, OpenCode, Grok and Antigravity, and for background helpers, which now look the same to the lead. Nobody needs to say "report back", and the session does not need to send it. The lead sees which task it answers and how the turn ended: done, ended with a question, or stopped early with what it wrote so far. A turn you type in that window while the task is open is reported too. A helper started from a terminal reports to the lead. A task that reaches a session in the middle of a turn is now shown to it as the lead's task.
+- Claude Code: pressing Esc no longer leaves the session busy, so the next message wakes it (Claude Code 2.1.335 or newer; run `conveno setup` again).
+- Grok: a message handed over right after you stopped a turn, which Grok never started, now goes back to waiting instead of showing as read.
+- The inbox now shows the newest messages first when you ask for all of them, so a new answer is never cut off.
+- A message you send now always goes through and wakes the session, in a window too. It clears a paused session and the Claude Code quick-wake stop.
+- A session keeps its name, messages and lead role after `/mcp` reconnects, after `claude --resume` or `codex resume`, and when its window is reopened. Helpers keep reporting to the lead after it reconnects.
+- Background helpers no longer stop when the computer wakes from sleep.
+- Questions to you and "tell me when done" watches survive a daemon restart.
+- A helper's task now survives a daemon restart, so its answer still reaches the lead.
+- Windows: each process lookup left a `conveno-wmi-*.js` file in the temp folder (69 on one computer). One file per script is now reused, and the old ones are removed when the daemon starts.
+- A background helper's answer now reaches the lead by itself. The first task says who it is from and that the answer goes back automatically. When the helper's turn ends and it did not send anything, its final answer is sent to the lead as its reply (a long one wakes the lead with a preview and stays whole in the inbox). If the helper stopped early (refused, ran out of room, hit its limit, or was cancelled), the message says so.
+- `conveno watch` now does nothing inside a background helper, and Grok's rules tell helpers not to start a watcher, so a Grok helper no longer fights Conveno for its messages.
+- "Tell me when it is done" no longer says "done" while a message you sent to that session is still on its way to it. It waits for the session to do the work.
+- The "read only" level now also lets helpers fetch web pages.
+- A message now shows as read as soon as the turn that carried it starts or ends, even when the helper never opens its inbox. Held, refused and unsure messages stay as they were.
+
+## 0.2.6-rc.1 (2026-12-08)
+
+### Added
+
+- Antigravity: when Antigravity asks to run a command, Conveno shows it as waiting in Antigravity's window, and clears it once you answer.
+- Groundwork for "needs you": a helper can tell Conveno it is waiting on you for a permission or a question, and Conveno keeps track of the answer. Only you can answer, from Conveno's screen.
+- Grok: when Grok asks to approve a tool call or asks you a question, Conveno shows it as waiting in Grok's own window.
+- Antigravity: when a helper session asks you a question, you can answer it from Conveno's screen. Any other question shows as waiting in Antigravity's window.
+- Antigravity: the relay that wakes an idle conversation now runs as a background service, so Antigravity no longer counts the conversation as busy while it waits.
+- Conveno now keeps a clearer record of each message: stored, delivered, held by the tool, refused, unknown or read. A message that may already have arrived is never sent again by itself.
+- When a helper is waiting on you, its row on Conveno's screen says "needs you" with the question. Press `y` to answer: allow or deny a request, pick a choice, or type an answer. If only the helper's own window can answer, Conveno says so.
+- Background helpers now ask you, not the lead, when they want to do something their access does not cover, and they can ask you questions too. The lead hears that a helper is waiting for you but cannot answer for you. To let the lead answer again, turn on "Lead answers" in worker access.
+- The lead can ask to be told once when a helper finishes, and can send a message "record only" so it waits for the next turn without waking anyone.
+- Codex: when Codex's background server is running, Conveno hands messages to it directly and sees the moment Codex starts working on them, so a message shows as delivered instead of a guess. Without it, Conveno uses `codex queue` as before.
+- Codex: when a Codex window waits for your permission or has a question, Conveno's screen shows it, with a note to answer in the Codex window.
+- Claude Code: an idle session is now woken through Claude Code's own inbox, which works in every permission mode. The background hook stays as the fallback, for older Claude Code versions and when Claude Code is set to hold messages from other sessions.
+- Claude Code: when Claude asks for permission or asks you a question, Conveno knows the session is waiting for you. You can answer from Conveno's screen or in the window, whichever comes first. Forms from other tools can only be answered in the window.
+- `conveno doctor` says how idle Claude Code sessions are woken, and warns when Claude Code holds or drops messages from your other sessions.
+- Claude Code: `conveno setup` now lets Claude use Conveno's own tools (send, notify_when_done, list_sessions and the rest) without asking each time, the same as Grok and Antigravity. `conveno uninstall` takes the rule out again, and leaves one you had added yourself.
+- `conveno doctor` warns when a terminal carries `CLAUDE_CODE_ENTRYPOINT` from another Claude Code, which makes Conveno's hooks skip.
+- You can now see what happened to a message you sent: "Delivered", "Read", "Waiting until it's free", "Couldn't deliver", "Not sure it arrived" or "Saved for its next turn". `conveno send` prints it, the new `message_status` tool gives it to a session, and Conveno's Activity list notes a message that was held, refused or not sure.
+
+### Changed
+
+- OpenCode 2: a folder now appears in Conveno only while an OpenCode window is open in it. OpenCode's background service used to list every folder it had ever loaded and keep them online after the window closed. A folder goes offline when its last window closes and comes back when one opens again.
+- OpenCode 2: a message to an idle OpenCode session now goes straight to delivered. It no longer shows as held for the current turn first.
+- A helper's question or permission request now waits 30 minutes for you instead of 2, so stepping away no longer loses it. You can still pick a shorter wait in Helper access.
+- The lead is only told that a helper waits on you when it started that helper.
+- The state "on next prompt" now reads "when you type".
+- Codex: when you press Esc on a running turn, Conveno now sees it at once. Messages it had handed to Codex show as unread straight away, and new ones wait for your next prompt instead of piling up in Codex.
+- Codex helpers started in the background now use the same Codex as your own windows, not the copy that comes with the helper package.
+- Conveno now stops waking a Claude Code window after 7 quick wake-ups in a row, just under Claude Code's own limit, and says so on its row and in the window instead of going quiet. Typing in the window starts it again.
+- Automatic turns are limited to 60 an hour per session (was 20), so a lead with several busy helpers keeps going. Back-and-forth between sessions still stops after 20 rounds with nobody typing. The row now says when a limit stopped a session.
+- Version checks now use a lowest supported version for each tool and a list of versions with known problems, kept up to date online. `conveno doctor` tells you in one line when a tool is too old or has a known problem. Supported: Claude Code 2.1.331 or newer, Codex 0.157.0, OpenCode 2.2.1, Antigravity 1.5.25, Grok Build 1.0.100 and Grok Build 2.0.5 (beta).
+- OpenCode 1 is no longer supported. Conveno now needs OpenCode 2.2.1 or newer. If you have an older OpenCode, setup and `conveno doctor` tell you to update it (`opencode upgrade --major` from OpenCode 1). `conveno uninstall` still removes what an older Conveno set up for OpenCode 1.
+- Conveno follows `OPENCODE_CONFIG_DIR` when you set it, for both the OpenCode config and the Conveno plugin.
+- When an OpenCode session asks for permission or asks you a question, it shows up in Conveno and you can answer it there. Questions with more than one field, and anything that looks like a password, stay in OpenCode. Answering questions from Conveno needs OpenCode 2.4.5 or newer.
+- Conveno now knows how far a message to an OpenCode session got: waiting in OpenCode's queue, shown to the AI, or unknown when OpenCode stopped answering.
+- The free plan now links 2 computers, and Pro links as many as you like. Before, linking computers needed Pro. A third computer on the free plan is turned away with "Free links 2 computers. Pro links as many as you like." and a button to start the 14-day trial. When Pro ends the account goes back to the free plan: your 2 most recently used computers keep working, and the others pause until you remove some or subscribe.
+- Conveno now supports Grok Build 2 alongside Grok Build 1. Support for Grok Build 2 is in beta, and Conveno marks a Grok Build 2 version "(beta)".
+- Grok Build 2 runs Conveno's hooks only in folders you trust, and asks you once per folder.
+
+### Fixed
+
+- Grok: after `/new`, messages now reach the conversation on screen. Before, they woke the previous conversation, which Grok keeps running out of sight, and Conveno still said Delivered.
+- Antigravity 1.5.26: a background helper no longer asks you before each Conveno tool call, such as whoami or send. Conveno checks that the call goes to its own server, so a tool with the same name on another server still asks you.
+- A message that was delivered no longer shows as "Waiting until it's free" on Conveno's screen. A late "held" from Codex or OpenCode can't move it back, and a held message that gets through now shows "Delivered".
+- Clearer words for a message on hold: "On hold (Claude Code waits for your OK in its window)" instead of naming a Claude Code setting, and no more doubled full stop.
+- `conveno send` to an idle Claude Code session says it was handed to Claude Code instead of "Delivered", since Claude Code may still hold it for you.
+- OpenCode on Windows: an open OpenCode window keeps only its own folder online. Before, any window kept every folder the background service had loaded online.
+- An open Conveno screen no longer starts the background service again after `conveno uninstall`. It says the service is stopped, and comes back once you run `conveno setup`.
+- `conveno uninstall` now removes the empty Antigravity plugins folder that setup made, and the Conveno entry Antigravity adds to its own config.json.
+- `conveno setup` no longer ticks a tool that is too old, and does not get it ready as a helper. The warning says how to update a tool installed with npm.
+- Codex: setup can now approve Conveno's hooks when your home folder or CODEX_HOME is reached through a link.
+- Uninstall now finds the Grok and Codex config that setup edited even when `GROK_HOME` or `CODEX_HOME` changed since, and no longer leaves an empty `[hooks.state]` table in Codex config or an empty `mcpServers` in `~/.claude.json`.
+- Grok: the request to start the watcher is now one short line, and no longer makes Grok repeat its last answer.
+- `conveno setup --dry-run` shows a long new file as one line instead of printing all of it. Doctor, pairing and helper texts say "computers" and "helpers" in plain words.
+- Codex: the lowest supported version is now 0.157.0, the first that starts Codex's shared background server by itself, so Conveno can show when Codex waits on you.
+- `conveno doctor` says that OpenCode older than 2.4.5 cannot answer questions from Conveno: they show in OpenCode's own window.
+- `conveno uninstall` now keeps the background service stopped. An OpenCode (or other) window that was still open used to start it again a second later. Setup or any `conveno` command starts it again.
+- `conveno uninstall` removes the OpenCode plugins folder when setup created it and nothing else is in it.
+- Antigravity: a conversation no longer stays "busy" after you decline a tool call or press Esc, so messages are delivered again instead of waiting until you type. A helper's or subagent's own activity no longer moves or ends your conversation's turn.
+- Claude Code: a message Claude Code holds or drops no longer stays in Conveno's Activity list as "woke up", and it no longer counts against the hourly wake limit.
+- Conveno's screen: two things waiting on one helper no longer cause a rendering warning, the answer window closes when the question is answered elsewhere or runs out of time, and an arrow key that arrives in pieces over a slow connection is no longer typed into an answer as "[B".
+- `conveno devices pair` and `join` without an account now say to sign in, instead of "The background service refused the request".
+- A background helper that stopped waking itself (after 20 rounds of back-and-forth, or 60 turns in an hour) now goes on when you send it a message. It used to stay stuck, and its row said to type in a window it doesn't have.
+- A question's heading and text no longer run together, and the question mark stays when the lead is told a helper is waiting. Setup, help and tool descriptions say "computer", not "machine".
+- A need only the tool's own window can answer no longer says "Press y to answer", and its dialog says where to answer once. A record-only message no longer shows "waking up", and the send note is true for tools that keep messages in an inbox. Setup shows the OpenCode file it will edit.
+- Codex: Conveno's tools inside Codex now find the same Conveno as your terminal when `XDG_RUNTIME_DIR`, `XDG_DATA_HOME` or `CODEX_HOME` is set. Codex starts its tool servers with only a few of your settings, so they used to look in the wrong place and fail to start. Run `conveno setup` again to update the entry.
+- Grok: a background helper now keeps to its access (read or edit) even when Grok itself is set to always approve. It used to change files without asking.
+- Background helpers in OpenCode and Antigravity can now ask you questions on Conveno's screen. Their questions used to be declined.
+- `conveno setup` now warns when a tool is too old or has a known problem, the same way `conveno doctor` does, instead of showing a plain tick. It still sets the tool up, so it works once you update it.
+- A too-old OpenCode no longer stops setup, and `conveno doctor` no longer says its config can't be read. It gives the one "too old" line. Doctor also no longer says a too-old tool is ready to be a helper.
+- Grok Build is no longer shown as "(beta on 2.0)" everywhere. Only a Grok Build 2 version is marked "(beta)".
+- Background helpers started over ACP now always reach the same Conveno as your windows. Grok Build 2 started their Conveno tools without XDG_RUNTIME_DIR, so on computers that set it a helper ended up talking to a second, empty Conveno and its messages went nowhere.
+- A tool's background listener that started before its Conveno connection was ready could stay unable to wake that session until the tool restarted.
+- Messages sent to an OpenCode session can no longer show up twice when a send is retried, and a message you remove from OpenCode's queue goes back to Conveno instead of getting lost.
+- An OpenCode session wakes up for new messages again after OpenCode restarts or the plugin reloads, without you typing anything first.
+- A prompt you type in OpenCode now marks the session as working right away, and starts a fresh count for automatic turns.
+- An OpenCode session that you archive or move to another folder is let go, like a deleted one.
+- `conveno uninstall` now leaves an empty hook list in Claude Code's settings if it was there before you set Conveno up.
+- Grok: Conveno's tools now find the same Conveno as its hooks on Linux and macOS computers that set XDG_RUNTIME_DIR. Grok 2 starts tools without most of your environment, so Conveno passes that setting on.
+- Antigravity: Conveno no longer counts a message as delivered when Antigravity does not know the conversation it was sent to. A message Antigravity did not confirm in time is marked as unknown and is never sent twice.
+- OpenCode on Windows: a Conveno background listener is now stopped completely when OpenCode starts working or closes. Before, it could keep running and take messages it had no way to hand over.
+- Claude Code: a question from Claude no longer shows up a second time as a permission request.
+- After `conveno uninstall`, `conveno doctor` no longer warns that your tools are missing Conveno. It shows them as not set up, like before the first setup.
+- A helper that sends a message to `lead` now reaches the session that started it, even when no session is marked as the lead.
+- Claude Code: when Claude Code holds a message from Conveno, the session no longer stays "working". It is reported as held, and later messages still wake it through the background hook. A message Claude Code drops is reported as refused, not held.
+- Claude Code: a message from you that wakes an idle session now says it came from you through Conveno, and why Claude Code calls it another session, instead of contradicting Claude Code's own note.
+
 ## 0.2.5 (2026-12-06)
 
 ### Fixed

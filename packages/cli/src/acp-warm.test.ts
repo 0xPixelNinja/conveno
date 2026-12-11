@@ -114,7 +114,7 @@ describe("warmAcpAdapters", () => {
   });
 });
 
-describe("conveno init: getting workers ready", () => {
+describe("conveno init: getting helpers ready", () => {
   const codexAdapter = { ...codexWithApproval, optional: [] };
   const exec = async (cmd: string, args: string[]) => {
     if ((cmd === "claude" || cmd === "codex") && args[0] === "--version") {
@@ -129,15 +129,30 @@ describe("conveno init: getting workers ready", () => {
     const c = await make({ adapters: [claudeAdapter, codexAdapter], exec, warmRunner: runner });
     expect(await main(["init", "--yes", "--acp-adapters"], c)).toBe(0);
     expect(calls.length).toBe(2);
-    expect(c.outText()).toContain("Getting workers ready");
-    expect(c.outText()).toContain("They download the first time one starts");
+    expect(c.outText()).toContain("Getting helpers ready");
+    expect(c.outText()).toContain("They download the first");
   });
 
   it("says they are ready when the download works", async () => {
     const { runner } = fakeRunner(0);
     const c = await make({ adapters: [claudeAdapter, codexAdapter], exec, warmRunner: runner });
     expect(await main(["init", "--yes", "--acp-adapters"], c)).toBe(0);
-    expect(c.outText()).toContain("Workers are ready.");
+    expect(c.outText()).toContain("Helpers are ready.");
+  });
+
+  it("does not get a too-old tool ready, and does not call helpers ready", async () => {
+    const { runner, calls } = fakeRunner(0);
+    const c = await make({
+      adapters: [codexAdapter],
+      exec,
+      warmRunner: runner,
+      compat: { codex: { minimum: "3.0.0" } },
+    });
+    expect(await main(["init", "--yes", "--acp-adapters", "--cli", "codex"], c)).toBe(0);
+    expect(calls).toEqual([]);
+    expect(c.outText()).not.toContain("Helpers are ready.");
+    expect(c.outText()).toMatch(/! codex\s+Codex\s+2\.1\.4\s+too old, needs 3\.0\.0 or newer/);
+    expect(c.outText()).not.toMatch(/✓ codex\s+Codex/);
   });
 
   it("does not download without the person's yes", async () => {
@@ -148,6 +163,6 @@ describe("conveno init: getting workers ready", () => {
     );
     expect(await main(["init", "--yes", "--no-acp-adapters"], c)).toBe(0);
     expect(calls).toEqual([]);
-    expect(c.outText()).not.toContain("Getting workers ready");
+    expect(c.outText()).not.toContain("Getting helpers ready");
   });
 });

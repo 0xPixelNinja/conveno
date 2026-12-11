@@ -42,16 +42,15 @@ describe("method table", () => {
         "session.hostOf",
         "session.setNative",
         "session.bind",
+        "session.window",
         "session.setCwd",
         "turn.start",
         "turn.end",
         "turn.wake",
+        "wake.host",
         "daemon.shutdown",
         "message.deliver",
-        "orchestrator.claim",
-        "orchestrator.clear",
         "permission.ask",
-        "permission.answer",
         "message.send",
         "message.inbox",
         "message.ack",
@@ -69,6 +68,18 @@ describe("method table", () => {
         "devices.rename",
         "devices.accept",
         "devices.reset",
+        "needs.set",
+        "needs.clear",
+        "needs.answer",
+        "needs.wait",
+        "needs.present",
+        "needs.release",
+        "message.report",
+        "message.status",
+        "session.notifyWhenDone",
+        "session.note",
+        "helper.stop",
+        "helper.lastAnswer",
       ].sort(),
     );
   });
@@ -187,13 +198,8 @@ describe("session.*", () => {
     expect(req("session.register", { cli: "codex", cwd: "/r", name: "Bad Name" }).ok).toBe(false);
   });
 
-  it("heartbeat/unregister/claim require a session id", () => {
-    for (const m of [
-      "session.heartbeat",
-      "session.unregister",
-      "session.remove",
-      "orchestrator.claim",
-    ]) {
+  it("heartbeat/unregister/remove require a session id", () => {
+    for (const m of ["session.heartbeat", "session.unregister", "session.remove"]) {
       expect(req(m, { sessionId: sid }).ok, m).toBe(true);
       expect(req(m, {}).ok, m).toBe(false);
       expect(req(m, { sessionId: "nope" }).ok, m).toBe(false);
@@ -204,7 +210,7 @@ describe("session.*", () => {
     expect(req("session.rename", { sessionId: sid, name: "planner" }).ok).toBe(true);
     expect(req("session.rename", { sessionId: sid, name: "Bad Name" }).ok).toBe(false);
     // Reserved names pass the schema; the daemon refuses them with a plain message.
-    expect(req("session.rename", { sessionId: sid, name: "orchestrator" }).ok).toBe(true);
+    expect(req("session.rename", { sessionId: sid, name: "conveno" }).ok).toBe(true);
   });
 
   it("setStatus needs status and/or statusText (null clears)", () => {
@@ -232,11 +238,32 @@ describe("session.*", () => {
   });
 });
 
+describe("helper.*", () => {
+  it("stop takes a target by id or name, and an optional caller", () => {
+    expect(req("helper.stop", { target: "planner" }).ok).toBe(true);
+    expect(req("helper.stop", { sessionId: sid, target: sid }).ok).toBe(true);
+    expect(req("helper.stop", {}).ok).toBe(false);
+    expect(req("helper.stop", { target: "Bad Name" }).ok).toBe(false);
+    const r = ipcMethods["helper.stop"].result;
+    expect(r.safeParse({ target: { id: sid, name: "planner" }, stopped: false }).success).toBe(
+      true,
+    );
+  });
+
+  it("lastAnswer may have no answer yet", () => {
+    expect(req("helper.lastAnswer", { sessionId: sid }).ok).toBe(true);
+    const r = ipcMethods["helper.lastAnswer"].result;
+    expect(r.safeParse({}).success).toBe(true);
+    const at = "2026-11-27T09:30:00.000Z";
+    expect(r.safeParse({ answer: { text: "done", outcome: "completed", at } }).success).toBe(true);
+  });
+});
+
 describe("message.*", () => {
   it("send: text with defaults", () => {
     const p = okParams("message.send", {
       sessionId: sid,
-      to: "orchestrator",
+      to: "planner",
       kind: "text",
       body: { text: "hi" },
     });
@@ -367,7 +394,6 @@ describe("message.*", () => {
       r.safeParse({
         messages: [],
         remaining: 0,
-        orchestrator: null,
         superseded: false,
       }).success,
     ).toBe(true);
@@ -472,6 +498,7 @@ describe("the owner", () => {
       to: "worker",
       text: "hi",
       urgent: false,
+      wake: true,
     });
     expect(req("owner.send", { to: "you", text: "hi", replyTo: newMessageId() }).ok).toBe(true);
     expect(req("owner.send", { to: "worker" }).ok).toBe(false);
@@ -506,7 +533,11 @@ describe("events", () => {
     const payloads = [
       { event: "message.received", data: { message: messageFixture() } },
       { event: "session.updated", data: { session: sessionFixture(), change: "registered" } },
-      { event: "orchestrator.changed", data: { orchestrator: sid, previous: null } },
+      { event: "needs.answered", data: { sessionId: sid, id: "n1", answer: { optionId: "a" } } },
+      {
+        event: "message.state",
+        data: { id: newMessageId(), from: sid, to: sid, state: "held", detail: "queued" },
+      },
     ];
     expect(payloads.map((p) => p.event)).toEqual([...EVENT_NAMES]);
     for (const p of payloads) {

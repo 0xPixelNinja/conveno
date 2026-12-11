@@ -86,17 +86,19 @@ export interface RelayHubOptions {
   ) => Promise<string | null>;
   /**
    * Renews the stored access token over the network without binding the login to a device, so a
-   * plan bought after login shows up while this device is not paired. Returns the new token, or
+   * plan bought after the relay refused this device for its device limit shows up. Returns the new token, or
    * null when not logged in; throws `AccountError`. Default: @conveno/core on `account.json`.
    */
   renewToken?: () => Promise<string | null>;
-  /** Least time between two such renewals while the plan is not Pro or the token ran out. Default 5 min. */
+  /** Least time between two such renewals, and between retries after a device limit refusal. Default 5 min. */
   renewIntervalMs?: number;
-  /** The same while the stored token says Pro and is still good, so a cancellation shows too. Default 15 min. */
-  renewProIntervalMs?: number;
   connect?: (o: ConnectionOptions) => RelayLink;
-  /** How often sessions are republished, and the check period for login and pairing. */
+  /** Check period for login, pairing and expiry. */
   publishIntervalMs?: number;
+  /** How often sessions are republished with no change. Default 10 min. */
+  keepAliveIntervalMs?: number;
+  /** Changes within this time are sent as one publish. Default 1.5 s. */
+  changeDebounceMs?: number;
   /** Resend period for pairing messages until the next step arrives. */
   pairResendMs?: number;
   /** How long to wait for the relay to accept a new device list. */
@@ -134,13 +136,16 @@ export class RelayHub {
   ) => Promise<string | null>;
   readonly renewToken: () => Promise<string | null>;
   readonly renewMs: number;
-  readonly renewProMs: number;
-  /** When the plan was last looked up on the account server while unpaired. */
+  /** When the plan was last looked up on the account server after a device limit refusal. */
   lastRenewAt = Number.NEGATIVE_INFINITY;
   evaluating?: Promise<void>;
   evaluateAgain = false;
   readonly connectImpl: (o: ConnectionOptions) => RelayLink;
   readonly publishMs: number;
+  readonly keepAliveMs: number;
+  readonly changeDebounceMs: number;
+  /** The last list sent to any peer, to skip publishes when nothing changed. */
+  lastPublished?: string;
   readonly pairResendMs: number;
   readonly listTimeoutMs: number;
 
@@ -179,6 +184,11 @@ export class RelayHub {
   /** The code of the last `error` frame, for the close that usually follows it. */
   lastErrorCode?: string;
   lastErrorMin?: string;
+  lastErrorMax?: number;
+  /** Unix ms until which the relay refuses this account's envelopes (free plan, daily cap). */
+  dailyLimitUntil = 0;
+  /** The relay refused this device for the plan's device limit, and it has not connected since. */
+  deviceLimit = false;
   readonly online = new Set<DeviceId>();
   readonly remote = new Map<DeviceId, RemoteDevice>();
   pairing?: Pairing;
@@ -211,9 +221,10 @@ export class RelayHub {
     this.accessToken = o.accessToken ?? accountAccessToken(accountFile, details);
     this.renewToken = o.renewToken ?? accountRenewToken(accountFile, details);
     this.renewMs = o.renewIntervalMs ?? 5 * 60_000;
-    this.renewProMs = o.renewProIntervalMs ?? 900_000;
     this.connectImpl = o.connect ?? ((c) => new RelayConnection(c));
     this.publishMs = o.publishIntervalMs ?? 60_000;
+    this.keepAliveMs = o.keepAliveIntervalMs ?? 600_000;
+    this.changeDebounceMs = o.changeDebounceMs ?? 1_500;
     this.pairResendMs = o.pairResendMs ?? 2_000;
     this.listTimeoutMs = o.listTimeoutMs ?? 15_000;
     this.conflict = this.state.conflict();

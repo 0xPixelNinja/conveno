@@ -4,13 +4,17 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import {
   type AutoLimits,
-  autoLimitsFromEnv,
+  autoLimitsOf,
+  cleanStaleWmiScripts,
   createWmiWalker,
+  type DaemonObserver,
   type DaemonWake,
+  type DaemonWakeHost,
   dataPaths,
   defaultProcessIo,
-  leadLogPath,
   type ProcessIo,
+  readSettings,
+  type Usage,
 } from "@conveno/core";
 import {
   type CliKind,
@@ -28,17 +32,27 @@ import {
 } from "./lifecycle.js";
 import { createDaemonLog } from "./log.js";
 import type { RelayHub, RelayHubOptions } from "./relay/hub.js";
-import { AUTH_TIMEOUT_MS, Daemon } from "./server/context.js";
+import { AUTH_TIMEOUT_MS, Daemon, type WindowCheck, type WindowThreads } from "./server/context.js";
+import { restoreWatches } from "./server/done.js";
+import { stopHosted } from "./server/hosted.js";
 import { attach } from "./server/ipc.js";
-import { removeAllOffline, sweep } from "./server/liveness.js";
+import { pruneRetention, sweep } from "./server/liveness.js";
+import { restoreNeeds } from "./server/needs.js";
+import { startObservers, stopObservers } from "./server/observe.js";
 import { relayHost, startRelay } from "./server/relay.js";
+import { startDailyUsage } from "./server/usage.js";
 import { Store } from "./store.js";
 
 export { DAEMON_VERSION } from "./server/context.js";
-export { OFFLINE_GRACE_MS, STUCK_BUSY_MS } from "./server/liveness.js";
+export {
+  KEEP_REPLACED_MS,
+  KEEP_WITH_MAIL_MS,
+  KEEP_WITHOUT_MAIL_MS,
+  STUCK_BUSY_MS,
+} from "./server/liveness.js";
 
-export const DEFAULT_IDLE_EXIT_MS = 10 * 60_000;
-export const SWEEP_INTERVAL_MS = 15_000;
+const DEFAULT_IDLE_EXIT_MS = 10 * 60_000;
+const SWEEP_INTERVAL_MS = 15_000;
 
 export interface DaemonOptions {
   dataDir: string;
@@ -50,6 +64,8 @@ export interface DaemonOptions {
   idleExitMs?: number;
   now?: () => Date;
   isAlive?: (pid: number) => boolean;
+  /** A monotonic clock in ms, to tell a sleep or clock step from time passing. Default `performance.now`. */
+  mono?: () => number;
   /** Liveness sweep period. Default 15 s. Mostly useful in tests. */
   sweepIntervalMs?: number;
   /** Called after the daemon shut itself down because it was idle. */
@@ -60,7 +76,7 @@ export interface DaemonOptions {
   authTimeoutMs?: number;
   /**
    * The wake limit. Default: `CONVENO_AUTO_LIMIT` and `CONVENO_AUTO_WINDOW_MINUTES` from the
-   * daemon's environment, else 20 automatic turns per hour and per chain.
+   * daemon's environment, else 300 automatic turns per hour per session, and 100 in a chain.
    */
   autoLimits?: AutoLimits;
   /**
@@ -77,6 +93,30 @@ export interface DaemonOptions {
    * `codex queue`). See `DaemonWake` and `Adapter.daemonWake`.
    */
   wakers?: Partial<Record<CliKind, DaemonWake>>;
+  /**
+   * Per-CLI check that a window of the CLI is open in a folder (Codex). The sweep runs it for the
+   * CLI's idle sessions: no window takes them offline, a window back brings them back and delivers
+   * what waited. A wake runs it first too, so a message for a quit window stays stored.
+   */
+  windowChecks?: Partial<Record<CliKind, WindowCheck>>;
+  /**
+   * Per-CLI list of the conversations its open windows were started to resume (`codex resume
+   * <id>`). A closed session comes back only when its own conversation is on it, never because
+   * some other window is open in its folder.
+   */
+  windowThreads?: Partial<Record<CliKind, WindowThreads>>;
+  /**
+   * Per-CLI observers of the CLI's own background server (Codex app-server), read only. They
+   * confirm daemon wakes and report a conversation waiting on the person. See `DaemonObserver`.
+   */
+  observers?: Partial<Record<CliKind, DaemonObserver>>;
+  /**
+   * Per-CLI hosts of a window's own wake, which the window hands over with `wake.host`
+   * (Antigravity's relay). See `DaemonWakeHost`.
+   */
+  wakeHosts?: Partial<Record<CliKind, DaemonWakeHost>>;
+  /** Anonymous usage data (the daily event). Not set: nothing is sent. Set by convenod's `main`. */
+  usage?: Usage;
 }
 
 export interface DaemonHandle {
@@ -115,6 +155,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
     opts.processIo ?? (walker ? { ...defaultProcessIo, walk: walker.walk } : defaultProcessIo);
 
   ensureDir(opts.dataDir);
+  // Older versions left one query script per process walk in the temp folder.
+  if (platform === "win32" && opts.processIo === undefined) void cleanStaleWmiScripts();
   const releaseLock = await acquireLock(paths.lock, socketPath);
   let store: Store | undefined;
   let server: Server | undefined;
@@ -141,14 +183,23 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       },
       daemonLog,
       opts.authTimeoutMs ?? AUTH_TIMEOUT_MS,
-      opts.autoLimits ?? autoLimitsFromEnv(process.env),
+      opts.autoLimits ?? (() => autoLimitsOf(process.env, readSettings(paths.settings))),
       processIo,
       opts.platform,
       opts.wakers ?? {},
-      paths.settings,
-      leadLogPath(opts.dataDir),
     );
-    removeAllOffline(daemon);
+    if (opts.mono) daemon.mono = opts.mono;
+    if (opts.usage) daemon.usage = opts.usage;
+    daemon.windowChecks = opts.windowChecks ?? {};
+    daemon.windowThreads = opts.windowThreads ?? {};
+    // Nothing is wiped at start: sessions, their mail, open questions and done watches
+    // stay, and only the normal retention applies.
+    restoreNeeds(daemon);
+    restoreWatches(daemon);
+    pruneRetention(daemon);
+    daemon.observers = opts.observers ?? {};
+    daemon.wakeHosts = opts.wakeHosts ?? {};
+    daemon.hostAt = { socketPath, dataDir: opts.dataDir };
 
     const srv = createServer((socket) => attach(daemon, socket));
     server = srv;
@@ -161,8 +212,11 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
     if (platform !== "win32" && !socketPath.startsWith("\\\\")) chmodSync(socketPath, 0o600);
 
     if (opts.relay !== false) startRelay(daemon, opts, opts.relay ?? {});
+    startObservers(daemon);
+    const usageTimers = opts.usage ? startDailyUsage(daemon, opts.usage, opts.dataDir) : undefined;
 
-    timer = setInterval(() => sweep(daemon), opts.sweepIntervalMs ?? SWEEP_INTERVAL_MS);
+    const sweepMs = opts.sweepIntervalMs ?? SWEEP_INTERVAL_MS;
+    timer = setInterval(() => sweep(daemon, sweepMs), sweepMs);
     timer.unref();
 
     const liveStore = store;
@@ -170,7 +224,11 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       closing ??= (async () => {
         if (timer) clearInterval(timer);
         daemon.stopping = true;
+        // Save the day's counters before the daemon goes.
+        await usageTimers?.stop();
         walker?.close();
+        await stopObservers(daemon);
+        await stopHosted(daemon);
         daemon.relay?.stop();
         // Stop accepting first, then drop the open connections, then let go of the files.
         const stopped = new Promise<void>((resolve) => srv.close(() => resolve()));
@@ -187,7 +245,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
     return {
       socketPath,
       close,
-      sweep: () => sweep(daemon),
+      sweep: () => sweep(daemon, sweepMs),
       testRelay: {
         host: () => relayHost(daemon),
         set: (relay) => {

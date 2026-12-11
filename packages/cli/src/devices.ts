@@ -1,4 +1,4 @@
-import { type ConvenoClient, dataPaths, signedInAccountApi } from "@conveno/core";
+import { type ConvenoClient, ConvenoError, dataPaths, signedInAccountApi } from "@conveno/core";
 import type { IpcResult, PairStatus } from "@conveno/protocol";
 import { COMMANDS, parseFlags } from "./args.js";
 import { type Ctx, connectOpts } from "./ctx.js";
@@ -35,6 +35,16 @@ async function withClient(
   try {
     return await run(client);
   } catch (e) {
+    if (e instanceof ConvenoError && e.reason === "device_limit") return limitFail(ctx, e.message);
+    if (e instanceof ConvenoError && e.reason === "signed_out") {
+      return fail(ctx, {
+        what: "Sign in to link your computers",
+        detail: ["An account links your computers: 2 free, up to 64 with Pro."],
+        fix: `Run ${cmd(t, "conveno login")}, then try again.`,
+        exit: 1,
+        ref: "e_signed_out",
+      });
+    }
     return fail(ctx, {
       what: "The background service refused the request",
       detail: [plainError(e)],
@@ -47,13 +57,25 @@ async function withClient(
   }
 }
 
+/** The plan links no more computers: say so, and where to change the plan. */
+function limitFail(ctx: Ctx, text: string): number {
+  const account = signedInAccountApi(dataPaths(ctx.platform, ctx.dataDir).account, ctx.env);
+  return fail(ctx, {
+    what: text,
+    detail: ["Pro starts with a 14-day trial. Your computers stay linked."],
+    fix: `Change your plan at ${account}/account, then link the computer again.`,
+    exit: 1,
+    ref: "e_pair",
+  });
+}
+
 type ListInfo = IpcResult<"devices.list">["list"];
 type Conflict = IpcResult<"devices.list">["conflict"];
 
 /** The device list's head and length. The full head is what `devices accept` takes. */
 function listLine(ctx: Ctx, list: ListInfo): string {
   if (!list) return "";
-  return `  ${ctx.theme.paint("quiet", "device list:")} ${list.head} ${ctx.theme.paint("quiet", `(${plural(list.length, "entry", "entries")})`)}\n`;
+  return `  ${ctx.theme.paint("quiet", "computer list:")} ${list.head} ${ctx.theme.paint("quiet", `(${plural(list.length, "entry", "entries")})`)}\n`;
 }
 
 /** A loud warning while the device list has an unresolved conflict. */
@@ -68,27 +90,27 @@ function conflictBlock(ctx: Ctx, c: Conflict): string {
   const why =
     c.kind === "split_view"
       ? [
-          `  ${c.peer?.name ?? "Another device"} signed a message with a device list this device does not hold.`,
-          "  The relay may be showing your devices different lists, for example to hide a revocation.",
+          `  ${c.peer?.name ?? "Another computer"} signed a message with a computer list this computer does not hold.`,
+          "  The relay may be showing your computers different lists, for example to hide a revocation.",
         ]
       : [
-          "  The relay holds a device list that this device's list is not part of.",
-          "  Someone changed the list in a way this device cannot follow, or the relay is lying.",
+          "  The relay holds a computer list that this computer's list is not part of.",
+          "  Someone changed the list in a way this computer cannot follow, or the relay is lying.",
         ];
   const lines = [
     "",
-    `${t.status("error")} ${t.bold("Your device list has a conflict.")} Nothing is sent to or accepted from other devices.`,
+    `${t.status("error")} ${t.bold("Your computer list has a conflict.")} Nothing is sent to or accepted from other computers.`,
     ...why,
     `  ${c.detail}`,
     "",
-    `  This device: ${head(c.local)}`,
+    `  This computer: ${head(c.local)}`,
     `  The relay:   ${head(c.relay)}`,
     ...(c.peer ? [`  ${c.peer.name}: ${head(c.peer)}`] : []),
     "",
-    `  To recover, run ${cmd(t, "conveno devices")} on a device you trust that is not in conflict.`,
-    "  If it lists only devices you recognize, type the head it shows (the full 64 characters) here:",
-    `  ${cmd(t, "conveno devices accept <head>")}. Then revoke any device you do not recognize.`,
-    "  If no device you trust is left, or you did not reset the devices yourself, reset them at",
+    `  To recover, run ${cmd(t, "conveno devices")} on a computer you trust that is not in conflict.`,
+    "  If it lists only computers you recognize, type the head it shows (the full 64 characters) here:",
+    `  ${cmd(t, "conveno devices accept <head>")}. Then revoke any computer you do not recognize.`,
+    "  If no computer you trust is left, or you did not reset the computers yourself, reset them at",
     `  ${account}/account. After a reset, run ${cmd(t, "conveno devices reset")} here and pair again.`,
     "",
   ];
@@ -104,9 +126,9 @@ const FINGERPRINT_LATER = "set when you pair";
 function deviceTable(ctx: Ctx, list: IpcResult<"devices.list">): string {
   const t = ctx.theme;
   const q = (w: string) => t.paint("quiet", w);
-  const head = [`  ${q("DEVICE")}`, q("STATE"), q("SESSIONS"), q("FINGERPRINT"), q("ADDED")];
+  const head = [`  ${q("COMPUTER")}`, q("STATE"), q("SESSIONS"), q("FINGERPRINT"), q("ADDED")];
   const rows = list.devices.map((d) => [
-    `${d.online ? t.status("idle") : t.status("offline")} ${t.bold(d.name)}${d.self ? q(" (this device)") : ""}`,
+    `${d.online ? t.status("idle") : t.status("offline")} ${t.bold(d.name)}${d.self ? q(" (this computer)") : ""}`,
     d.online ? "online" : "offline",
     d.self ? "" : String(d.sessions),
     q(d.self && !list.list ? FINGERPRINT_LATER : d.fingerprint),
@@ -131,7 +153,7 @@ async function list(ctx: Ctx): Promise<number> {
     }
     if (devices.devices.length === 1) {
       ctx.out(
-        `Only this device. Run ${cmd(ctx.theme, "conveno devices pair")} here and ${cmd(ctx.theme, "conveno devices join")} on the other device.\n`,
+        `Only this computer. Run ${cmd(ctx.theme, "conveno devices pair")} here and ${cmd(ctx.theme, "conveno devices join")} on the other computer.\n`,
       );
     }
     return 0;
@@ -151,7 +173,7 @@ async function pair(ctx: Ctx, role: "invite" | "join"): Promise<number> {
     return fail(ctx, {
       what: "Pairing needs a terminal",
       detail: [
-        "You compare a code on both devices and confirm it here, so it cannot run unattended.",
+        "You compare a code on both computers and confirm it here, so it cannot run unattended.",
       ],
       fix: `Run ${cmd(t, role === "invite" ? "conveno devices pair" : "conveno devices join")} in a terminal.`,
       exit: 2,
@@ -162,8 +184,8 @@ async function pair(ctx: Ctx, role: "invite" | "join"): Promise<number> {
     let s: PairStatus = await c["devices.pair"]({ role });
     ctx.out(
       role === "invite"
-        ? `Waiting for the new device. Run ${cmd(t, "conveno devices join")} on it now.\n`
-        : `Looking for one of your devices. Run ${cmd(t, "conveno devices pair")} on it now.\n`,
+        ? `Waiting for the new computer. Run ${cmd(t, "conveno devices join")} on it now.\n`
+        : `Looking for one of your computers. Run ${cmd(t, "conveno devices pair")} on it now.\n`,
     );
     const end = Date.now() + PAIR_TIMEOUT_MS;
     let asked = false;
@@ -173,9 +195,9 @@ async function pair(ctx: Ctx, role: "invite" | "join"): Promise<number> {
         ctx.out(
           [
             "",
-            `  ${role === "invite" ? "New device" : "Your device"}: ${t.bold(s.peer.name)} ${t.paint("quiet", `(${s.peer.fingerprint})`)}`,
+            `  ${role === "invite" ? "New computer" : "Your computer"}: ${t.bold(s.peer.name)} ${t.paint("quiet", `(${s.peer.fingerprint})`)}`,
             "",
-            "  Type this code on the other device:",
+            "  Type this code on the other computer:",
             "",
             `      ${t.bold(s.sas)}`,
             "",
@@ -184,7 +206,7 @@ async function pair(ctx: Ctx, role: "invite" | "join"): Promise<number> {
         );
         // Ask until the daemon accepts the code, the owner gives up, or the tries run out.
         for (;;) {
-          const code = await ctx.prompt("Code shown on the other device (leave empty to stop):");
+          const code = await ctx.prompt("Code shown on the other computer (leave empty to stop):");
           s = await c["devices.pairConfirm"]({
             pairingId: s.pairingId,
             accept: code !== "",
@@ -194,7 +216,7 @@ async function pair(ctx: Ctx, role: "invite" | "join"): Promise<number> {
           ctx.err(`${t.status("error")} ${s.error ?? "That code does not match."}\n`);
         }
         if (s.state === "failed") break;
-        if (s.state === "waiting_peer") ctx.out("Waiting for the other device.\n");
+        if (s.state === "waiting_peer") ctx.out("Waiting for the other computer.\n");
         continue;
       }
       await sleep(PAIR_POLL_MS);
@@ -206,10 +228,11 @@ async function pair(ctx: Ctx, role: "invite" | "join"): Promise<number> {
       );
       return 0;
     }
+    if (s.reason === "device_limit") return limitFail(ctx, s.error ?? "The plan is full.");
     return fail(ctx, {
       what: "Pairing did not finish",
       detail: [s.error ?? (s.state === "failed" ? "The pairing failed." : "It timed out.")],
-      fix: "Start it again on both devices.",
+      fix: "Start it again on both computers.",
       exit: 1,
       ref: "e_pair",
     });
@@ -220,7 +243,7 @@ async function revoke(ctx: Ctx, device: string | undefined, yes: boolean): Promi
   const t = ctx.theme;
   if (!device) {
     return fail(ctx, {
-      what: "conveno devices revoke needs a device",
+      what: "conveno devices revoke needs a computer",
       detail: ["Give its name or id, as conveno devices lists them."],
       fix: `For example ${cmd(t, "conveno devices revoke desktop")}.`,
       exit: 2,
@@ -266,7 +289,7 @@ async function rename(ctx: Ctx, name: string | undefined): Promise<number> {
   }
   return withClient(ctx, true, async (c) => {
     const r = await c["devices.rename"]({ name });
-    ctx.out(`${ctx.theme.status("ok")} This device is now called ${ctx.theme.bold(r.name)}.\n`);
+    ctx.out(`${ctx.theme.status("ok")} This computer is now called ${ctx.theme.bold(r.name)}.\n`);
     return 0;
   });
 }
@@ -276,9 +299,9 @@ async function accept(ctx: Ctx, head: string | undefined, yes: boolean): Promise
   const t = ctx.theme;
   if (!head || !/^[0-9a-f]{64}$/.test(head)) {
     return fail(ctx, {
-      what: "conveno devices accept needs the full head of the device list",
+      what: "conveno devices accept needs the full head of the computer list",
       detail: [
-        "Run conveno devices on a device you trust and copy the 64-character head it shows.",
+        "Run conveno devices on a computer you trust and copy the 64-character head it shows.",
       ],
       fix: `For example ${cmd(t, "conveno devices accept 3f1c…")} with all 64 characters.`,
       exit: 2,
@@ -296,7 +319,7 @@ async function accept(ctx: Ctx, head: string | undefined, yes: boolean): Promise
       });
     }
     const ok = await ctx.confirm(
-      `Take the relay's device list with head ${head.slice(0, 16)}? Only do this if a device you trust shows the same head.`,
+      `Take the relay's computer list with head ${head.slice(0, 16)}? Only do this if a computer you trust shows the same head.`,
       false,
     );
     if (!ok) {
@@ -307,14 +330,14 @@ async function accept(ctx: Ctx, head: string | undefined, yes: boolean): Promise
   return withClient(ctx, true, async (c) => {
     const r = await c["devices.accept"]({ head });
     ctx.out(
-      `${t.status("ok")} ${t.bold("Accepted.")} The device list now has head ${r.list.head.slice(0, 16)}.\n`,
+      `${t.status("ok")} ${t.bold("Accepted.")} The computer list now has head ${r.list.head.slice(0, 16)}.\n`,
     );
     if (!r.member) {
       ctx.out(
-        `  This device is not in that list, so it stays off the relay. Pair it again with ${cmd(t, "conveno devices join")}.\n`,
+        `  This computer is not in that list, so it stays off the relay. Pair it again with ${cmd(t, "conveno devices join")}.\n`,
       );
     } else {
-      ctx.out(`  Run ${cmd(t, "conveno devices")} and revoke any device you do not recognize.\n`);
+      ctx.out(`  Run ${cmd(t, "conveno devices")} and revoke any computer you do not recognize.\n`);
     }
     return 0;
   });
@@ -334,7 +357,7 @@ async function reset(ctx: Ctx, yes: boolean): Promise<number> {
       });
     }
     const ok = await ctx.confirm(
-      "Forget this device's device list? It is then unpaired and has to be paired again.",
+      "Forget this computer's list? It is then unpaired and has to be paired again.",
       false,
     );
     if (!ok) {
@@ -345,11 +368,11 @@ async function reset(ctx: Ctx, yes: boolean): Promise<number> {
   return withClient(ctx, true, async (c) => {
     const r = await c["devices.reset"]({});
     ctx.out(
-      `${t.status("ok")} This device forgot its device list. Pair it with ${cmd(t, "conveno devices pair")} on a device you trust and ${cmd(t, "conveno devices join")} here.\n`,
+      `${t.status("ok")} This computer forgot its list. Pair it with ${cmd(t, "conveno devices pair")} on a computer you trust and ${cmd(t, "conveno devices join")} here.\n`,
     );
     if (r.newIdentity) {
       ctx.out(
-        `  It starts over as a new device with new keys, so sign in again first: ${cmd(t, "conveno login")}.\n`,
+        `  It starts over as a new computer with new keys, so sign in again first: ${cmd(t, "conveno login")}.\n`,
       );
     }
     return 0;
@@ -390,12 +413,12 @@ export async function runDevices(ctx: Ctx, argv: string[]): Promise<number> {
 
 const STATE_TEXT: Record<IpcResult<"relay.status">["state"], string> = {
   logged_out: "off, not logged in",
-  not_pro: "off, the account is not on Pro",
-  unpaired: "off, no paired devices",
+  unpaired: "off, no paired computers",
   connecting: "connecting",
   connected: "connected",
   disconnected: "disconnected, retrying",
-  revoked: "off, this device was revoked",
+  device_limit: "off, the plan links no more computers",
+  revoked: "off, this computer was revoked",
   upgrade_required: "off, Conveno needs an update",
 };
 
@@ -421,11 +444,11 @@ export async function runRelay(ctx: Ctx, argv: string[]): Promise<number> {
     ctx.out(`${glyph} relay: ${t.bold(STATE_TEXT[r.state])} ${q(r.relayUrl)}\n`);
     if (r.detail) ctx.out(`  ${r.detail}\n`);
     ctx.out(
-      `  this device: ${t.bold(r.device.name)} ${q(r.list ? r.device.fingerprint : `fingerprint ${FINGERPRINT_LATER}`)}\n`,
+      `  this computer: ${t.bold(r.device.name)} ${q(r.list ? r.device.fingerprint : `fingerprint ${FINGERPRINT_LATER}`)}\n`,
     );
     ctx.out(listLine(ctx, r.list));
     if (r.peers.length > 0) {
-      ctx.out(`  ${plural(r.peers.length, "other device")}:\n`);
+      ctx.out(`  ${plural(r.peers.length, "other computer")}:\n`);
       for (const p of r.peers) {
         ctx.out(
           `    ${p.online ? t.status("idle") : t.status("offline")} ${p.name} ${q(p.online ? `online, ${plural(p.sessions, "session")}` : "offline")}\n`,

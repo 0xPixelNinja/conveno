@@ -37,6 +37,11 @@ export function dataPaths(platform: string, dir: string) {
     token: p.join(dir, "daemon.token"),
     database: p.join(dir, "conveno.db"),
     lock: p.join(dir, "daemon.lock"),
+    /**
+     * Left by `conveno uninstall` after it stops the daemon: a CLI window that is still open must
+     * not start it again. Setup and the `conveno` commands remove it.
+     */
+    uninstalled: p.join(dir, "uninstalled"),
     backups: p.join(dir, "backups"),
     /** The CLI writes its error logs here, and the daemon writes `daemon.log`. */
     logs: p.join(dir, "logs"),
@@ -48,7 +53,15 @@ export function dataPaths(platform: string, dir: string) {
     account: p.join(dir, "account.json"),
     /** Choices the user made, such as whether ACP adapters may be fetched with npx. See settings.ts. */
     settings: p.join(dir, "settings.json"),
-    /** The models and effort levels each CLI offered its last worker. See worker-models.ts. */
+    /** The random secret behind the monthly usage id, mode 0600. See usage.ts. */
+    usageId: p.join(dir, "usage-id"),
+    /** The daemon's counters for the daily usage event. Only the daemon writes it. */
+    usageState: p.join(dir, "usage-state.json"),
+    /** Which error events the CLI sent today. Only the CLI writes it. See usage.ts. */
+    usageErrors: p.join(dir, "usage-errors.json"),
+    /** The last good copy of compat.json fetched from the public repo. See compat-source.ts. */
+    compatCache: p.join(dir, "compat-cache.json"),
+    /** The models and effort levels each CLI offered its last helper. See helper-models.ts. */
     workerModels: p.join(dir, "worker-models.json"),
     /** The relay client's device keys, mode 0600. See daemon/src/relay/state.ts. */
     relayIdentity: p.join(dir, "device-key.json"),

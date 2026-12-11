@@ -1,7 +1,7 @@
 import { access, readFile, rm } from "node:fs/promises";
 import { dataPaths } from "@conveno/core";
 import { type Ctx, connectOpts } from "./ctx.js";
-import { daemonProblem, WINDOWS_SSH_NOTE } from "./daemonError.js";
+import { daemonProblem } from "./daemonError.js";
 import { closest, cmd, fail, plainError, warnBlock } from "./fmt.js";
 import { VERSION } from "./version.js";
 
@@ -177,11 +177,12 @@ async function stopDaemon(ctx: Ctx, plain = false): Promise<number> {
  * changes any file, because a running daemon keeps files open (on Windows that blocks removing them).
  * Returns 0 when nothing is left running, else the exit code of the failed stop.
  */
-export async function stopDaemonIfRunning(ctx: Ctx): Promise<number> {
+export async function stopDaemonIfRunning(ctx: Ctx, onStopping?: () => void): Promise<number> {
   if (!(await reachable(ctx))) {
     const pid = await lockPid(ctx);
     if (pid === null || !ctx.isAlive(pid)) return 0;
   }
+  onStopping?.();
   return stopDaemon(ctx, true);
 }
 
@@ -233,8 +234,6 @@ export async function runDaemon(ctx: Ctx, argv: string[]): Promise<number> {
     }
     const pid = await lockPid(ctx);
     ctx.out(`${t.status("ok")} Daemon running${pid ? `, pid ${pid}` : ""}.\n`);
-    if (ctx.platform === "win32" && (ctx.env.SSH_CONNECTION || ctx.env.SSH_CLIENT))
-      ctx.out(`${WINDOWS_SSH_NOTE}\n`);
     return 0;
   }
 

@@ -31,10 +31,9 @@ describe("daemon restart", () => {
     if (t) await removeEnv(t);
   });
 
-  it("keeps sessions, names, the orchestrator and undelivered messages across a restart", async () => {
+  it("keeps sessions, names and undelivered messages across a restart", async () => {
     const nameA = nameOf((await a.call("whoami")).text);
     const nameB = nameOf((await b.call("whoami")).text);
-    await b.call("orchestrate");
     await a.call("send", { to: nameB, text: "survives restarts" });
 
     await daemon.stop();
@@ -46,7 +45,6 @@ describe("daemon restart", () => {
       const names = sessions.map((s) => s.name).sort();
       expect(names).toEqual([nameA, nameB].sort());
       const holder = sessions.find((s) => s.name === nameB);
-      expect(holder?.isOrchestrator).toBe(true);
 
       const inbox = await client["message.inbox"]({
         sessionId: holder?.id as NonNullable<typeof holder>["id"],

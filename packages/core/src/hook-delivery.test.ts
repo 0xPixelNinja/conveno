@@ -114,7 +114,6 @@ describe("pendingHookContext", () => {
 const turn = (over: Partial<TurnDelivery> = {}): TurnDelivery => ({
   messages: [],
   remaining: 0,
-  orchestrator: null,
   ...over,
 });
 
@@ -219,7 +218,7 @@ describe("maxChars and deadline", () => {
 
   it("passes the budget to the daemon", async () => {
     const deliver = vi.fn(async (_p: unknown) => ({ messages: [], remaining: 0 }));
-    const end = vi.fn(async (_p: unknown) => ({ messages: [], remaining: 0, orchestrator: null }));
+    const end = vi.fn(async (_p: unknown) => ({ messages: [], remaining: 0 }));
     const client = {
       "session.byHost": async () => ({ session }) as never,
       "message.deliver": deliver,
@@ -273,7 +272,7 @@ describe("maxChars and deadline", () => {
         "turn.end": async (p: unknown) => {
           ends.push(p);
           now = 3_000;
-          return { messages: ends.length === 1 ? [m] : [], remaining: 0, orchestrator: null };
+          return { messages: ends.length === 1 ? [m] : [], remaining: 0 };
         },
         "message.requeue": requeue,
       } as unknown as ConvenoClient;
@@ -499,5 +498,76 @@ describe("ownSession without the host pid", () => {
     });
     expect(await ownSession(old.ctx)).toBe(session);
     expect(old.walk).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("ownSession for a window that names itself", () => {
+  const session = { id: newSessionId(), cli: "opencode" };
+  const ctx = (client: Record<string, unknown>): HookContext => ({
+    client: client as unknown as ConvenoClient,
+    cli: "opencode",
+    cwd: "/work/a",
+    hostPid: 4321,
+    windowPid: 4321,
+  });
+
+  it("asks the daemon for the window's session, with the conversation when it has one", async () => {
+    const asked: unknown[] = [];
+    const client = {
+      "session.window": async (p: unknown) => {
+        asked.push(p);
+        return { session };
+      },
+    };
+    expect(await ownSession(ctx(client))).toBe(session);
+    expect(await ownSession({ ...ctx(client), nativeId: "ses_1" })).toBe(session);
+    expect(asked).toEqual([
+      { cli: "opencode", cwd: "/work/a", windowPid: 4321 },
+      { cli: "opencode", cwd: "/work/a", windowPid: 4321, nativeId: "ses_1" },
+    ]);
+  });
+
+  it("owns nothing when the daemon has no session for the window or it is another CLI's", async () => {
+    expect(await ownSession(ctx({ "session.window": async () => ({ session: null }) }))).toBeNull();
+    expect(
+      await ownSession(
+        ctx({ "session.window": async () => ({ session: { ...session, cli: "claude" } }) }),
+      ),
+    ).toBeNull();
+  });
+
+  it("falls back to the host pid and the folder for a daemon that cannot tell windows apart", async () => {
+    const asked: unknown[] = [];
+    const client = {
+      "session.window": async () => {
+        throw Object.assign(new Error("no"), { code: -32601 });
+      },
+      "session.byHost": async (p: unknown) => {
+        asked.push(p);
+        return { session };
+      },
+    };
+    expect(await ownSession(ctx(client))).toBe(session);
+    expect(asked).toEqual([{ pid: 4321, cwd: "/work/a" }]);
+  });
+
+  it("passes holderOnly on to the conversation bind", async () => {
+    const asked: Record<string, unknown>[] = [];
+    const client = {
+      "session.bind": async (p: Record<string, unknown>) => {
+        asked.push(p);
+        return { session };
+      },
+    };
+    const c: HookContext = {
+      client: client as unknown as ConvenoClient,
+      cli: "opencode",
+      nativeId: "ses_1",
+      hostPid: 9,
+      turnStart: true,
+      holderOnly: true,
+    };
+    await ownSession(c);
+    expect(asked[0]).toMatchObject({ holderOnly: true, turnStart: true });
   });
 });

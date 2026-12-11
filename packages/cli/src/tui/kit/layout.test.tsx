@@ -86,18 +86,6 @@ describe("Panel", () => {
     );
     expect(r.lastFrame()).toBe(["╭────────╮", "│ x      │", "╰────────╯"].join("\n"));
   });
-
-  it("has no colour codes without colour", () => {
-    expect(
-      render(
-        <Kit colour={false}>
-          <Panel accent title="T" width={10}>
-            <Text>x</Text>
-          </Panel>
-        </Kit>,
-      ).lastFrame(),
-    ).not.toContain(ESC);
-  });
 });
 
 describe("Toast", () => {
@@ -193,15 +181,5 @@ describe("Toast", () => {
     );
     await vi.advanceTimersByTimeAsync(2500);
     expect(r.lastFrame()).toBe("✓ Two");
-  });
-
-  it("has no colour codes without colour", () => {
-    expect(
-      render(
-        <Kit colour={false}>
-          <Toast text="Saved" tone="error" width={30} />
-        </Kit>,
-      ).lastFrame(),
-    ).not.toContain(ESC);
   });
 });

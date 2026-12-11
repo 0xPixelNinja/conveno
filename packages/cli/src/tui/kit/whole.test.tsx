@@ -69,7 +69,7 @@ describe("Buttons", () => {
 describe("Choices hints", () => {
   const items = [
     { id: "read", label: "Read only", hint: "read and search files, list folders" },
-    { id: "edit", label: "Read and edit", hint: "also edit files; commands are asked" },
+    { id: "edit", label: "Edit", hint: "change files, ask before commands" },
   ];
 
   it("wrap beside the label when there is room, never cut", () => {
@@ -100,7 +100,7 @@ describe("Choices hints", () => {
 
 describe("CardFrame", () => {
   it("puts a title too long for the border inside the card, whole", async () => {
-    const title = "What may background workers do?";
+    const title = "What may background helpers do?";
     const r = renderAt(
       <Kit>
         <CardFrame title={title} stage={{ index: 1, count: 4 }} keys={[]} need={1}>

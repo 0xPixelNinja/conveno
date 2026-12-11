@@ -64,19 +64,21 @@ describe("layoutHome", () => {
 });
 
 describe("sessionRows", () => {
-  it("puts this computer first, the lead first, workers under their spawner", () => {
+  it("groups by computer and folder, with each helper under the session that started it", () => {
     expect(names(sessionRows(fleet(14)))).toEqual([
       "# this computer",
-      "boss",
+      "# /code/api",
+      "main",
       "  api-fix",
-      "    job-7",
+      "    job-10",
       "    job-8",
       "    job-9",
       "  web-1",
       "  login-page",
-      "job-11",
       "docs",
-      "job-10",
+      "# /code/docs",
+      "job-11",
+      "notes",
       "job-12",
       "job-14",
       "# studio-linux",
@@ -86,32 +88,91 @@ describe("sessionRows", () => {
     ]);
   });
 
-  it("sorts the sessions that need you first within their group", () => {
+  it("sorts a folder by what needs you, then working, then idle, then closed", () => {
     const rows = sessionRows([
-      fakeSession(1, { name: "a" }),
-      fakeSession(2, { name: "b", status: "waiting_on_question" }),
-      fakeSession(3, { name: "c", statusText: "denied: rm -rf dist" }),
+      fakeSession(1, { name: "idle-a" }),
+      fakeSession(2, { name: "closed", status: "offline" }),
+      fakeSession(3, { name: "busy", status: "busy" }),
+      fakeSession(4, { name: "asks", status: "waiting_on_question" }),
+      fakeSession(5, { name: "denied", statusText: "denied: rm -rf dist" }),
+      fakeSession(6, { name: "idle-b" }),
     ]);
-    expect(names(rows)).toEqual(["b", "c", "a"]);
+    expect(names(rows)).toEqual(["asks", "denied", "busy", "idle-a", "idle-b", "closed"]);
   });
 
-  it("shows no heading for one group on this computer", () => {
+  it("puts a folder with something waiting for you first", () => {
+    const rows = sessionRows([
+      fakeSession(1, { name: "a", cwd: "/work/a" }),
+      fakeSession(2, { name: "b", cwd: "/work/b", status: "waiting_on_question" }),
+    ]);
+    expect(names(rows)).toEqual(["# /work/b", "b", "# /work/a", "a"]);
+  });
+
+  it("uses a repository's root as the folder", () => {
+    const rows = sessionRows([
+      fakeSession(1, { name: "a", cwd: "/work/app/src", repo: { root: "/work/app" } as never }),
+      fakeSession(2, { name: "b", cwd: "/work/app/docs", repo: { root: "/work/app" } as never }),
+    ]);
+    expect(rows.every((r) => r.kind === "session")).toBe(true);
+  });
+
+  it("shows no heading for one folder on this computer", () => {
     expect(sessionRows(fleet(2)).every((r) => r.kind === "session")).toBe(true);
   });
 
+  it("indents a helper under its starter, and not a session another one started in a window", () => {
+    const rows = sessionRows([
+      fakeSession(1, { name: "main" }),
+      fakeSession(2, {
+        name: "helper",
+        helper: true,
+        startedBy: sid(1) as never,
+        startedByName: "main" as never,
+      }),
+      fakeSession(3, {
+        name: "window",
+        startedBy: sid(1) as never,
+        startedByName: "main" as never,
+      }),
+    ]);
+    expect(names(rows)).toEqual(["main", "  helper", "window"]);
+    const helper = rows.find((r) => r.kind === "session" && r.session.name === "helper");
+    expect(helper?.kind === "session" && helper.lasts).toEqual([true]);
+  });
+
+  it("keeps a helper the person started at the top level, in its own folder", () => {
+    const rows = sessionRows([
+      fakeSession(1, { name: "main", cwd: "/work/a" }),
+      fakeSession(2, { name: "notes", helper: true, cwd: "/work/b" }),
+    ]);
+    expect(names(rows)).toEqual(["# /work/a", "main", "# /work/b", "notes"]);
+  });
+
+  it("lists a helper in its own folder when it works away from its starter", () => {
+    const rows = sessionRows([
+      fakeSession(1, { name: "main", cwd: "/work/a" }),
+      fakeSession(2, { name: "far", helper: true, startedBy: sid(1) as never, cwd: "/work/b" }),
+    ]);
+    expect(names(rows)).toEqual(["# /work/a", "main", "# /work/b", "far"]);
+  });
+
   it("keeps the tree's last-child marks", () => {
-    const rows = sessionRows(fleet(6)).filter((r) => r.kind === "session");
-    const job7 = rows.find((r) => r.kind === "session" && r.session.id === sid(6));
-    expect(job7?.kind === "session" && job7.lasts).toEqual([false, true]);
+    const rows = sessionRows(fleet(14)).filter((r) => r.kind === "session");
+    const job9 = rows.find((r) => r.kind === "session" && r.session.name === "job-9");
+    expect(job9?.kind === "session" && job9.lasts).toEqual([false, true]);
   });
 });
 
 describe("words", () => {
-  it("says the status text when there is one", () => {
+  it("says one word, and the status text only when you must act", () => {
     expect(stateText(fleet(2)[1] as never)).toBe("waiting for permission: pnpm test --filter api");
-    expect(stateText(fleet(2)[0] as never)).toBe("working · reviewing api/auth");
+    expect(stateText(fleet(2)[0] as never)).toBe("working");
+    expect(stateText(fleet(2)[0] as never, undefined, true)).toBe("working · reviewing api/auth");
     expect(stateText(fakeSession(1, { unreadCount: 1 }))).toBe("waking up · 1 unread");
     expect(stateText(fakeSession(1))).toBe("idle");
+    expect(
+      stateText(fakeSession(1, { unreadCount: 1, wakeable: false, awaitsFirstMessage: true })),
+    ).toBe("waits for its first message · 1 unread");
   });
 
   it("says how long ago", () => {

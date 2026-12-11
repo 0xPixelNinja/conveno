@@ -5,8 +5,8 @@
  *
  * No Ink or React in here: the store imports it.
  */
-import type { ConvenoClient } from "@conveno/core";
-import type { PairStatus } from "@conveno/protocol";
+import { type ConvenoClient, ConvenoError } from "@conveno/core";
+import { type PairStatus, RpcErrorCode } from "@conveno/protocol";
 import { PAIR_POLL_MS, PAIR_TIMEOUT_MS } from "../devices.js";
 
 type Client = Pick<ConvenoClient, "devices.pair" | "devices.pairStatus" | "devices.pairConfirm">;
@@ -48,7 +48,12 @@ export async function startPair(
   let s: PairStatus = await client["devices.pair"]({ role: opts.role ?? "invite" });
   current.set(client, s.pairingId);
   while (now() < started + PAIR_TIMEOUT_MS) {
-    if (s.state === "failed") throw new Error(s.error ?? "The pairing failed.");
+    if (s.state === "failed") {
+      if (s.reason === "device_limit") {
+        throw new ConvenoError(RpcErrorCode.Conflict, s.error ?? "", "device_limit");
+      }
+      throw new Error(s.error ?? "The pairing failed.");
+    }
     if (s.state === "done") throw new Error("That pairing already finished.");
     if (s.state === "waiting") opts.onStatus?.(s);
     if (s.state === "confirm" && s.sas) {

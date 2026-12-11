@@ -11,6 +11,12 @@ export const RELAY_CIPHERTEXT_MAX_CHARS = 512 * 1024;
 export const RELAY_PAIR_DATA_MAX_CHARS = 16 * 1024;
 /** Most device ids a `ready` frame lists. */
 export const RELAY_MAX_DEVICES = 64;
+/**
+ * How many computers a free account links. The account service sends the limit that applies in
+ * the access token's `mdv` claim; a token without it gets this for `free` and
+ * `RELAY_MAX_DEVICES` for `pro`.
+ */
+export const FREE_MAX_DEVICES = 2;
 /** Most entries a device list may have (256 adds, each revoked at most once). */
 export const RELAY_MAX_LIST_ENTRIES = 512;
 
@@ -97,6 +103,12 @@ export const RelayEnvelope = z.object({
   enc: RelayKey32,
   ciphertext: Base64.min(1).max(RELAY_CIPHERTEXT_MAX_CHARS),
   sig: RelaySig,
+  /**
+   * Not signed. The relay sends it only to a connected recipient and never stores it; for one
+   * that is offline it is dropped. The recipient does not ack it. An older relay ignores the
+   * field and queues the envelope as usual.
+   */
+  eph: z.literal(true).optional(),
 });
 
 /** Device to relay: the envelope is processed; the relay drops it from the queue. */
@@ -140,6 +152,8 @@ export const RelayError = z.object({
   message: z.string().max(1_000),
   /** With `upgrade_required`: the oldest client version the relay accepts. */
   minVersion: z.string().min(1).max(64).optional(),
+  /** With `device_limit`: how many computers the account may link. */
+  maxDevices: z.number().int().min(1).max(RELAY_MAX_DEVICES).optional(),
 });
 
 export const RelayFrame = z.discriminatedUnion("t", [
@@ -171,6 +185,7 @@ export type RelayError = z.infer<typeof RelayError>;
 export const RELAY_ERROR_CODES = [
   "unauthorized",
   "token_expired",
+  /** No longer sent: a free account connects, up to its device limit. Older relays sent it. */
   "plan_required",
   "bad_frame",
   "bad_hello",
@@ -182,6 +197,13 @@ export const RELAY_ERROR_CODES = [
   "too_large",
   "unknown_device",
   "too_many_devices",
+  /** A free account sent its day's envelopes; the cap resets at midnight UTC. */
+  "daily_limit",
+  /**
+   * The account's plan links fewer computers than this one would make. The frame's `maxDevices`
+   * says how many. Existing computers keep working; only a new one is refused.
+   */
+  "device_limit",
   /** The stored device list revokes this device. */
   "device_revoked",
   /** The access token's `did` is not the device id in `hello`. */
@@ -202,14 +224,22 @@ export type RelayErrorCode = (typeof RELAY_ERROR_CODES)[number];
 
 export const RELAY_MAX_PUBLISHED_SESSIONS = 200;
 
-/** A session as published to the owner's other devices. Process ids stay on their machine. */
+/**
+ * A session as published to the owner's other devices. Process ids stay on their machine, and so
+ * do needs: only `waiting` says the session waits for the person there.
+ */
 export const PublishedSession = Session.omit({
   pid: true,
   hostPid: true,
   hostPids: true,
   nativeId: true,
+  needsYou: true,
+  startedByName: true,
+  waitingForYou: true,
 }).extend({
   name: SessionName,
+  /** It waits for the person on its own computer. Nothing about the question is sent. */
+  waiting: z.literal(true).optional(),
 });
 export type PublishedSession = z.infer<typeof PublishedSession>;
 

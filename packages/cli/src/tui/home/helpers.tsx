@@ -3,7 +3,7 @@ import { Box } from "ink";
 import { useEffect, useState } from "react";
 import type { AppActions } from "../contract.js";
 import { useKeys } from "../kit/index.js";
-import { Keys, Lead, type ListRow, PickList, Quiet, useRoom } from "./parts.js";
+import { Keys, Lede, type ListRow, PickList, Quiet, useRoom } from "./parts.js";
 
 export interface HelperDownloadsProps {
   actions: Pick<AppActions, "getExtras" | "setHelpers">;
@@ -63,7 +63,7 @@ export function HelperDownloadsScreen({
   }
   return (
     <Box flexDirection="column" width={room.width}>
-      <Lead>Let Conveno download what helpers need?</Lead>
+      <Lede>Let Conveno download what helpers need?</Lede>
       <Quiet>
         Claude Code and Codex need a small add-on to run as helpers. When this is on, Conveno
         downloads it the first time you start one. It needs Node.js.

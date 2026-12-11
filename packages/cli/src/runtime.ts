@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { createTheme, type Theme } from "@conveno/brand";
 import { connect } from "@conveno/client";
 import {
+  createUsage,
   dataDir,
   defaultIsAlive,
   type Launcher,
@@ -22,6 +23,7 @@ import type { Ctx } from "./ctx.js";
 import { PromptCancelled } from "./fmt.js";
 import { readAllStdin } from "./hook-entry.js";
 import { type ShimIo, windowsCmdShimOnPath, windowsConvenoIsThisInstall } from "./shim.js";
+import { VERSION } from "./version.js";
 
 /**
  * Path of the daemon's entry script: `daemon.js`, built next to `bin.js` in this package's dist.
@@ -259,5 +261,6 @@ export function createRuntimeCtx(): Ctx {
     // The MCP SDK is large; only `conveno mcp` needs it.
     runMcp: async (o) => (await import("@conveno/mcp")).runStdio(o),
     hookTimeoutMs: 2_000,
+    usage: createUsage({ dataDir: dir, env, now: () => new Date(), version: VERSION }),
   };
 }

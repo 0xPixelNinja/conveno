@@ -29,15 +29,19 @@ Date.now = () => NOW;
 
 const ROWS = 18;
 const ago = (min: number): string => new Date(NOW - min * 60_000).toISOString();
-const by = (n: number): Session["id"] => sid(n) as Session["id"];
+const startedBy = (n: number, name: string): Partial<Session> => ({
+  helper: true,
+  deliveryTier: "acp",
+  spawned: true,
+  startedBy: sid(n) as Session["id"],
+  startedByName: name as never,
+});
 
 const sessions: Session[] = [
   fakeSession(1, {
-    name: "boss",
-    isOrchestrator: true,
+    name: "main",
     status: "busy",
     statusText: "planning the work",
-    model: "opus · high",
     cwd: "/code/shop",
     startedAt: ago(42),
   }),
@@ -46,9 +50,7 @@ const sessions: Session[] = [
     name: "api",
     status: "busy",
     statusText: "fixing auth tests",
-    model: "gpt-5 · high",
-    spawned: true,
-    spawnedBy: by(1),
+    ...startedBy(1, "main"),
     startedAt: ago(31),
   }),
   fakeSession(3, {
@@ -56,18 +58,14 @@ const sessions: Session[] = [
     name: "login-page",
     status: "busy",
     statusText: "building the form",
-    model: "kimi-k2",
-    spawned: true,
-    spawnedBy: by(1),
+    ...startedBy(1, "main"),
     startedAt: ago(29),
   }),
   fakeSession(4, {
     cli: "antigravity",
     name: "styles",
     unreadCount: 1,
-    model: "gemini-3",
-    spawned: true,
-    spawnedBy: by(1),
+    ...startedBy(1, "main"),
     startedAt: ago(12),
   }),
   fakeSession(5, {
@@ -75,17 +73,16 @@ const sessions: Session[] = [
     name: "docs",
     status: "waiting_on_question",
     statusText: "waiting for you: publish now?",
-    model: "grok-4",
     cwd: "/code/docs",
     startedAt: ago(55),
   }),
 ];
 
 const lines = [
-  'Claude Code (boss) → Codex (api) "fix the failing auth tests"',
-  'Claude Code (boss) → OpenCode (login-page) "build the login form"',
-  'Codex (api) → Claude Code (boss) "2 of 3 fixed, one to go"',
-  'Claude Code (boss) → Antigravity (styles) "match the new colours"',
+  'Claude Code (main) → Codex (api) "fix the failing auth tests"',
+  'Claude Code (main) → OpenCode (login-page) "build the login form"',
+  'Codex (api) → Claude Code (main) "2 of 3 fixed, one to go"',
+  'Claude Code (main) → Antigravity (styles) "match the new colours"',
   "Antigravity (styles) woke up",
 ];
 const activity: ActivityEntry[] = lines.map((text, i) => ({
@@ -126,7 +123,7 @@ async function draw(columns: number): Promise<string> {
 }
 
 const ALT =
-  "The Conveno home screen in a terminal. Claude Code session boss is the lead and is planning the work. Under it, Codex api and OpenCode login-page are working and Antigravity styles is waking up. Grok Build docs is waiting for you, in amber, asking: publish now? An activity box below lists the messages the sessions sent each other.";
+  "The Conveno home screen in a terminal. Claude Code session main is planning the work. Under it, Codex api and OpenCode login-page, helpers it started, are working and Antigravity styles is waking up. Grok Build docs is waiting for you, in amber, asking: publish now? An activity box below lists the messages the sessions sent each other.";
 
 function svg(frame: string, page: "light" | "dark"): string {
   const cells = parse(frame);

@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  CLOCK_DRIFT_MS,
+  clockJumped,
   evaluateLiveness,
   HEARTBEAT_INTERVAL_MS,
   OFFLINE_AFTER_MS,
@@ -43,5 +45,32 @@ describe("evaluateLiveness", () => {
   it("maps verdicts to status", () => {
     expect(statusAfterLiveness("busy", { alive: true })).toBe("busy");
     expect(statusAfterLiveness("busy", { alive: false, reason: "host_dead" })).toBe("offline");
+  });
+});
+
+describe("clockJumped", () => {
+  const SWEEP = 15_000;
+  const at = (wallMs: number, monoMs: number) => ({ wallMs, monoMs });
+  it("is false for a normal sweep", () => {
+    expect(clockJumped(at(0, 0), at(15_000, 15_000), SWEEP)).toBe(false);
+    expect(clockJumped(at(0, 0), at(16_000, 15_500), SWEEP)).toBe(false);
+  });
+  it("is true after a sleep: the wall clock ran, the monotonic clock did not", () => {
+    expect(clockJumped(at(0, 0), at(20 * 60_000, 15_000), SWEEP)).toBe(true);
+  });
+  it("is true for a clock step forward without a sleep", () => {
+    expect(clockJumped(at(0, 0), at(5 * 60_000, 15_000), SWEEP)).toBe(true);
+  });
+  it("is true for a clock step back", () => {
+    expect(clockJumped(at(100_000, 0), at(60_000, 15_000), SWEEP)).toBe(true);
+  });
+  it("is true for a sweep that ran very late, so nobody is judged on it", () => {
+    expect(
+      clockJumped(
+        at(0, 0),
+        at(2 * SWEEP + CLOCK_DRIFT_MS + 1, 2 * SWEEP + CLOCK_DRIFT_MS + 1),
+        SWEEP,
+      ),
+    ).toBe(true);
   });
 });

@@ -39,7 +39,7 @@ import {
 /**
  * Replays every case of packages/protocol/fixtures/account-api through the client, with a fake
  * fetch that checks the request the client sends against the fixture and answers with the
- * fixture's response. The account server's own tests check that the real Worker gives the same
+ * fixture's response. The account server's own tests check that the real Helper gives the same
  * answers, so the two sides cannot drift apart. A case with no entry in `behaviour` fails.
  */
 

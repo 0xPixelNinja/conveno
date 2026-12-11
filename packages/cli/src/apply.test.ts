@@ -5,9 +5,12 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   ApplyError,
   applyChanges,
+  leftEmptyContainer,
   mirrored,
   type PlannedChange,
+  presentChanges,
   realIo,
+  restoreEntry,
   StaleError,
   StoppedError,
   type WriteIo,
@@ -184,6 +187,41 @@ describe("applyChanges is all or nothing", () => {
     expect((await readdir(c.home)).filter((n) => n.endsWith(".tmp"))).toEqual([]);
   });
 
+  it("plans the rest again when the tool's own command changed another planned file", async () => {
+    // `claude mcp add` also moves an old setting into a new ~/.claude/settings.json.
+    const c = await make();
+    const a = plan(c, ".claude.json", '{"a":1}', '{"a":2}');
+    const b = plan(c, "settings.json", null, '{"hooks":1}');
+    a.installed = true;
+    a.change.viaCommand = ["claude", "mcp", "add"];
+    await writeFile(a.change.path, a.change.before ?? "");
+    c.exec = async () => {
+      await writeFile(a.change.path, '{"a":2}');
+      await writeFile(b.change.path, '{"migrated":true}');
+      return { code: 0, stdout: "" };
+    };
+    let replans = 0;
+    const applied = await applyChanges(c, [a, b], {
+      replan: async () => {
+        replans++;
+        const fresh = plan(c, "settings.json", '{"migrated":true}', '{"migrated":true,"hooks":1}');
+        return [fresh];
+      },
+    });
+    expect(replans).toBe(1);
+    expect(await readFile(b.change.path, "utf8")).toBe('{"migrated":true,"hooks":1}');
+    expect(await readFile(a.change.path, "utf8")).toBe('{"a":2}');
+    expect(applied.how.map((h) => h.via)).toEqual(["command", "file"]);
+  });
+
+  it("still fails as changed when nothing the tool ran explains it", async () => {
+    const c = await make();
+    const b = plan(c, "settings.json", null, '{"hooks":1}');
+    await writeFile(b.change.path, "{}");
+    const err = await applyChanges(c, [b], { replan: async () => [b] }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(StaleError);
+  });
+
   it("removes a folder left empty by a deleted file, and keeps one with other files", async () => {
     const c = await make();
     const mk = (dir: string, name: string): PlannedChange => ({
@@ -209,6 +247,25 @@ describe("applyChanges is all or nothing", () => {
     await applyChanges(c, [mk("empty", "a"), mk("empty", "b"), mk("shared", "a")]);
     expect(existsSync(join(c.home, "empty"))).toBe(false);
     expect(existsSync(join(c.home, "shared", "theirs"))).toBe(true);
+  });
+
+  it("takes away the empty folder of a file that a later setup already moved away", async () => {
+    const c = await make();
+    const file = join(c.home, "plugins", "conveno.js");
+    await mkdir(dirname(file), { recursive: true });
+    const entry = {
+      cli: "opencode",
+      path: file,
+      backup: null,
+      description: "x",
+      pruneEmptyDir: true,
+    };
+    expect(await restoreEntry(c.home, entry as never)).toBe("gone");
+    expect(existsSync(join(c.home, "plugins"))).toBe(false);
+    // A file the setup replaced (it has a backup) leaves its folder alone.
+    await mkdir(dirname(file), { recursive: true });
+    await restoreEntry(c.home, { ...entry, backup: "b" } as never);
+    expect(existsSync(join(c.home, "plugins"))).toBe(true);
   });
 
   it("climbs as many empty folders as asked, and stops at one that is not empty", async () => {
@@ -327,5 +384,41 @@ describe("applyChanges is all or nothing", () => {
     expect(err.rolledBack).toBe(true);
     expect(await readFile(a.change.path, "utf8")).toBe("1");
     expect(await readFile(b.change.path, "utf8")).toBe("edited");
+  });
+});
+
+describe("leftEmptyContainer", () => {
+  it("spots an empty mcpServers that the plan dropped", () => {
+    expect(leftEmptyContainer('{"a":1,"mcpServers":{}}', '{"a":1}')).toBe(true);
+  });
+
+  it("leaves other differences and kept containers alone", () => {
+    expect(leftEmptyContainer('{"a":1,"mcpServers":{}}', '{"a":2}')).toBe(false);
+    expect(leftEmptyContainer('{"mcpServers":{}}', '{"mcpServers":{}}')).toBe(false);
+    expect(leftEmptyContainer('{"mcpServers":{"x":{}}}', "{}")).toBe(false);
+    expect(leftEmptyContainer("not json", "{}")).toBe(false);
+  });
+});
+
+describe("presentChanges", () => {
+  const item = (before: string | null, after: string): PlannedChange => ({
+    cli: "claude",
+    installed: true,
+    change: { component: "hooks", kind: "add", path: "/h/f.js", before, after, description: "d" },
+  });
+
+  it("sums up a long new file in one line instead of printing it", async () => {
+    const c = await testCtx();
+    presentChanges(c, [item(null, Array.from({ length: 200 }, (_, i) => `line ${i}`).join("\n"))]);
+    expect(c.outText()).toContain("A new file of 200 lines");
+    expect(c.outText()).not.toContain("line 150");
+    await c.cleanup();
+  });
+
+  it("still shows a short new file in full", async () => {
+    const c = await testCtx();
+    presentChanges(c, [item(null, "a\nb")]);
+    expect(c.outText()).toContain("+b");
+    await c.cleanup();
   });
 });

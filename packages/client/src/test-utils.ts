@@ -20,14 +20,13 @@ import {
 export const TOKEN = "test-token-123";
 const NOW = "2026-11-27T09:30:00.000Z";
 
-export const sessionFixture = (overrides: Record<string, unknown> = {}) => ({
+const sessionFixture = (overrides: Record<string, unknown> = {}) => ({
   id: newSessionId(),
   name: "claude@repo-1",
   cli: "claude",
   deviceId: newDeviceId(),
   cwd: "/home/u/repo",
   status: "idle",
-  isOrchestrator: false,
   deliveryTier: "inbox",
   spawnDepth: 0,
   startedAt: NOW,
@@ -180,9 +179,17 @@ export async function startFakeServer(): Promise<FakeServer> {
           );
         } else if (req.method === "session.heartbeat") {
           send(makeResult(req.id, { lastSeenAt: NOW }));
-        } else if (req.method === "orchestrator.claim") {
+        } else if (req.method === "helper.stop") {
           send(
-            makeError(req.id, RpcErrorCode.Conflict, "Another session holds the role.", {
+            makeError(
+              req.id,
+              RpcErrorCode.PermissionRequired,
+              "planner isn't a helper you started. The user can stop it in Conveno.",
+            ),
+          );
+        } else if (req.method === "devices.revoke") {
+          send(
+            makeError(req.id, RpcErrorCode.Conflict, "The device list changed.", {
               reason: "list_conflict",
             }),
           );
@@ -193,8 +200,13 @@ export async function startFakeServer(): Promise<FakeServer> {
           send(makeResult(req.id, { subscribed: ["session.updated"] }));
           send(
             makeEventNotification({
-              event: "orchestrator.changed",
-              data: { orchestrator: null, previous: null },
+              event: "needs.answered",
+              data: {
+                sessionId: newSessionId(),
+                id: "q-1",
+                answer: { optionId: "yes" },
+                via: "box",
+              },
             }),
           );
         } else {

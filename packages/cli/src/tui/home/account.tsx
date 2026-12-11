@@ -164,14 +164,16 @@ export function AccountScreen({ store, deps, onBack }: AccountProps) {
         <>
           <Text {...k.ink}>You're signed in.</Text>
           <Quiet>{`Plan: ${planText(account)}`}</Quiet>
-          {trial ? <Quiet>Try Pro free for 14 days to link your other computers.</Quiet> : null}
+          {trial ? (
+            <Quiet>Free links 2 computers. Try Pro free for 14 days to link more.</Quiet>
+          ) : null}
         </>
       ) : (
         <>
           <Text {...k.ink}>You're not signed in.</Text>
           <Quiet>
-            Conveno works without an account. Sign in to try Pro free for 14 days and link your
-            other computers.
+            Conveno works without an account. Sign in to link 2 computers free, or try Pro free for
+            14 days to link more.
           </Quiet>
         </>
       )}

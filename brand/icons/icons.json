@@ -1,5 +1,5 @@
 {
-  "_usage": "Inline or sprite only. Files in svg/ and svg16/ use currentColor and --cv-point (points default to currentColor; orchestrator*, status-orchestrator and tier-live* default to --cv-entry), so opened as <img> they render black with a black point. For <img> contexts (READMEs, docs) use svg-ink/light or svg-ink/dark: same icons with ink #111B28 / #E4EAF1 and the point baked in (ink, except orchestrator*, status-orchestrator and tier-live*, which use the entry blue #2346D9 / #8CA6FF). svg-ink/<mode>/<name>.svg is 24 px, <name>-16.svg is the 16 px version. CLI chips are 20 px and up only.",
+  "_usage": "Inline or sprite only. Files in svg/ and svg16/ use currentColor and --cv-point (points default to currentColor; orchestrator*, status-orchestrator and tier-live* default to --cv-entry), so opened as <img> they render black with a black point. For <img> contexts (READMEs, docs) use svg-ink/light or svg-ink/dark: same icons with ink #111B28 / #E4EAF1 and the point baked in (ink, except lead*, status-orchestrator and tier-live*, which use the entry blue #2346D9 / #8CA6FF). svg-ink/<mode>/<name>.svg is 24 px, <name>-16.svg is the 16 px version. CLI chips are 20 px and up only.",
   "session": {
     "meaning": "One CLI session: the c, a spine with two entries (its record).",
     "tags": [
@@ -32,7 +32,7 @@
     "tuned16": false
   },
   "orchestrator": {
-    "meaning": "The orchestrator: the mark itself (c with the point in its opening).",
+    "meaning": "The lead: the mark itself (c with the point in its opening).",
     "tags": [
       "orchestrator",
       "lead",
@@ -48,7 +48,7 @@
     "tuned16": true
   },
   "orchestrator-solid": {
-    "meaning": "Orchestrator held: this session holds the orchestrator role.",
+    "meaning": "Lead held: this session holds the lead role.",
     "tags": [
       "orchestrator",
       "held",
@@ -65,7 +65,7 @@
     "tuned16": false
   },
   "orchestrator-claim": {
-    "meaning": "Claim the orchestrator: an arrow into the open slot, no point yet.",
+    "meaning": "Claim the lead: an arrow into the open slot, no point yet.",
     "tags": [
       "orchestrator",
       "claim",
@@ -427,7 +427,7 @@
     "tuned16": true
   },
   "status-orchestrator": {
-    "meaning": "Orchestrator: the one blue status. A small c with the point.",
+    "meaning": "Lead: the one blue status. A small c with the point.",
     "tags": [
       "status",
       "orchestrator",

@@ -1,4 +1,5 @@
 /** The app: the onboarding or home, whichever the entry picked, and the mouse and theme around them. */
+import type { EventEmitter } from "node:events";
 import { useApp, useInput, useStdin } from "ink";
 import { useEffect, useRef, useState } from "react";
 import type { Ctx } from "../ctx.js";
@@ -7,6 +8,7 @@ import type { Start } from "./entry.js";
 import { createHomeDeps, type HomeDeps } from "./home/deps.js";
 import { Home } from "./home/Home.js";
 import { DialogProvider, type Ticker, TickerProvider } from "./kit/index.js";
+import { joinSplitKeys } from "./kit/split-keys.js";
 import { MouseHub, MouseParser } from "./mouse.js";
 import { createOnboardingDeps, Onboarding, type OnboardingDeps } from "./onboarding/index.js";
 import { MouseProvider, ThemeProvider, type UiTheme } from "./ui.js";
@@ -48,7 +50,13 @@ export function App(props: AppProps) {
 
 function Shell({ ctx, store, start, mouse, onQuit, size, homeDeps, onboardingDeps }: AppProps) {
   const { exit } = useApp();
-  const { stdin } = useStdin();
+  const stdinApi = useStdin();
+  const { stdin } = stdinApi;
+  // A key whose bytes arrive apart (slow link) is joined, not typed as "[B". The emitter is
+  // Ink's own, not in its public types.
+  const keys = (stdinApi as unknown as { internal_eventEmitter?: EventEmitter })
+    .internal_eventEmitter;
+  useEffect(() => (keys ? joinSplitKeys(keys) : undefined), [keys]);
   const stdinRef = useRef(stdin);
   stdinRef.current = stdin;
   // Without a hub from outside (tests), read mouse reports from the same stream Ink reads.

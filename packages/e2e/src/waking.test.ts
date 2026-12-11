@@ -3,7 +3,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { claudeAdapter } from "@conveno/adapter-claude";
 import { codexAdapter } from "@conveno/adapter-codex";
-import { type ConvenoClient, ORCHESTRATOR_TASK_NOTICE } from "@conveno/core";
+import { type ConvenoClient, peerNotice } from "@conveno/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   cliClient,
@@ -34,10 +34,10 @@ const claudeContinue = (json: StopJson): string => {
   return json.hookSpecificOutput?.additionalContext ?? "";
 };
 
-describe("waking: the lead hands work to workers", () => {
+describe("waking: a message from another session continues a busy turn", () => {
   let t: TestEnv;
   let daemon: DaemonProc;
-  let orch: FakeSession;
+  let peer: FakeSession;
   let worker: FakeSession;
   let codex: FakeSession;
   let client: ConvenoClient;
@@ -45,66 +45,48 @@ describe("waking: the lead hands work to workers", () => {
   beforeAll(async () => {
     t = await makeEnv();
     daemon = await startDaemonProc(t);
-    orch = await startFakeSession(t, "claude", makeRepo(t, "orch"));
+    peer = await startFakeSession(t, "claude", makeRepo(t, "peer"));
     worker = await startFakeSession(t, "claude", makeRepo(t, "worker"));
     codex = await startFakeSession(t, "codex", makeRepo(t, "codexw"));
     client = await cliClient(t, "adapter");
-    await orch.call("orchestrate");
   });
 
   afterAll(async () => {
     await client?.close();
-    await Promise.all([orch?.close(), worker?.close(), codex?.close()]);
+    await Promise.all([peer?.close(), worker?.close(), codex?.close()]);
     await daemon?.stop();
     if (t) await removeEnv(t);
   });
 
-  it("a busy Claude worker continues with the task at the end of its turn", async () => {
+  it("a busy Claude session continues with the message at the end of its turn", async () => {
     const name = nameOf((await worker.call("whoami")).text);
     const ctx = { client, hostPid: worker.hostPid };
-    // A person typed a prompt: the worker is busy.
+    // A person typed a prompt: the session is busy.
     expect((await claudeAdapter.hook("UserPromptSubmit", {}, ctx)).stdout).toBe("");
-    const sent = await orch.call("send", { to: name, text: "run the parser tests" });
+    const sent = await peer.call("send", { to: name, text: "run the parser tests" });
     expect(sent.text).toContain(name);
 
     const out = await claudeAdapter.hook("Stop", { stop_hook_active: false }, ctx);
     const text = claudeContinue(JSON.parse(out.stdout) as StopJson);
     expect(text).toContain("run the parser tests");
-    expect(text).toContain(ORCHESTRATOR_TASK_NOTICE);
+    expect(text).toContain(peerNotice(nameOf((await peer.call("whoami")).text)));
     expect(text).toContain("Conveno started this turn");
 
     // Nothing left: the next Stop lets the turn end.
     expect((await claudeAdapter.hook("Stop", { stop_hook_active: true }, ctx)).stdout).toBe("");
-    const listed = await orch.call("list_sessions");
+    const listed = await peer.call("list_sessions");
     expect(listed.text).toMatch(new RegExp(`${name}\\s.*idle`));
   });
 
-  it("a Codex worker continues at the end of its turn, even with stop_hook_active", async () => {
+  it("a Codex session continues at the end of its turn, even with stop_hook_active", async () => {
     const name = nameOf((await codex.call("whoami")).text);
     const ctx = { client, hostPid: codex.hostPid };
     await codexAdapter.hook("UserPromptSubmit", {}, ctx);
-    await orch.call("send", { to: name, text: "codex task" });
+    await peer.call("send", { to: name, text: "codex task" });
     const out = await codexAdapter.hook("Stop", { stop_hook_active: true }, ctx);
     const json = JSON.parse(out.stdout) as StopJson;
     expect(json.decision).toBe("block");
     expect(json.reason).toContain("codex task");
-  });
-
-  it("a peer's message also continues the turn, framed as information and not from the user", async () => {
-    const peer = await startFakeSession(t, "claude", makeRepo(t, "peer"));
-    const other = await startFakeSession(t, "claude", makeRepo(t, "other"));
-    try {
-      const name = nameOf((await other.call("whoami")).text);
-      const ctx = { client, hostPid: other.hostPid };
-      await claudeAdapter.hook("UserPromptSubmit", {}, ctx);
-      await peer.call("send", { to: name, text: "fyi only" });
-      const json = JSON.parse((await claudeAdapter.hook("Stop", {}, ctx)).stdout) as StopJson;
-      const text = claudeContinue(json);
-      expect(text).toContain("fyi only");
-      expect(text).not.toContain(ORCHESTRATOR_TASK_NOTICE);
-    } finally {
-      await Promise.all([peer.close(), other.close()]);
-    }
   });
 });
 
@@ -115,7 +97,7 @@ describe.skipIf(process.platform === "win32")(
   () => {
     let t: TestEnv;
     let daemon: DaemonProc;
-    let orch: FakeSession;
+    let peer: FakeSession;
     let worker: FakeSession;
     let client: ConvenoClient;
     let outFile: string;
@@ -125,7 +107,7 @@ describe.skipIf(process.platform === "win32")(
     beforeAll(async () => {
       t = await makeEnv();
       daemon = await startDaemonProc(t);
-      orch = await startFakeSession(t, "claude", makeRepo(t, "orch"));
+      peer = await startFakeSession(t, "claude", makeRepo(t, "peer"));
       outFile = join(t.root, "listen.out");
       trigger = join(t.root, "listen.trigger");
       pidFile = join(t.root, "listen.pid");
@@ -137,12 +119,11 @@ describe.skipIf(process.platform === "win32")(
         FAKE_SH_OUT: outFile,
       });
       client = await cliClient(t, "adapter");
-      await orch.call("orchestrate");
     });
 
     afterAll(async () => {
       await client?.close();
-      await Promise.all([orch?.close(), worker?.close()]);
+      await Promise.all([peer?.close(), worker?.close()]);
       await daemon?.stop();
       if (t) await removeEnv(t);
     });
@@ -166,20 +147,20 @@ describe.skipIf(process.platform === "win32")(
       }
     };
 
-    it("wakes an idle worker with exit code 2 and the task on stderr", async () => {
+    it("wakes an idle session with exit code 2 and the message on stderr", async () => {
       const name = nameOf((await worker.call("whoami")).text);
       await arm();
       // Armed and waiting: nothing happens while no work is there.
       await sleep(1_500);
       expect(done()).toBeFalsy();
-      await orch.call("send", { to: name, text: "wake and build" });
+      await peer.call("send", { to: name, text: "wake and build" });
       const code = await waitFor("the listener to exit", done, 20_000);
       expect(code).toBe("2");
       const err = readFileSync(`${outFile}.err`, "utf8");
       expect(err).toContain("wake and build");
-      expect(err).toContain(ORCHESTRATOR_TASK_NOTICE);
+      expect(err).toContain(peerNotice(nameOf((await peer.call("whoami")).text)));
       expect(readFileSync(outFile, "utf8")).toBe("");
-      // The wake made the worker busy; the Stop of that turn makes it idle again.
+      // The wake made the helper busy; the Stop of that turn makes it idle again.
       const ctx = { client, hostPid: worker.hostPid };
       expect((await claudeAdapter.hook("Stop", {}, ctx)).stdout).toBe("");
     });

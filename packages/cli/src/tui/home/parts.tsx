@@ -177,7 +177,7 @@ export function PickList({
 }
 
 /** The bold line a step opens with: the question it asks or what it is doing. */
-export function Lead({ children }: { children: ReactNode }) {
+export function Lede({ children }: { children: ReactNode }) {
   const k = useKit();
   const room = useDialogRoom();
   return (
@@ -187,7 +187,7 @@ export function Lead({ children }: { children: ReactNode }) {
   );
 }
 
-/** A quiet line or two under the lead. */
+/** A quiet line or two under the lede. */
 export function Quiet({ children }: { children: ReactNode }) {
   const k = useKit();
   const room = useDialogRoom();

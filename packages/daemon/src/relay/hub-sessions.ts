@@ -4,7 +4,10 @@ import type { RelayHub } from "./hub.js";
 import { member } from "./hub-chain.js";
 import { sendPayload } from "./hub-envelopes.js";
 
-/** Remote sessions not republished for this many publish periods are dropped. */
+/**
+ * Remote sessions not republished for this many keep-alive periods are dropped. A computer that
+ * goes offline is dropped at once by its presence frame, so this only covers a silent peer.
+ */
 const REMOTE_EXPIRY_PERIODS = 3;
 
 /** A device name as the first part of a remote session name: `[a-z0-9][a-z0-9._-]{0,23}`. */
@@ -30,32 +33,54 @@ export interface RemoteDevice {
   receivedAt: number;
 }
 
-/** Called by the daemon whenever a local session changed. Publishes shortly after. */
+/**
+ * Called by the daemon whenever a local session changed. Bursts are coalesced; the list goes out
+ * after the debounce, and only if it differs from the last one sent.
+ */
 export function sessionsChanged(hub: RelayHub): void {
   if (!hub.linkReady || hub.publishTimer) return;
   hub.publishTimer = setTimeout(() => {
     hub.publishTimer = undefined;
-    publishAll(hub);
-  }, 300);
+    const now = listPayload(hub);
+    if (JSON.stringify(now) !== hub.lastPublished) publishAll(hub);
+  }, hub.changeDebounceMs);
   hub.publishTimer.unref();
 }
 
-export function publishTo(hub: RelayHub, deviceId: DeviceId): void {
+/** What peers see of this computer: its name and its published sessions. */
+function listPayload(hub: RelayHub): { deviceName: string; sessions: PublishedSession[] } {
   const sessions: PublishedSession[] = hub.o.host
     .localSessions()
     .filter((s) => !s.remote)
     .map((s) => {
-      const { pid: _p, hostPid: _h, hostPids: _hs, remote: _r, deviceName: _d, ...rest } = s;
-      // Other devices know this machine by its relay device id.
-      return { ...rest, deviceId: hub.identity.deviceId } as PublishedSession;
+      const {
+        pid: _p,
+        hostPid: _h,
+        hostPids: _hs,
+        remote: _r,
+        deviceName: _d,
+        needsYou,
+        startedByName: _n,
+        waitingForYou: _w,
+        ...rest
+      } = s;
+      // Other devices know this machine by its relay device id. A need never leaves this
+      // computer; only the fact that the session waits for the person does.
+      return {
+        ...rest,
+        deviceId: hub.identity.deviceId,
+        ...(needsYou && needsYou.length > 0 ? { waiting: true as const } : {}),
+      } as PublishedSession;
     });
+  return { deviceName: hub.deviceName(), sessions };
+}
+
+export function publishTo(hub: RelayHub, deviceId: DeviceId): void {
+  const list = listPayload(hub);
+  hub.lastPublished = JSON.stringify(list);
   hub.publishSeq = Math.max(hub.publishSeq + 1, hub.ms());
-  sendPayload(hub, deviceId, {
-    type: "sessions",
-    deviceName: hub.deviceName(),
-    seq: hub.publishSeq,
-    sessions,
-  });
+  // Ephemeral: the list is sent again on every connect, change and keep-alive.
+  sendPayload(hub, deviceId, { type: "sessions", seq: hub.publishSeq, ...list }, true);
 }
 
 export function publishAll(hub: RelayHub): void {
@@ -64,7 +89,7 @@ export function publishAll(hub: RelayHub): void {
 }
 
 export function expireRemote(hub: RelayHub): void {
-  const cutoff = hub.ms() - REMOTE_EXPIRY_PERIODS * hub.publishMs;
+  const cutoff = hub.ms() - REMOTE_EXPIRY_PERIODS * hub.keepAliveMs;
   for (const [id, r] of hub.remote) if (r.receivedAt < cutoff) hub.remote.delete(id);
 }
 
@@ -80,18 +105,27 @@ export function remoteSessions(
   for (const [deviceId, r] of hub.remote) {
     if (!member(hub, deviceId)) continue;
     const device = hub.chainState?.members.get(deviceId)?.name ?? r.deviceName;
+    const names = new Map(r.sessions.map((s) => [s.id, s.name]));
     for (const s of r.sessions) {
       if (filter.cli && s.cli !== filter.cli) continue;
       const root = s.repo?.root;
       if (filter.repo && root !== filter.repo && baseName(root ?? s.cwd) !== filter.repo) continue;
+      const { waiting, ...rest } = s as PublishedSession & { needsYou?: unknown };
+      const { needsYou, ...shown } = rest as typeof rest & { needsYou?: unknown };
+      const startedByName = s.startedBy ? names.get(s.startedBy) : undefined;
       out.push({
-        ...s,
+        ...shown,
         id: hub.state.alias(deviceId, s.id),
         name: remoteSessionName(s.name, device),
         deviceId,
         remote: true,
         deviceName: device,
-      });
+        ...(s.startedBy ? { startedBy: hub.state.alias(deviceId, s.startedBy) } : {}),
+        ...(startedByName ? { startedByName: remoteSessionName(startedByName, device) } : {}),
+        ...(waiting || (Array.isArray(needsYou) && needsYou.length > 0)
+          ? { waitingForYou: true as const }
+          : {}),
+      } as Session);
     }
   }
   return out;
@@ -126,6 +160,8 @@ export function unreachable(hub: RelayHub, to: string): Unreachable | undefined 
   if (!hub.online.has(found.deviceId)) return { why: "offline", computer: found.name };
   return undefined;
 }
+
+export const DAILY_LIMIT_TEXT = "Daily message limit reached. Resets at midnight UTC.";
 
 export const relayDownMessage = (computer: string): string =>
   `Can't reach ${computer} right now, so the message wasn't sent. Try again when it's back online.`;

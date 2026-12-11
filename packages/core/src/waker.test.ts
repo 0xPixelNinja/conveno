@@ -9,7 +9,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { ConvenoClient } from "./client.js";
 import { ConvenoError } from "./errors.js";
 import { requeueEntries } from "./mailbox.js";
-import { NOT_FROM_USER_NOTICE } from "./message-format.js";
+import { peerNotice } from "./message-format.js";
 import { textMessage } from "./test-utils.js";
 import { runWaker, waitForWake } from "./waker.js";
 
@@ -17,7 +17,6 @@ type Wake = TurnDelivery & { superseded: boolean };
 const idle = (over: Partial<Wake> = {}): Wake => ({
   messages: [],
   remaining: 0,
-  orchestrator: null,
   superseded: false,
   ...over,
 });
@@ -73,7 +72,7 @@ describe("waitForWake", () => {
     expect(r.batch.remaining).toBe(2);
     expect(r.batch.text).toContain("Conveno started this turn");
     expect(r.batch.text).toContain("2 more wait");
-    expect(r.batch.text).toContain(NOT_FROM_USER_NOTICE);
+    expect(r.batch.text).toContain(peerNotice(m.fromName ?? "conveno"));
     expect(f.listening()).toBe(false);
   });
 

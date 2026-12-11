@@ -1,7 +1,7 @@
 // The onboarding's state and its reducer. Pure: the screens dispatch, the runner in the component
 // does the work through OnboardingDeps and dispatches what happened.
 import type { CliKind } from "@conveno/protocol";
-import type { WorkerAccess } from "../../worker-access.js";
+import type { WorkerAccess } from "../../helper-access.js";
 import { installQuestion, MISSING_TEXT, updateQuestion } from "./copy.js";
 import type { StepResult, ToolInfo } from "./deps.js";
 
@@ -9,7 +9,6 @@ type Step =
   | "welcome"
   | "tools"
   | "remove"
-  | "lead"
   | "question"
   | "access"
   | "working"
@@ -59,8 +58,7 @@ export interface State {
   tools: ToolInfo[] | null;
   signedIn: boolean;
   picked: CliKind[];
-  lead?: CliKind;
-  /** What background workers may do. Saved when the work is done. */
+  /** What background helpers may do. Saved when the work is done. */
   access: WorkerAccess;
   /** Tools left out because the person said no to installing them. */
   dropped: CliKind[];
@@ -79,7 +77,7 @@ export interface State {
   notice?: string;
   signedInNow: boolean;
   runningTools: CliKind[];
-  /** The "Getting workers ready" row. Absent when there is nothing to download. */
+  /** The "Getting helpers ready" row. Absent when there is nothing to download. */
   workers?: { state: "working" | "done" | "skipped"; log: string[] };
   /** The person pressed ctrl+c during setup: the card says it is stopping. */
   stopping: boolean;
@@ -99,7 +97,6 @@ export type Action =
   | { type: "submitTools" }
   | { type: "backToTools" }
   | { type: "confirmRemove"; yes: boolean }
-  | { type: "chooseLead"; cli: CliKind }
   | { type: "answer"; yes: boolean }
   | { type: "back" }
   | { type: "rowStart"; cli: CliKind }
@@ -112,7 +109,6 @@ export type Action =
   | { type: "rowSlow"; cli: CliKind }
   | { type: "rowSkipped"; cli: CliKind }
   | { type: "stopping" }
-  | { type: "leadAgain"; mode: "retry" | "another" }
   | { type: "toggleDetails" }
   | { type: "continue" }
   | { type: "signInStart" }
@@ -156,7 +152,7 @@ const toolOf = (s: State, cli: CliKind): ToolInfo | undefined =>
 const usable = (t: ToolInfo | undefined): boolean => Boolean(t && (t.installed || t.installable));
 
 /** The picked tools that are going to be set up, in list order. */
-export function activeTools(s: State): ToolInfo[] {
+function activeTools(s: State): ToolInfo[] {
   return (s.tools ?? []).filter(
     (t) => s.picked.includes(t.cli) && usable(t) && !s.dropped.includes(t.cli),
   );
@@ -184,8 +180,6 @@ export const didSomething = (s: State): boolean => s.rows.some((r) => r.state ==
 
 export const settled = (s: State): boolean =>
   s.rows.every((r) => r.state === "done" || r.state === "skipped");
-
-export const hasFailed = (s: State): boolean => s.rows.some((r) => r.state === "failed");
 
 function buildQuestions(s: State): Question[] {
   const tools = activeTools(s);
@@ -277,7 +271,7 @@ function buildRows(s: State): Row[] {
   return rows;
 }
 
-/** Leave the questions: ask what workers may do, or send the person back when nothing is left. */
+/** Leave the questions: ask what helpers may do, or send the person back when nothing is left. */
 function startWorking(s: State): State {
   if (buildRows(s).length === 0) {
     return { ...s, step: "tools", notice: "Pick a tool to go on." };
@@ -288,15 +282,11 @@ function startWorking(s: State): State {
 
 /** Set up the rows. */
 function runRows(s: State): State {
-  const active = activeTools(s);
-  // A lead exists only when the person was asked. If their pick was dropped, the first one left leads.
-  const lead = s.lead && active.some((t) => t.cli === s.lead) ? s.lead : s.lead && active[0]?.cli;
-  const next = { ...s, ...(lead ? { lead } : {}) };
-  const rows = buildRows(next);
+  const rows = buildRows(s);
   if (rows.length === 0) {
     return { ...s, step: "tools", notice: "Pick a tool to go on." };
   }
-  const { notice: _n, ...rest } = next;
+  const { notice: _n, ...rest } = s;
   return { ...rest, step: "working", rows, showDetails: false };
 }
 
@@ -305,20 +295,6 @@ function toQuestions(s: State): State {
   const { notice: _n, ...rest } = s;
   if (questions.length === 0) return startWorking({ ...rest, questions, qIndex: 0 });
   return { ...rest, step: "question", questions, qIndex: 0 };
-}
-
-function afterTools(s: State): State {
-  const active = activeTools(s);
-  if (active.length >= 2) {
-    const lead =
-      s.lead && active.some((t) => t.cli === s.lead)
-        ? s.lead
-        : (active.find((t) => t.cli === "claude") ?? active[0])?.cli;
-    const { notice: _n, ...rest } = s;
-    return { ...rest, step: "lead", ...(lead ? { lead } : {}) };
-  }
-  const { lead: _l, ...rest } = s;
-  return toQuestions(rest);
 }
 
 const patchRow = (s: State, cli: CliKind, f: (r: Row) => Row): State => ({
@@ -335,14 +311,20 @@ const pushLog = (r: Row, lines: string[]): Row => ({
 export function reduce(s: State, a: Action): State {
   switch (a.type) {
     case "loaded": {
-      // The first setup starts with nothing ticked. A later one ticks what was chosen before,
-      // unless the person already ticked something while the tools were being looked up.
+      // The first setup starts with nothing ticked. A later one ticks what was chosen before and
+      // what is already connected (a saved choice that lost a tool must not turn adding one into
+      // removing the others), unless the person already ticked something while the tools were
+      // being looked up.
       const known = new Set(a.tools.map((t) => t.cli));
+      const before =
+        a.chosen.length === 0
+          ? []
+          : [...new Set([...a.chosen, ...a.tools.filter((t) => t.connected).map((t) => t.cli)])];
       const loaded: State = {
         ...s,
         tools: a.tools,
         signedIn: a.signedIn,
-        picked: s.touched ? s.picked : a.chosen.filter((c) => known.has(c)),
+        picked: s.touched ? s.picked : before.filter((c) => known.has(c)),
         pendingSubmit: false,
         ...(a.access ? { access: a.access } : {}),
       };
@@ -362,7 +344,7 @@ export function reduce(s: State, a: Action): State {
       // The tools are still being looked up: wait for them, then go on by itself.
       if (!s.tools) return { ...rest, pendingSubmit: true };
       if (removedTools(rest).length > 0) return { ...rest, step: "remove" };
-      return afterTools({ ...rest, dropped: [], answers: {} });
+      return toQuestions({ ...rest, dropped: [], answers: {} });
     }
     case "backToTools": {
       const { notice: _n, workers: _w, ...rest } = s;
@@ -379,9 +361,7 @@ export function reduce(s: State, a: Action): State {
       };
     }
     case "confirmRemove":
-      return a.yes ? afterTools({ ...s, dropped: [], answers: {} }) : { ...s, step: "tools" };
-    case "chooseLead":
-      return toQuestions({ ...s, lead: a.cli, dropped: [], answers: {} });
+      return a.yes ? toQuestions({ ...s, dropped: [], answers: {} }) : { ...s, step: "tools" };
     case "answer": {
       const q = s.questions[s.qIndex];
       if (!q) return s;
@@ -407,22 +387,16 @@ export function reduce(s: State, a: Action): State {
           return s.start === "welcome" ? { ...rest, step: "welcome" } : s;
         case "remove":
           return { ...rest, step: "tools" };
-        case "lead":
-          return { ...rest, step: "tools" };
         case "question": {
           if (s.qIndex > 0) {
             // A "no" to an install drops its tool and its questions; going back asks again.
             return toQuestionsAt(rest, s.qIndex - 1);
           }
-          return activeTools(rest).length >= 2
-            ? { ...rest, step: "lead" }
-            : { ...rest, step: "tools" };
+          return { ...rest, step: "tools" };
         }
         case "access": {
           if (s.questions.length > 0) return toQuestionsAt(rest, s.questions.length - 1);
-          return activeTools(rest).length >= 2
-            ? { ...rest, step: "lead" }
-            : { ...rest, step: "tools" };
+          return { ...rest, step: "tools" };
         }
         default:
           return s;
@@ -505,35 +479,6 @@ export function reduce(s: State, a: Action): State {
       });
     case "stopping":
       return { ...s, stopping: true };
-    case "leadAgain": {
-      // The lead did not connect. Try it once more, or hand the lead to a tool that did.
-      if (a.mode === "another") {
-        const next = connectedRows(s).find((r) => r.cli !== s.lead)?.cli;
-        const { lead: _l, ...rest } = s;
-        return {
-          ...rest,
-          ...(next ? { lead: next } : {}),
-          step: "lead",
-          rows: [],
-          questions: [],
-          qIndex: 0,
-          answers: {},
-          dropped: [],
-          showDetails: false,
-          runningTools: [],
-        };
-      }
-      return {
-        ...s,
-        step: "working",
-        showDetails: false,
-        rows: s.rows.map((r) => {
-          if (r.cli !== s.lead || r.state === "done") return r;
-          const { reason: _r, slow: _s, ...rest } = r;
-          return { ...rest, state: "waiting", note: "waiting" };
-        }),
-      };
-    }
     case "toggleDetails":
       return { ...s, showDetails: !s.showDetails };
     case "continue": {
@@ -594,47 +539,14 @@ function toQuestionsAt(s: State, index: number): State {
   return { ...next, step: "question", questions, qIndex: Math.min(index, questions.length - 1) };
 }
 
-/** The person picked a lead, and that tool did not end up connected. */
-export function leadLost(s: State): boolean {
-  if (!s.lead || !didSomething(s)) return false;
-  return !connectedRows(s).some((r) => r.cli === s.lead);
-}
-
-/** Text of the finish screen's "try this" line. */
-export function lastLead(s: State): CliKind | undefined {
-  const done = connectedRows(s).map((r) => r.cli);
-  if (s.lead && done.includes(s.lead)) return s.lead;
-  return done[0];
-}
-
 /* ---------- progress ---------- */
 
 /** A group of screens in the progress list. `remove` counts as `tools`, `question` as `questions`. */
-export type Stage =
-  | "welcome"
-  | "tools"
-  | "lead"
-  | "questions"
-  | "access"
-  | "working"
-  | "account"
-  | "finish";
-
-export const STAGE_LABELS: Record<Stage, string> = {
-  welcome: "Welcome",
-  tools: "Your tools",
-  lead: "Who leads",
-  questions: "Questions",
-  access: "Workers",
-  working: "Setting up",
-  account: "Other computers",
-  finish: "Done",
-};
+export type Stage = "welcome" | "tools" | "questions" | "access" | "working" | "account" | "finish";
 
 const STAGE_ORDER: readonly Stage[] = [
   "welcome",
   "tools",
-  "lead",
   "questions",
   "access",
   "working",
@@ -656,17 +568,18 @@ export function progress(s: State): { stages: Stage[]; index: number } {
   // count (the tools and the sign-in arrive while they read the welcome): only what they ticked
   // themselves counts, and the other computers step is assumed. From then on it is what it is.
   const decided = past("tools");
-  const ticked = s.touched
-    ? (s.tools ?? []).filter((t) => s.picked.includes(t.cli) && (t.installed || t.installable))
-    : [];
   const has: Record<Stage, boolean> = {
     welcome: s.start === "welcome",
     tools: true,
-    // Assumed until they leave the list, so ticking tools never changes the count on screen.
-    lead: current === "lead" || (decided ? s.lead !== undefined : true),
     questions:
       current === "questions" ||
-      (past("lead") ? s.questions.length > 0 : decided && buildQuestions(s).length > 0),
+      (past("questions")
+        ? s.questions.length > 0
+        : decided
+          ? buildQuestions(s).length > 0
+          : // A tool that asks something (Codex's approval) will bring a question, ticked or not,
+            // so the total does not jump when the list is left.
+            (s.tools ?? []).some((t) => t.installed && t.options.length > 0)),
     access: true,
     working: true,
     account: current === "account" || !decided || !s.signedIn || s.signedInNow,
