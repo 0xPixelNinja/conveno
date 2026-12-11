@@ -1,9 +1,9 @@
-<!-- source: README.md sha256:8bd5623ca772ad1e149a3fef4de5a17014bfae504e5d6e82a204b9e054051108 synced: 2026-12-08 -->
+<!-- source: README.md sha256:09a1da6e0dd43b2bc193cd002dd462885f0afbad379997bdd32b6359a25943f2 synced: 2026-12-11 -->
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-poster-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-poster-narrow-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="brand/assets/readme-poster-dark.svg">
-  <img alt="Conveno. Chega de ser o mensageiro. Suas sessões de programação com IA trocam mensagens entre si." src="brand/assets/readme-poster-light.svg" width="100%">
+  <img alt="Conveno. Chega de ser o mensageiro. Suas sessões de programação com IA trocam mensagens entre si. Uma lista de sessões: Claude Code, Codex e OpenCode estão trabalhando; Antigravity acordou; Grok Build precisa de você." src="brand/assets/readme-poster-light.svg" width="100%">
 </picture>
 
 <p align="center">Pare de copiar mensagens entre suas sessões de programação com IA. O Conveno faz suas sessões do Claude Code, Codex, OpenCode, Antigravity e Grok Build trocarem mensagens entre si. Qualquer sessão pode escrever para outra e acordá-la, e você só entra quando uma delas pede.</p>
@@ -63,7 +63,7 @@ Na primeira execução, ele pergunta quais ferramentas você quer conectar. Depo
 
 ### Todas as sessões em uma tela
 
-A tela inicial lista todas as sessões com o que cada uma está fazendo, agrupadas por pasta, com os auxiliares que uma sessão iniciou logo abaixo dela. Uma sessão que precisa de você fica âmbar, e a barra superior conta quantas são. Selecione-a para ler a pergunta e responder, ou pressione espaço para ver no que ela está trabalhando. Quando um auxiliar faz uma pergunta ou pede permissão para algo, ela aparece aqui e espera por você. Só você pode responder. A pergunta também aparece na janela da sessão que iniciou o auxiliar.
+A tela inicial lista todas as sessões com o que cada uma está fazendo, agrupadas por computador e depois por pasta, com os auxiliares que uma sessão iniciou logo abaixo dela. Uma sessão que precisa de você fica âmbar, e a barra superior conta quantas são. Selecione-a para ler a pergunta e responder, ou pressione espaço para ver no que ela está trabalhando. Quando um auxiliar faz uma pergunta ou pede permissão para algo, ela aparece aqui e espera por você. Só você pode responder. A pergunta também aparece na janela da sessão que iniciou o auxiliar.
 
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-home-narrow-dark.svg">
@@ -80,7 +80,7 @@ Pressione `n`, escolha uma ferramenta e dê a ela uma tarefa. Ela começa como a
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-helper-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-helper-narrow-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="brand/assets/readme-helper-dark.svg">
-  <img alt="Iniciando um auxiliar a partir da tela inicial do Conveno. Uma caixa de diálogo pede que você confira os detalhes: uma sessão do Codex em ~/code/shop, em segundo plano, com permissão para ler e editar, e a tarefa: escrever testes para o carrinho." src="brand/assets/readme-helper-light.svg">
+  <img alt="Iniciando um auxiliar a partir da tela inicial do Conveno. Uma caixa de diálogo pede que você confira os detalhes: uma sessão do Codex em ~/code/shop, em segundo plano, com permissão para editar, e a tarefa: escrever testes para o carrinho." src="brand/assets/readme-helper-light.svg">
 </picture>
 
 ### Outros computadores
@@ -118,16 +118,26 @@ Você continua usando cada ferramenta como hoje. O [compat.json](packages/core/s
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-diagram-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-diagram-narrow-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="brand/assets/readme-diagram-dark.svg">
-  <img alt="Neste computador, cinco sessões (Claude Code, Codex, OpenCode, Antigravity e Grok Build) se conectam cada uma por MCP ao serviço do Conveno, que roda em segundo plano, mantém a lista de sessões, guarda as mensagens até serem lidas, acorda sessões ociosas e inicia auxiliares. Até você vincular outro computador, nada sai deste. Depois que vincula, o serviço também se conecta, por meio de um relay, ao serviço do Conveno do outro computador, e as mensagens entre eles são criptografadas de ponta a ponta." src="brand/assets/readme-diagram-light.svg" width="100%">
+  <img alt="Como o Conveno funciona. Neste computador, cinco sessões (Claude Code, Codex, OpenCode, Antigravity e Grok Build) se conectam cada uma por MCP ao serviço do Conveno, que roda em segundo plano, mantém a lista de sessões, guarda as mensagens até serem lidas, acorda sessões ociosas e inicia auxiliares. Até você vincular outro computador, nada sai deste. Depois que vincula, o serviço também se conecta, por meio de um relay, ao serviço do Conveno do outro computador. As mensagens entre computadores são criptografadas de ponta a ponta e o relay não consegue lê-las." src="brand/assets/readme-diagram-light.svg" width="100%">
 </picture>
 
-A configuração adiciona o servidor MCP do Conveno a cada ferramenta. Quando uma sessão começa, a ferramenta dela inicia esse servidor, que se conecta ao serviço do Conveno: um processo em segundo plano no seu computador, alcançado por um socket local que só o seu usuário consegue abrir. Por MCP, cada sessão recebe ferramentas como `list_sessions`, `send`, `inbox`, `spawn_session` e `stop_helper`. O serviço mantém a lista de sessões, guarda cada mensagem até ela ser lida e acorda sessões ociosas da maneira que a tabela acima descreve. Os auxiliares que rodam em segundo plano são controlados pelo [Agent Client Protocol](https://agentclientprotocol.com). Até você vincular outro computador, nada sai do seu.
+A configuração adiciona o servidor MCP do Conveno a cada ferramenta. Quando uma sessão começa, a ferramenta dela inicia esse servidor, que se conecta ao serviço do Conveno: um processo em segundo plano no seu computador, alcançado por um socket local que só o seu usuário consegue abrir. Por MCP, cada sessão recebe ferramentas como `list_sessions`, `send`, `inbox`, `spawn_session` e `stop_helper`. O serviço mantém a lista de sessões, guarda cada mensagem até ela ser lida e acorda sessões ociosas da maneira que a tabela acima descreve. Os auxiliares que rodam em segundo plano são controlados pelo [Agent Client Protocol](https://agentclientprotocol.com). Até você vincular outro computador, nenhuma mensagem sai do seu.
 
 Quando você vincula computadores, o serviço também se conecta a um relay. Cada mensagem é selada para o computador a que se destina (HPKE com X25519 e ChaCha20-Poly1305, assinada com Ed25519). O relay vê qual computador envia para qual, quando e quanto. Ele não consegue ver o que a mensagem diz nem para qual sessão ela vai. Um computador só entra depois que você digita os códigos que os dois computadores mostram um ao outro. O [PROTOCOL.md](packages/protocol/PROTOCOL.md) tem os detalhes.
 
 ## Privacidade
 
-O Conveno nunca lê os logins nem as chaves de API das suas ferramentas. Ele envia alguns dados de uso anônimos; `DO_NOT_TRACK=1` ou `CONVENO_TELEMETRY=0` desativa isso (veja a [política de privacidade](https://conveno.dev/privacy#usage-data)). Uma vez por dia, ele pergunta ao npm qual é o número da versão mais recente; `CONVENO_NO_UPDATE_CHECK=1` desativa isso. `conveno uninstall` para o serviço e remove tudo o que a configuração adicionou às suas ferramentas, e `npm uninstall -g @conveno/cli` remove em seguida o próprio Conveno. Para relatar um problema de segurança, veja [SECURITY.md](SECURITY.md).
+O Conveno nunca lê os logins nem as chaves de API das suas ferramentas. Ele envia alguns dados de uso anônimos (veja abaixo). Uma vez por dia, ele pergunta ao npm qual é o número da versão mais recente; `CONVENO_NO_UPDATE_CHECK=1` desativa isso. `conveno uninstall` para o serviço e remove tudo o que a configuração adicionou às suas ferramentas, e `npm uninstall -g @conveno/cli` remove em seguida o próprio Conveno. Para relatar um problema de segurança, veja [SECURITY.md](SECURITY.md).
+
+## Dados de uso
+
+O Conveno envia alguns números anônimos para que a gente veja o que corrigir. Nada é enviado até o Conveno mostrar a você a linha dos termos uma vez: no fim da configuração ou, se você nunca rodou a configuração, depois do seu primeiro comando ou quando você fecha o app.
+
+O que é enviado: versão do Conveno, sistema (macOS, Linux ou Windows), tipo de CPU, versão principal do Node.js, canal de lançamento, um id aleatório que muda todo mês, quais ferramentas tiveram uma sessão, contagens aproximadas em faixas (o máximo de sessões abertas ao mesmo tempo, mensagens, auxiliares) do último dia em que você usou o Conveno, se você está conectado e em qual plano, se você abriu o app, como a configuração terminou e quanto tempo levou, que você desinstalou e se deu certo, e, para uma falha conhecida, um código curto, de qual parte do Conveno ela veio e qual ferramenta estava envolvida.
+
+O que nunca é enviado: mensagens, nomes de sessões, pastas, caminhos de arquivos, nomes de modelos, nomes de host ou de usuário, ids de conta, textos de erro ou qualquer coisa das suas ferramentas.
+
+Para desativar, defina `DO_NOT_TRACK=1` ou `CONVENO_TELEMETRY=0`. Também fica desativado em CI. Defina também onde as suas ferramentas de IA são iniciadas, para que todas as partes do Conveno vejam a configuração. Um Conveno em execução para de enviar assim que um comando ou uma sessão de IA iniciados com essa configuração se conectam a ele. Para ver o que seria enviado sem enviar, defina `CONVENO_TELEMETRY_DEBUG=1`; o serviço em segundo plano grava essas linhas no arquivo de log dele. Mais detalhes na [política de privacidade](https://conveno.dev/privacy#usage-data).
 
 ## Status
 

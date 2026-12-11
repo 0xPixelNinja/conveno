@@ -2,7 +2,7 @@
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-poster-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-poster-narrow-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="brand/assets/readme-poster-dark.svg">
-  <img alt="Conveno. Stop being the messenger. Your AI coding sessions message each other." src="brand/assets/readme-poster-light.svg" width="100%">
+  <img alt="Conveno. Stop being the messenger. Your AI coding sessions message each other. A session list: Claude Code, Codex and OpenCode are working; Antigravity woke up; Grok Build needs you." src="brand/assets/readme-poster-light.svg" width="100%">
 </picture>
 
 <p align="center">Stop copying messages between your AI coding sessions. Conveno lets your Claude Code, Codex, OpenCode, Antigravity and Grok Build sessions message each other. Any session can send to any other and wake it, and you step in only when one of them asks you something.</p>
@@ -62,7 +62,7 @@ The first run asks which tools you want to connect. Then it connects each one an
 
 ### Every session on one screen
 
-Home lists every session with what it is doing, grouped by folder, with the helpers a session started underneath it. A session that needs you turns amber, and the top bar counts how many do. Select it to read its question and answer, or press space to see what it is working on. When a helper asks a question or wants permission for something, it shows up here and waits for you. Only you can answer. The question also appears in the window of the session that started the helper.
+Home lists every session with what it is doing, grouped by computer, then by folder, with the helpers a session started underneath it. A session that needs you turns amber, and the top bar counts how many do. Select it to read its question and answer, or press space to see what it is working on. When a helper asks a question or wants permission for something, it shows up here and waits for you. Only you can answer. The question also appears in the window of the session that started the helper.
 
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-home-narrow-dark.svg">
@@ -79,7 +79,7 @@ Press `n`, pick a tool and give it a task. It starts as a helper, a background s
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-helper-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-helper-narrow-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="brand/assets/readme-helper-dark.svg">
-  <img alt="Starting a helper from the Conveno home screen. A dialog asks you to check the details: a Codex session in ~/code/shop, in the background, allowed to read and edit, with the task: write tests for the cart." src="brand/assets/readme-helper-light.svg">
+  <img alt="Starting a helper from the Conveno home screen. A dialog asks you to check the details: a Codex session in ~/code/shop, in the background, allowed to edit, with the task: write tests for the cart." src="brand/assets/readme-helper-light.svg">
 </picture>
 
 ### Other computers
@@ -117,7 +117,7 @@ You keep using each tool as you do now. [compat.json](packages/core/src/compat.j
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-diagram-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-diagram-narrow-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="brand/assets/readme-diagram-dark.svg">
-  <img alt="On this computer, five sessions (Claude Code, Codex, OpenCode, Antigravity and Grok Build) each connect over MCP to the Conveno service, which runs in the background, keeps the session list, holds messages until they are read, wakes idle sessions and starts helpers. Until you link another computer, nothing leaves this one. Once you do, the service also connects through a relay to the Conveno service on the other computer, and messages between them are encrypted end to end." src="brand/assets/readme-diagram-light.svg" width="100%">
+  <img alt="How Conveno works. On this computer, five sessions (Claude Code, Codex, OpenCode, Antigravity and Grok Build) each connect over MCP to the Conveno service, which runs in the background, keeps the session list, holds messages until they are read, wakes idle sessions and starts helpers. Until you link another computer, nothing leaves this one. Once you do, the service also connects through a relay to the Conveno service on the other computer. Messages between computers are encrypted end to end and the relay can't read them." src="brand/assets/readme-diagram-light.svg" width="100%">
 </picture>
 
 Setup adds Conveno's MCP server to each tool. When a session starts, its tool launches that server, which connects to the Conveno service: a background process on your computer, reached through a local socket that only your user can open. Over MCP, each session gets tools such as `list_sessions`, `send`, `inbox`, `spawn_session` and `stop_helper`. The service keeps the session list, holds each message until it is read and wakes idle sessions in the way the table above describes. Helpers that run in the background are driven over the [Agent Client Protocol](https://agentclientprotocol.com). Until you link another computer, no message leaves yours.
