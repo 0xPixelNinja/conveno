@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- A Codex helper started in its own window gets the name it was given, instead of an automatic one, and the start no longer reports a false timeout.
+- A closed Codex window no longer leaves a session stuck at "working".
+- When a helper's window really does fail to start, Conveno only says it closed the window if it did.
+
 ## 0.2.6-rc.8 (2026-12-11)
 
 ### Added

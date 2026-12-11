@@ -16,6 +16,8 @@ export interface SpawnRecord {
   spawnedBy?: string;
   /** The first task, when the CLI gets it as its first prompt (not as a message). */
   task?: string;
+  /** The folder the session was started in. */
+  cwd?: string;
   /** The process whose descendants the new session is: the terminal runner, or the ACP host. */
   pid?: number;
   startedAt: string;
@@ -70,6 +72,7 @@ export function readSpawnRecord(path: string): SpawnRecord | undefined {
       startedAt: o.startedAt,
       ...(typeof o.spawnedBy === "string" ? { spawnedBy: o.spawnedBy } : {}),
       ...(typeof o.task === "string" ? { task: o.task } : {}),
+      ...(typeof o.cwd === "string" ? { cwd: o.cwd } : {}),
       ...(typeof o.pid === "number" ? { pid: o.pid } : {}),
       ...(o.acp === true ? { acp: true } : {}),
       ...(typeof o.sessionId === "string" ? { sessionId: o.sessionId } : {}),

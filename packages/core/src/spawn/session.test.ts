@@ -134,7 +134,7 @@ describe("spawnSession", () => {
       title: "api-helper",
     });
     const rec = readSpawnRecord(spawnRecordPath(join(root, "data"), "api-helper"));
-    expect(rec).toMatchObject({ name: "api-helper", cli: "claude" });
+    expect(rec).toMatchObject({ name: "api-helper", cli: "claude", cwd: "/home/u/p" });
     expect(rec?.acp).toBeUndefined();
   });
 
@@ -360,6 +360,27 @@ describe("spawnSession", () => {
         ),
       ).rejects.toThrow(/Conveno closed it/);
       expect(kill).toHaveBeenCalledWith(555);
+    });
+
+    it("does not say it closed a window whose runner was already gone", async () => {
+      registerAs = () => undefined;
+      const kill = vi.fn();
+      let t = 0;
+      const err = await spawnSession(
+        deps({
+          env: { TMUX: "1" },
+          which: (n) => (n === "claude" || n === "tmux" ? `/bin/${n}` : undefined),
+          killProcess: kill,
+          isAlive: (pid) => pid !== 555,
+          now: () => (t += 20_000),
+          launchTerminal: async () => {
+            updateSpawnRecord(spawnRecordPath(join(root, "data"), "gone"), { pid: 555 });
+          },
+        }),
+        req({ window: true, name: "gone", task: "x", timeoutMs: 30_000 }),
+      ).catch((e: unknown) => e);
+      expect(kill).not.toHaveBeenCalled();
+      expect((err as Error).message).not.toMatch(/Conveno closed it/);
     });
 
     it("stops a background helper that never registers and points at its log", async () => {

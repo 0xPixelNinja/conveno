@@ -280,6 +280,7 @@ export async function spawnSession(deps: SpawnDeps, req: SpawnRequest): Promise<
     name,
     cli,
     startedAt: new Date(deps.now()).toISOString(),
+    cwd,
     ...(req.requester ? { spawnedBy: req.requester.id } : {}),
     // A window that gets its task as a message has it in its mail already.
     ...(task !== undefined && !viaMessage ? { task } : {}),
@@ -379,15 +380,22 @@ export async function spawnSession(deps: SpawnDeps, req: SpawnRequest): Promise<
   if (typeof session === "string") {
     // End what this spawn started: the process it launched, and for a terminal the runner the
     // window stamped into the record, so a timeout leaves no CLI running in a window nobody
-    // answers. A terminal that has not opened yet has no pid, and there is nothing to end.
+    // answers. A terminal that has not opened yet, or whose runner is gone, has nothing to end.
     const rec = readSpawnRecord(recordPath);
-    const pids = new Set([run?.pid, rec?.pid, rec?.agentPid]);
-    for (const pid of pids) if (pid !== undefined) deps.killProcess(pid);
+    const live = [...new Set([run?.pid, rec?.pid, rec?.agentPid])].filter(
+      (pid): pid is number => pid !== undefined && deps.isAlive(pid),
+    );
+    for (const pid of live) deps.killProcess(pid);
     cleanup(recordPath);
     const reason = logPath ? failureReason(logPath, logStart) : undefined;
     const where = logPath ? `The output is in ${logPath}.` : undefined;
+    const closing = window
+      ? live.length > 0
+        ? " Conveno closed it."
+        : " Conveno could not find its window to close it: close it yourself."
+      : "";
     throw new SpawnError(
-      reason ? `${session} ${reason}` : session,
+      reason ? `${session}${closing} ${reason}` : `${session}${closing}`,
       reason && /authentication required|sign.?in|log.?in|credential/i.test(reason)
         ? `Sign in to ${cli} on its own first (run ${cli} and sign in), then spawn again.${where ? ` ${where}` : ""}`
         : where,
@@ -470,7 +478,7 @@ async function waitForRegistration(
       return `${w.cli} did not register within ${Math.round(timeout / 1000)} s.${
         w.run
           ? ""
-          : " It may have been waiting for you in the new terminal, for example to sign in or trust the folder. Conveno closed it."
+          : " It may have been waiting for you in the new terminal, for example to sign in or trust the folder."
       }`;
     }
     await deps.sleep(250);
