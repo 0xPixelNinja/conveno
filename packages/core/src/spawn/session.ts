@@ -389,10 +389,12 @@ export async function spawnSession(deps: SpawnDeps, req: SpawnRequest): Promise<
     cleanup(recordPath);
     const reason = logPath ? failureReason(logPath, logStart) : undefined;
     const where = logPath ? `The output is in ${logPath}.` : undefined;
+    // Windows Terminal keeps a tab whose process was ended open, and Codex's shared server may
+    // finish a turn the window started: only the person can close the window.
     const closing = window
       ? live.length > 0
-        ? " Conveno closed it."
-        : " Conveno could not find its window to close it: close it yourself."
+        ? " Conveno ended it. Close its window if it is still open."
+        : " Close its window yourself."
       : "";
     throw new SpawnError(
       reason ? `${session}${closing} ${reason}` : `${session}${closing}`,

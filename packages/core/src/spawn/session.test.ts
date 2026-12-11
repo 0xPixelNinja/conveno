@@ -340,7 +340,7 @@ describe("spawnSession", () => {
       expect(readSpawnRecord(spawnRecordPath(join(root, "data"), "slow"))).toBeUndefined();
     });
 
-    it("ends the process a terminal started when it never registers", async () => {
+    it("ends a terminal's process that never registers and tells the person to close the window", async () => {
       registerAs = () => undefined;
       const kill = vi.fn();
       let t = 0;
@@ -358,7 +358,7 @@ describe("spawnSession", () => {
           }),
           req({ window: true, name: "stray", task: "x", timeoutMs: 30_000 }),
         ),
-      ).rejects.toThrow(/Conveno closed it/);
+      ).rejects.toThrow(/Close its window/);
       expect(kill).toHaveBeenCalledWith(555);
     });
 
@@ -380,7 +380,7 @@ describe("spawnSession", () => {
         req({ window: true, name: "gone", task: "x", timeoutMs: 30_000 }),
       ).catch((e: unknown) => e);
       expect(kill).not.toHaveBeenCalled();
-      expect((err as Error).message).not.toMatch(/Conveno closed it/);
+      expect((err as Error).message).not.toMatch(/ended it/);
     });
 
     it("stops a background helper that never registers and points at its log", async () => {

@@ -142,7 +142,14 @@ export function syncObserved(daemon: Daemon): void {
           .map((r) => r.nativeId as string),
       ),
     ].sort();
-    const online = rows.filter((r) => r.cli === cli && r.status !== "offline").length;
+    // A session whose window closed while its host (Codex's shared server) runs on still counts:
+    // that server is where the next window, a spawned one too, shows up.
+    const online = rows.filter(
+      (r) =>
+        r.cli === cli &&
+        (r.status !== "offline" ||
+          (r.retiredAt === undefined && r.hostPid !== undefined && daemon.isAlive(r.hostPid))),
+    ).length;
     const key = `${online}\n${ids.join("\n")}`;
     if (daemon.observedWatch.get(cli) === key) continue;
     daemon.observedWatch.set(cli, key);

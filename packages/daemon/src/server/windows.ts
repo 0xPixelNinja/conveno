@@ -4,17 +4,8 @@
 // session of its own, keyed by its thread id, that Conveno can wake before its first prompt.
 
 import { existsSync } from "node:fs";
-import {
-  activeSpawnRecords,
-  baseName,
-  ConvenoError,
-  detectRepo,
-  generateSessionName,
-  type OpenedThread,
-  PENDING_GRACE_MS,
-  type SpawnRecord,
-} from "@conveno/core";
-import { type CliKind, RpcErrorCode, SessionId } from "@conveno/protocol";
+import { baseName, detectRepo, generateSessionName, type OpenedThread } from "@conveno/core";
+import type { CliKind } from "@conveno/protocol";
 import type { SessionRow } from "../store.js";
 import { merge } from "./binding.js";
 import type { Daemon } from "./context.js";
@@ -25,7 +16,9 @@ import {
   isRetired,
   namesTaken,
   register,
+  registerSpawnedWindow,
   samePath,
+  spawnedWindow,
   windowGone,
 } from "./sessions.js";
 import { daemonWake } from "./wake.js";
@@ -153,72 +146,15 @@ async function settle(daemon: Daemon, cli: CliKind, cwd: string): Promise<void> 
       const repo = found.root ? { root: found.root } : undefined;
       // It may have been claimed or closed while the folder was looked at.
       if (!daemon.windows.has(id) || holders(daemon, cli, id).length > 0) continue;
-      const { session } = registerWindow(daemon, cli, cwd, repo);
+      const { session } =
+        registerSpawnedWindow(daemon, cli, cwd, repo) ??
+        register(daemon, { cli, cwd, spawned: false, acp: false }, repo);
       daemon.store.updateSession(session.id, { nativeId: id });
       emitSession(daemon, session.id, "updated");
       daemonWake(daemon, session.id);
     } finally {
       daemon.adopting.delete(id);
     }
-  }
-}
-
-/**
- * The spawn record of a window that `conveno spawn --window` or `spawn_session` opened in this
- * folder and that has no session yet. Its CLI's MCP server and hooks run under the shared server,
- * not under the window, so they cannot find the record by their ancestors; the folder and the
- * time of the spawn can. With several, the oldest.
- */
-function spawnedWindow(daemon: Daemon, cli: CliKind, cwd: string): SpawnRecord | undefined {
-  const dir = daemon.hostAt?.dataDir;
-  if (dir === undefined) return undefined;
-  const nowMs = daemon.now().getTime();
-  const named = new Set(
-    daemon.store
-      .allSessions()
-      .filter((r) => r.status !== "offline")
-      .map((r) => r.name),
-  );
-  return activeSpawnRecords(dir, daemon.isAlive, nowMs)
-    .filter(
-      (r) =>
-        r.cli === cli &&
-        !r.acp &&
-        r.cwd !== undefined &&
-        samePath(r.cwd, cwd, daemon.platform) &&
-        nowMs - Date.parse(r.startedAt) < PENDING_GRACE_MS &&
-        !named.has(r.name),
-    )
-    .sort((a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt))[0];
-}
-
-function registerWindow(
-  daemon: Daemon,
-  cli: CliKind,
-  cwd: string,
-  repo: { root: string } | undefined,
-) {
-  const base = { cli, cwd, spawned: false, acp: false };
-  const rec = spawnedWindow(daemon, cli, cwd);
-  if (!rec) return register(daemon, base, repo);
-  const startedBy = SessionId.safeParse(rec.spawnedBy);
-  try {
-    return register(
-      daemon,
-      {
-        ...base,
-        name: rec.name,
-        spawned: true,
-        ...(startedBy.success ? { startedBy: startedBy.data } : {}),
-        ...(rec.task !== undefined ? { firstTask: rec.task } : {}),
-      },
-      repo,
-    );
-  } catch (e) {
-    if (e instanceof ConvenoError && e.code === RpcErrorCode.Conflict) {
-      return register(daemon, base, repo);
-    }
-    throw e;
   }
 }
 

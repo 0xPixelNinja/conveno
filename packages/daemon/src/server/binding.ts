@@ -19,6 +19,7 @@ import {
   attachedOf,
   isRetired,
   namesTaken,
+  registerSpawnedWindow,
   requireOnline,
   requireSession,
   samePath,
@@ -284,6 +285,22 @@ export function bind(daemon: Daemon, p: IpcParams<"session.bind">) {
   if (p.holderOnly) return { session: null };
   const row = caller ?? windowRow(daemon, rows, p);
   if (!row) return resumeByHook(daemon, p);
+  // A new window's first hook found the folder's MCP session: a spawn may be waiting for it.
+  if (
+    !caller &&
+    p.turnStart &&
+    !oneWindowPerHost(p.cli) &&
+    row.nativeId === undefined &&
+    row.deliveryTier !== "acp"
+  ) {
+    const repo = row.repoRoot === undefined ? undefined : { root: row.repoRoot };
+    const spawned = registerSpawnedWindow(daemon, p.cli, row.cwd, repo);
+    if (spawned) {
+      const own = requireSession(daemon, spawned.session.id);
+      touchHook(daemon, own.id);
+      return { session: takeNative(daemon, rows, own, p.nativeId) };
+    }
+  }
   // A closed window resumed (`claude --resume`, `codex resume`, a reopened conversation): this
   // window's new session is merged into the conversation's old one, which keeps its id and mail.
   // From a hook only at a turn start, like any move of a window.

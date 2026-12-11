@@ -219,6 +219,40 @@ describe("windows reported by an observer", () => {
     expect(inbox.messages.map((x) => x.body)).toEqual([{ text: "Write the notes" }]);
   });
 
+  it("keeps watching Codex's shared server after its last window closed, until the server exits", async () => {
+    const { o, c } = await setup();
+    await mcp(c);
+    open(o, "thread-a");
+    await settled();
+    o.sink?.threadClosed("thread-a");
+    expect((await codexRows(c)).filter((r) => r.status !== "offline")).toEqual([]);
+    expect(o.watched.at(-1)?.online).toBeGreaterThan(0);
+    h?.dead.add(900);
+    h?.daemon.sweep();
+    expect(o.watched.at(-1)?.online).toBe(0);
+  });
+
+  it("a spawned window whose first hook comes before the observer gets the requested name", async () => {
+    const { c } = await setup();
+    const peer = (await register(c, { name: "peer" })).session;
+    const m = (await mcp(c)).session;
+    writeSpawnRecord(spawnRecordPath(h?.dir ?? "", "codex@rc9-a"), {
+      name: "codex@rc9-a",
+      cli: "codex",
+      cwd: CWD,
+      spawnedBy: peer.id,
+      startedAt: new Date(h?.clock.ms ?? 0).toISOString(),
+    });
+    const { session } = await c.call("session.bind", {
+      cli: "codex",
+      nativeId: "thread-a",
+      hostPid: 900,
+      turnStart: true,
+    });
+    expect(session).toMatchObject({ name: "codex@rc9-a", spawned: true, startedBy: peer.id });
+    expect((await codexRows(c)).find((r) => r.id === m.id)?.nativeId).toBeUndefined();
+  });
+
   it("brings an offline session back when its window is listed again", async () => {
     const { o, c } = await setup();
     open(o, "thread-a");

@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- A Codex helper started in its own window now gets its name and registers also when Codex's shared server was already running, or when the window's first hook arrives before Conveno sees the window.
+- New Codex windows are noticed again after the last Codex window closed while Codex's shared server kept running.
+- When a helper's window fails to start, Conveno ends it and tells you to close the window if it is still open.
+
 ## 0.2.6-rc.9 (2026-12-11)
 
 ### Fixed

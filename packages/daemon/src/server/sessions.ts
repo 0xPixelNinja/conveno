@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import {
+  activeSpawnRecords,
   baseName,
   ConvenoError,
   cliDeliveryTier,
@@ -8,16 +9,19 @@ import {
   isOnline,
   type NamedSession,
   oneWindowPerHost,
+  PENDING_GRACE_MS,
+  type SpawnRecord,
   validateRename,
   WAKING_NOTICES,
 } from "@conveno/core";
 import {
+  type CliKind,
   type IpcParams,
   newSessionId,
   RpcErrorCode,
   SESSION_ENDED_TEXT,
   type Session,
-  type SessionId,
+  SessionId,
   sanitizeLine,
 } from "@conveno/protocol";
 import { type SessionRow, type Store, toSession } from "../store.js";
@@ -477,6 +481,70 @@ export function register(
   if (p.model !== undefined) setModelLabel(daemon, row.id, p.model);
   emitSession(daemon, row.id, "registered");
   return { session: view(daemon, daemon.store.getSession(row.id) ?? row) };
+}
+
+/**
+ * The spawn record of a window that `conveno spawn --window` or `spawn_session` opened in this
+ * folder and that has no session yet. Its CLI's MCP server and hooks run under the shared server,
+ * not under the window, so they cannot find the record by their ancestors; the folder and the
+ * time of the spawn can. With several, the oldest.
+ */
+export function spawnedWindow(daemon: Daemon, cli: CliKind, cwd: string): SpawnRecord | undefined {
+  const dir = daemon.hostAt?.dataDir;
+  if (dir === undefined) return undefined;
+  const nowMs = daemon.now().getTime();
+  const named = new Set(
+    daemon.store
+      .allSessions()
+      .filter((r) => r.status !== "offline")
+      .map((r) => r.name),
+  );
+  return activeSpawnRecords(dir, daemon.isAlive, nowMs)
+    .filter(
+      (r) =>
+        r.cli === cli &&
+        !r.acp &&
+        r.cwd !== undefined &&
+        samePath(r.cwd, cwd, daemon.platform) &&
+        nowMs - Date.parse(r.startedAt) < PENDING_GRACE_MS &&
+        !named.has(r.name),
+    )
+    .sort((a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt))[0];
+}
+
+/**
+ * The session a spawn asked for, for a new window in `cwd` that is that spawn's (`spawnedWindow`).
+ * Undefined when no spawn waits for a window there. Used by the observer and by a hook, whichever
+ * sees the window first.
+ */
+export function registerSpawnedWindow(
+  daemon: Daemon,
+  cli: CliKind,
+  cwd: string,
+  repo: { root: string } | undefined,
+) {
+  const rec = spawnedWindow(daemon, cli, cwd);
+  if (!rec) return undefined;
+  const base = { cli, cwd, spawned: false, acp: false };
+  const startedBy = SessionId.safeParse(rec.spawnedBy);
+  try {
+    return register(
+      daemon,
+      {
+        ...base,
+        name: rec.name,
+        spawned: true,
+        ...(startedBy.success ? { startedBy: startedBy.data } : {}),
+        ...(rec.task !== undefined ? { firstTask: rec.task } : {}),
+      },
+      repo,
+    );
+  } catch (e) {
+    if (e instanceof ConvenoError && e.code === RpcErrorCode.Conflict) {
+      return register(daemon, base, repo);
+    }
+    throw e;
+  }
 }
 
 /**
