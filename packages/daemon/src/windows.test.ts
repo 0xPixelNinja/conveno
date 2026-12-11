@@ -131,6 +131,17 @@ describe("windows reported by an observer", () => {
     expect(online[0]?.nativeId).toBe("thread-a");
   });
 
+  it("the hidden MCP row is not shown to linked computers either", async () => {
+    const { o, c } = await setup();
+    const m = (await mcp(c)).session;
+    open(o, "thread-a");
+    open(o, "thread-b");
+    await settled();
+    const local = h?.daemon.testRelay.host().localSessions() ?? [];
+    expect(local.filter((s) => s.cli === "codex")).toHaveLength(2);
+    expect(local.some((s) => s.id === m.id)).toBe(false);
+  });
+
   it("a second window opened later gets its own session and leaves the first alone", async () => {
     const { o, c } = await setup();
     const m = (await mcp(c)).session;
