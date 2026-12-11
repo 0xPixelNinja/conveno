@@ -39,12 +39,17 @@ export function start(hub: RelayHub): void {
   evaluate(hub);
   const t = setInterval(() => {
     evaluate(hub);
-    if (hub.linkReady) publishAll(hub);
     expireRemote(hub);
     expireHeld(hub);
   }, hub.publishMs);
   t.unref();
   hub.timers.push(t);
+  // Slow keep-alive so peers keep this computer's sessions. Changes and new peers publish sooner.
+  const alive = setInterval(() => {
+    if (hub.linkReady) publishAll(hub);
+  }, hub.keepAliveMs);
+  alive.unref();
+  hub.timers.push(alive);
   const prune = setInterval(() => hub.state.pruneSeen(hub.ms()), 3_600_000);
   prune.unref();
   hub.timers.push(prune);

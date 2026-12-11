@@ -85,8 +85,12 @@ interface Raw {
   stop(): void;
 }
 
-function raw(relay: FakeRelay, name: string, peers: () => DevicePublic[]): Raw {
-  const id = generateIdentity(newDeviceId());
+function raw(
+  relay: FakeRelay,
+  name: string,
+  peers: () => DevicePublic[],
+  id: DeviceIdentity = generateIdentity(newDeviceId()),
+): Raw {
   const pub = publicRecord(id, name);
   const got: RelayPayload[] = [];
   const errors: string[] = [];
@@ -179,6 +183,10 @@ interface HubOptions {
   now?: () => Date;
   /** What the hub reports as its local sessions. */
   sessions?: Session[];
+  /** Overrides for the hub's timers. */
+  publishIntervalMs?: number;
+  keepAliveIntervalMs?: number;
+  changeDebounceMs?: number;
 }
 
 /** A hub whose stored device list is built by `chain` from its own identity; the relay holds it too. */
@@ -221,7 +229,9 @@ async function hub(
     host,
     accessToken: token,
     connect: relay.connect,
-    publishIntervalMs: 3_600_000,
+    publishIntervalMs: o.publishIntervalMs ?? 3_600_000,
+    ...(o.keepAliveIntervalMs ? { keepAliveIntervalMs: o.keepAliveIntervalMs } : {}),
+    ...(o.changeDebounceMs ? { changeDebounceMs: o.changeDebounceMs } : {}),
     ...(o.listTimeoutMs ? { listTimeoutMs: o.listTimeoutMs } : {}),
     ...(o.clientVersion ? { clientVersion: o.clientVersion } : {}),
     ...(o.now ? { now: o.now } : {}),
@@ -957,5 +967,97 @@ describe("a relay that wants a newer Conveno", () => {
     const A = await paired(relay, "0.2.0-rc.16");
     await until(() => relay.links.has(A.self.deviceId), "connected");
     expect((await A.hub.status()).state).toBe("connected");
+  });
+});
+
+describe("publishing the session list", () => {
+  const count = (b: Raw) => b.got.filter((p) => p.type === "sessions").length;
+  const local = (name: string) => ({ ...published(name), pid: 1 }) as unknown as Session;
+
+  /** A hub `A` with one online peer `B`, both knowing each other. */
+  async function pair(o: HubOptions = {}) {
+    const relay = new FakeRelay();
+    let a: DevicePublic | undefined;
+    const B = raw(relay, "desktop", () => (a ? [a] : []));
+    const sessions: Session[] = [];
+    const A = await hub(
+      relay,
+      (self, pub) => appendAdd(createChain(self, pub, TS), self, B.pub, TS),
+      {
+        sessions,
+        ...o,
+      },
+    );
+    a = A.pub;
+    await settle();
+    return { relay, A, B, sessions };
+  }
+
+  it("sends nothing while nothing changes", async () => {
+    const { A, B } = await pair({ publishIntervalMs: 20 });
+    const n = count(B);
+    await new Promise((r) => setTimeout(r, 300));
+    expect(count(B)).toBe(n);
+    A.hub.sessionsChanged();
+    await new Promise((r) => setTimeout(r, 200));
+    expect(count(B)).toBe(n);
+  });
+
+  it("publishes once after a burst of changes", async () => {
+    const { A, B, sessions } = await pair({ changeDebounceMs: 60 });
+    const n = count(B);
+    for (const name of ["one", "two", "three"]) {
+      sessions.push(local(name));
+      A.hub.sessionsChanged();
+    }
+    await until(() => count(B) > n, "publish after change");
+    await settle();
+    expect(count(B)).toBe(n + 1);
+    const last = B.got.filter((p) => p.type === "sessions").at(-1) as Extract<
+      RelayPayload,
+      { type: "sessions" }
+    >;
+    expect(last.sessions.map((s) => s.name)).toEqual(["one", "two", "three"]);
+    // A second call with the same list sends nothing.
+    A.hub.sessionsChanged();
+    await new Promise((r) => setTimeout(r, 200));
+    expect(count(B)).toBe(n + 1);
+  });
+
+  it("sends the full list to a peer that comes online", async () => {
+    const relay = new FakeRelay();
+    let a: DevicePublic | undefined;
+    const cid = generateIdentity(newDeviceId());
+    const cpub = publicRecord(cid, "tablet");
+    const sessions = [local("api")];
+    const A = await hub(
+      relay,
+      (self, pub) => appendAdd(createChain(self, pub, TS), self, cpub, TS),
+      { sessions },
+    );
+    a = A.pub;
+    const C = raw(relay, "tablet", () => (a ? [a] : []), cid);
+    const p = await until(() => C.got.find((x) => x.type === "sessions"), "list on connect");
+    expect((p as Extract<RelayPayload, { type: "sessions" }>).sessions.map((s) => s.name)).toEqual([
+      "api",
+    ]);
+  });
+
+  it("repeats the list as a keep-alive", async () => {
+    const { B } = await pair({ keepAliveIntervalMs: 80 });
+    const n = count(B);
+    await until(() => count(B) >= n + 2, "keep-alive publishes");
+  });
+
+  it("drops a silent peer's sessions after three keep-alive periods", async () => {
+    const { A, B } = await pair({ publishIntervalMs: 20, keepAliveIntervalMs: 100 });
+    B.send(A.pub, {
+      type: "sessions",
+      deviceName: "desktop",
+      seq: 1,
+      sessions: [published("api")],
+    });
+    await until(() => A.hub.remoteSessions().length === 1, "sessions");
+    await until(() => A.hub.remoteSessions().length === 0, "expiry");
   });
 });
