@@ -452,7 +452,7 @@ async function usesHome(io: ProcessIo, pid: number, home: string | undefined): P
 }
 
 /** Which of `clis` are open and use this computer's HOME (a copy of the tool elsewhere is no matter). */
-export async function runningTools(ctx: Ctx, clis: CliKind[]): Promise<CliKind[]> {
+async function runningTools(ctx: Ctx, clis: CliKind[]): Promise<CliKind[]> {
   try {
     const io = ctx.processIo ?? { ...defaultProcessIo, platform: ctx.platform };
     const list = await readProcessList(io);

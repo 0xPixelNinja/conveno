@@ -14,7 +14,7 @@ import { cmd, fail } from "./fmt.js";
 import { findSession } from "./pick.js";
 
 /** How long `conveno stop` waits for a helper to end by itself before it ends the process tree. */
-export const STOP_WAIT_MS = 10_000;
+const STOP_WAIT_MS = 10_000;
 
 /** `conveno acp-host <launch file>`: what `conveno spawn` runs in the background. Not for people. */
 export async function runAcpHostCmd(ctx: Ctx, argv: string[]): Promise<number> {

@@ -24,7 +24,7 @@ export function readAllStdin(): Promise<string> {
 }
 
 /** `kill(pid, 0)` liveness: EPERM means the process exists but belongs to someone else. */
-export function isProcessAlive(pid: number): boolean {
+function isProcessAlive(pid: number): boolean {
   try {
     process.kill(pid, 0);
     return true;

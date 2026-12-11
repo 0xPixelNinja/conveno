@@ -40,7 +40,7 @@ const CARD_WIDE_MAX = 110;
 const CARD_CHROME = 6;
 
 /** Width of the card in a window of `columns`. */
-export const cardWidth = (columns: number, wide = false): number =>
+const cardWidth = (columns: number, wide = false): number =>
   Math.max(0, Math.min(wide ? CARD_WIDE_MAX : CARD_MAX, columns - 4));
 
 /** Columns of text inside the card. */
@@ -51,7 +51,7 @@ export const cardInner = (columns: number, wide = false): number =>
 export const wrapLines = (text: string, width: number): string[] => wrapRows(text, width);
 
 /** Where the card sits in the run: `index` is zero-based. */
-export interface CardStage {
+interface CardStage {
   index: number;
   count: number;
 }
@@ -177,7 +177,7 @@ export function CardFrame({ title, stage, keys, need, wide = false, children }: 
 
 /* ---------- buttons ---------- */
 
-export interface CardButtonItem {
+interface CardButtonItem {
   id: string;
   label: string;
 }
