@@ -93,8 +93,12 @@ export interface RelayHubOptions {
   /** Least time between two such renewals, and between retries after a device limit refusal. Default 5 min. */
   renewIntervalMs?: number;
   connect?: (o: ConnectionOptions) => RelayLink;
-  /** How often sessions are republished, and the check period for login and pairing. */
+  /** Check period for login, pairing and expiry. */
   publishIntervalMs?: number;
+  /** How often sessions are republished with no change. Default 10 min. */
+  keepAliveIntervalMs?: number;
+  /** Changes within this time are sent as one publish. Default 1.5 s. */
+  changeDebounceMs?: number;
   /** Resend period for pairing messages until the next step arrives. */
   pairResendMs?: number;
   /** How long to wait for the relay to accept a new device list. */
@@ -138,6 +142,10 @@ export class RelayHub {
   evaluateAgain = false;
   readonly connectImpl: (o: ConnectionOptions) => RelayLink;
   readonly publishMs: number;
+  readonly keepAliveMs: number;
+  readonly changeDebounceMs: number;
+  /** The last list sent to any peer, to skip publishes when nothing changed. */
+  lastPublished?: string;
   readonly pairResendMs: number;
   readonly listTimeoutMs: number;
 
@@ -213,6 +221,8 @@ export class RelayHub {
     this.renewMs = o.renewIntervalMs ?? 5 * 60_000;
     this.connectImpl = o.connect ?? ((c) => new RelayConnection(c));
     this.publishMs = o.publishIntervalMs ?? 60_000;
+    this.keepAliveMs = o.keepAliveIntervalMs ?? 600_000;
+    this.changeDebounceMs = o.changeDebounceMs ?? 1_500;
     this.pairResendMs = o.pairResendMs ?? 2_000;
     this.listTimeoutMs = o.listTimeoutMs ?? 15_000;
     this.conflict = this.state.conflict();
