@@ -132,11 +132,11 @@ Conveno never reads your tool logins or API keys. It sends a little anonymous us
 
 Conveno sends a few anonymous numbers so we can see what to fix. Nothing is sent until Conveno has shown you the terms line once: at the end of setup, or after your first command or when you close the app if you never ran setup.
 
-What is sent: Conveno version, system (macOS, Linux or Windows), CPU type, Node.js major version, release channel, a random id that changes every month, which tools had a session, rough counts in ranges (the most sessions open at once, messages, helpers) for the last day you used Conveno, whether you are signed in and on which plan, whether you opened the app, how setup ended and how long it took, and a short code for a known failure.
+What is sent: Conveno version, system (macOS, Linux or Windows), CPU type, Node.js major version, release channel, a random id that changes every month, which tools had a session, rough counts in ranges (the most sessions open at once, messages, helpers) for the last day you used Conveno, whether you are signed in and on which plan, whether you opened the app, how setup ended and how long it took, that you uninstalled and whether it worked, and for a known failure a short code, which part of Conveno it came from and which tool was involved.
 
 What is never sent: messages, session names, folders, file paths, model names, host or user names, account ids, error text, or anything from your tools.
 
-To turn it off, set `DO_NOT_TRACK=1` or `CONVENO_TELEMETRY=0`. It is also off in CI. A running Conveno stops sending as soon as a command or AI session started with the setting connects to it. To see what would be sent without sending it, set `CONVENO_TELEMETRY_DEBUG=1`; the background service writes those lines to its log file. More in the [privacy policy](https://conveno.dev/privacy#usage-data).
+To turn it off, set `DO_NOT_TRACK=1` or `CONVENO_TELEMETRY=0`. It is also off in CI. Set it where your AI tools start too, so every part of Conveno sees it. A running Conveno stops sending as soon as a command or AI session started with the setting connects to it. To see what would be sent without sending it, set `CONVENO_TELEMETRY_DEBUG=1`; the background service writes those lines to its log file. More in the [privacy policy](https://conveno.dev/privacy#usage-data).
 
 ## Status
 

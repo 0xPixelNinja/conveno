@@ -195,10 +195,12 @@ export function createUsage(d: UsageDeps): Usage {
       ch: channelOf(d.version),
     };
     for (const [k, v] of Object.entries(e)) if (fields.includes(k)) out[k] = v;
+    // The server refuses a tool listed twice.
+    if (Array.isArray(out.clis)) out.clis = [...new Set(out.clis)];
     return out;
   };
 
-  // Only the CLI writes this file. The daemon keeps its own (usage-state.json).
+  // Known errors, at most one per code a day. The daemon keeps its counts apart (usage-state.json).
   type State = { errors?: Record<string, string> };
   const readState = (): State => {
     try {
