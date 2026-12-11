@@ -54,7 +54,7 @@ export function killProcessTree(pid: number, platform: string = process.platform
  * Start a CLI's ACP server with piped stdio. On POSIX it gets its own process group, so stopping
  * it ends the tools it started too. Whatever happens to the host, the server's stdin closes when
  * the host exits, and an ACP server on stdio exits when its input closes (OpenCode and the
- * SDK-based adapters document this), so a crashed host leaves no worker behind.
+ * SDK-based adapters document this), so a crashed host leaves no helper behind.
  */
 export function startAgentProcess(opts: StartAgentOptions): Promise<AgentProcess> {
   const platform = opts.platform ?? process.platform;
@@ -64,7 +64,7 @@ export function startAgentProcess(opts: StartAgentOptions): Promise<AgentProcess
       stdio: ["pipe", "pipe", "pipe"],
       detached: platform !== "win32",
       windowsHide: true,
-      // The marker tells Conveno's hooks inside this worker to stand down: the host drives turns
+      // The marker tells Conveno's hooks inside this helper to stand down: the host drives turns
       // and delivery itself, and a hook's process walk could reach a session that is not this one.
       env: { ...(opts.env ?? process.env), [ACP_WORKER_ENV]: "1" },
       ...(opts.windowsVerbatimArguments ? { windowsVerbatimArguments: true } : {}),

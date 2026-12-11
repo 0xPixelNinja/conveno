@@ -150,7 +150,6 @@ describe("RelayPayload", () => {
           deviceId: newDeviceId(),
           cwd: "/w",
           status: "idle",
-          isOrchestrator: false,
           deliveryTier: "next_turn",
           spawnDepth: 0,
           startedAt: "2026-11-27T09:30:00.000Z",
@@ -162,6 +161,49 @@ describe("RelayPayload", () => {
     expect(r.ok).toBe(true);
     if (r.ok && r.value.type === "sessions")
       expect(r.value.sessions[0]).not.toHaveProperty("hostPid");
+  });
+
+  it("never sends a need: only that the session waits", () => {
+    const r = safeParse(RelayPayload, {
+      type: "sessions",
+      deviceName: "laptop",
+      seq: 1,
+      sessions: [
+        {
+          id: newSessionId(),
+          name: "web",
+          cli: "claude",
+          deviceId: newDeviceId(),
+          cwd: "/w",
+          status: "waiting_on_question",
+          deliveryTier: "acp",
+          spawnDepth: 1,
+          startedAt: "2026-11-27T09:30:00.000Z",
+          lastSeenAt: "2026-11-27T09:30:00.000Z",
+          startedByName: "planner",
+          waitingForYou: true,
+          waiting: true,
+          needsYou: [
+            {
+              id: "q-1",
+              kind: "question",
+              text: "Which branch?",
+              answerable: "here",
+              since: "2026-11-27T09:30:00.000Z",
+            },
+          ],
+        },
+      ],
+    });
+    expect(r.ok).toBe(true);
+    if (r.ok && r.value.type === "sessions") {
+      const s = r.value.sessions[0];
+      expect(s).not.toHaveProperty("needsYou");
+      expect(s).not.toHaveProperty("startedByName");
+      expect(s).not.toHaveProperty("waitingForYou");
+      expect(s?.waiting).toBe(true);
+      expect(JSON.stringify(s)).not.toContain("Which branch");
+    }
   });
 });
 

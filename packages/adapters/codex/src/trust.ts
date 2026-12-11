@@ -4,6 +4,8 @@
 // own app-server (`hooks/list`, then `config/batchWrite`); the hash is Codex's, never ours.
 
 import { spawn } from "node:child_process";
+import { realpathSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 
 export interface HookMeta {
   key: string;
@@ -36,6 +38,7 @@ const EVENT_NAME: Record<string, string> = {
   user_prompt_submit: "UserPromptSubmit",
   stop: "Stop",
   session_end: "SessionEnd",
+  interrupt: "Interrupt",
   permission_request: "PermissionRequest",
 };
 
@@ -52,6 +55,28 @@ export const normalizePath = (p: string, platform: NodeJS.Platform): string => {
   return platform === "win32" ? slashed.toLowerCase() : slashed;
 };
 
+/**
+ * The real path of `p`, links resolved (Codex keys hooks by it): of the folder when the file is
+ * not there yet, and `p` itself when nothing can be resolved.
+ */
+function realPath(p: string): string {
+  try {
+    return realpathSync.native(p);
+  } catch {
+    try {
+      return join(realpathSync.native(dirname(p)), basename(p));
+    } catch {
+      return p;
+    }
+  }
+}
+
+/** `file` as written and as it really is, when they differ (HOME or CODEX_HOME through a link). */
+export const fileForms = (file: string): string[] => {
+  const real = realPath(file);
+  return real === file ? [file] : [file, real];
+};
+
 export interface OwnHookRule {
   /** The user-level hooks.json that Conveno writes. */
   file: string;
@@ -66,11 +91,11 @@ export interface OwnHookRule {
  * only ends the same way, is somebody else's and is never trusted here.
  */
 export function ownHookFilter(rule: OwnHookRule): (h: HookMeta) => boolean {
-  const file = normalizePath(rule.file, rule.platform);
+  const files = new Set(fileForms(rule.file).map((f) => normalizePath(f, rule.platform)));
   return (h) => {
     if (h.isManaged) return false;
     const k = parseHookKey(h.key);
-    if (!k || normalizePath(k.file, rule.platform) !== file) return false;
+    if (!k || !files.has(normalizePath(k.file, rule.platform))) return false;
     return (h.command ?? "").trim() === rule.commandFor(k.event);
   };
 }
@@ -304,6 +329,36 @@ export function untrustHooks(toml: string, keys: string[]): string {
     if (single.has(i)) return;
     out.push(line);
   });
+  return out.join("\n");
+}
+
+/**
+ * Drop a `[hooks.state]` header with nothing under it, the husk that is left once the last trust
+ * entry goes. A file that had the table before setup keeps it.
+ */
+export function dropEmptyHooksState(toml: string, baseline?: string | null): string {
+  if (baseline !== undefined && baseline !== null && /^\s*\[hooks\.state\]/m.test(baseline))
+    return toml;
+  const lines = toml.split("\n");
+  const out: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i] as string;
+    if (/^\s*\[hooks\.state\]\s*(#.*)?$/.test(line)) {
+      let j = i + 1;
+      while (j < lines.length && (lines[j] as string).trim() === "") j++;
+      const next = lines[j];
+      if (next === undefined || next.trim().startsWith("[")) {
+        // At the end of the file its separating blank line goes too; before a table it stays.
+        if (next === undefined) {
+          if (out.at(-1)?.trim() === "") out.pop();
+          out.push("");
+        }
+        i = j - 1;
+        continue;
+      }
+    }
+    out.push(line);
+  }
   return out.join("\n");
 }
 

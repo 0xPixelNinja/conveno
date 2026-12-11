@@ -24,6 +24,14 @@ export const opencode = {
       args: ["acp"],
       // opencode 2.4.3 has build and plan only; edit and full share build.
       modes: { read: "plan", edit: "build", full: "build" },
+      // The build agent allows bash by default, so a helper with edit access would run commands
+      // without a request reaching Conveno. This config (merged over the user's) makes it ask (OpenCode 2 rules: the last match wins).
+      accessEnv: {
+        edit: {
+          OPENCODE_CONFIG_CONTENT:
+            '{"permissions":[{"action":"shell","resource":"*","effect":"ask"}]}',
+        },
+      },
       note: "",
       docs: [
         "https://opencode.ai/docs/cli/acp/ (opencode acp, stdio, protocol version 1)",

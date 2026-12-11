@@ -119,10 +119,48 @@ export function detectUnicode(ctx: TerminalContext = currentContext()): boolean 
   return true;
 }
 
+/**
+ * Glyphs the classic Windows console (conhost) cannot draw with its default font, Consolas, and a
+ * look-alike it has. Checked against the font's character map: Consolas has the box drawing,
+ * arrows, `●○▲·…›` and the rounded corners, but not these, which show as an empty box.
+ */
+const CONSOLE_SWAPS: Readonly<Record<string, string>> = {
+  "✓": "√",
+  "✗": "×",
+  "◉": "◙",
+  "◆": "♦",
+};
+/** Windows Terminal's font, Cascadia Mono, lacks only `✗`. */
+const TERMINAL_SWAPS: Readonly<Record<string, string>> = { "✗": "×" };
+
+/**
+ * The glyphs to swap before writing, for the terminal's default font on Windows. Nothing to swap
+ * elsewhere, in the ASCII fallback, or in terminals that bring their own font fallback (VS Code,
+ * ConEmu, mintty and others set TERM_PROGRAM, ConEmuANSI or TERM).
+ */
+export function glyphSwaps(
+  ctx: TerminalContext = currentContext(),
+): Readonly<Record<string, string>> {
+  if (ctx.platform !== "win32" || !detectUnicode(ctx)) return {};
+  const { env } = ctx;
+  if (set(env.WT_SESSION)) return TERMINAL_SWAPS;
+  if (set(env.TERM_PROGRAM) || env.ConEmuANSI === "ON" || set(env.TERM)) return {};
+  return CONSOLE_SWAPS;
+}
+
+/** `text` with each glyph in `swaps` replaced. Every swap is one cell for one cell. */
+export function swapGlyphs(text: string, swaps: Readonly<Record<string, string>>): string {
+  const keys = Object.keys(swaps);
+  if (keys.length === 0) return text;
+  return text.replace(new RegExp(`[${keys.join("")}]`, "gu"), (g) => swaps[g] ?? g);
+}
+
 export interface Theme {
   readonly colorLevel: ColorLevel;
   readonly background: Background;
   readonly unicode: boolean;
+  /** Glyphs the terminal's font lacks, and what to write instead (see `glyphSwaps`). */
+  readonly swaps: Readonly<Record<string, string>>;
   /** Colour a string with a role. Optionally bold. No-op at colour level 0. */
   paint(role: Role, text: string, opts?: { bold?: boolean }): string;
   /** Bold with no colour. No-op at colour level 0 (NO_COLOR drops bold too). */
@@ -159,6 +197,7 @@ export function createTheme(opts: ThemeOptions = {}): Theme {
   const colorLevel = detectColorLevel(ctx, opts.color);
   const background = opts.background ?? detectBackground(ctx.env);
   const unicode = opts.ascii ? false : detectUnicode(ctx);
+  const swaps = unicode ? glyphSwaps(ctx) : {};
 
   const wrap = (codes: string, text: string) => `${ESC}${codes}m${text}${RESET}`;
   const paint: Theme["paint"] = (role, text, o) => {
@@ -171,7 +210,7 @@ export function createTheme(opts: ThemeOptions = {}): Theme {
   const bold: Theme["bold"] = (text) => (colorLevel === 0 || text === "" ? text : wrap("1", text));
   const glyph: Theme["glyph"] = (name) => {
     const u = tokens.terminal.glyphs[name];
-    if (unicode) return u;
+    if (unicode) return swapGlyphs(u, swaps);
     return (tokens.terminal.asciiFallback as Record<string, string>)[u] ?? u;
   };
   const status: Theme["status"] = (name) =>
@@ -182,5 +221,5 @@ export function createTheme(opts: ThemeOptions = {}): Theme {
   const point = unicode ? "●" : (tokens.terminal.asciiFallback["●"] ?? "*");
   const mark = () => `${paint("ink", "c")}${paint("entry", point)}`;
 
-  return { colorLevel, background, unicode, paint, bold, glyph, status, mark };
+  return { colorLevel, background, unicode, swaps, paint, bold, glyph, status, mark };
 }

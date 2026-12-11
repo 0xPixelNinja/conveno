@@ -1,4 +1,3 @@
-import { NO_ORCHESTRATOR_MESSAGE } from "@conveno/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   type DaemonProc,
@@ -35,12 +34,7 @@ describe("liveness when a host CLI dies", () => {
     if (t) await removeEnv(t);
   });
 
-  it("leaves the list within the sweep window, vacates the orchestrator role, and refuses sends", async () => {
-    expect((await doomed.call("orchestrate")).isError).toBe(false);
-    expect((await survivor.call("send", { to: "orchestrator", text: "alive?" })).isError).toBe(
-      false,
-    );
-
+  it("leaves the list within the sweep window and keeps mail for it", async () => {
     // Crash the host CLI and its MCP server: no unregister, so only the sweep can notice.
     const killedAt = Date.now();
     doomed.killHost();
@@ -53,12 +47,9 @@ describe("liveness when a host CLI dies", () => {
     // One sweep period is 15 s; allow a little more.
     expect(Date.now() - killedAt).toBeLessThan(25_000);
 
-    const toOrch = await survivor.call("send", { to: "orchestrator", text: "anyone?" });
-    expect(toOrch.isError).toBe(true);
-    expect(toOrch.text).toBe(NO_ORCHESTRATOR_MESSAGE);
-
     const toDead = await survivor.call("send", { to: doomedName, text: "you there?" });
-    expect(toDead.isError).toBe(true);
+    expect(toDead.isError).toBe(false);
+    expect(toDead.text).toContain(`${doomedName} is closed. It gets this when it is opened again.`);
   });
 
   it("a replacement session reuses the freed name", async () => {

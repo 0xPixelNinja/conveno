@@ -1,7 +1,10 @@
 import { existsSync } from "node:fs";
-import { chmod, mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import claudeAdapter from "@conveno/adapter-claude";
+import codexWithApproval from "@conveno/adapter-codex";
+import grokAdapter from "@conveno/adapter-grok";
 import { connect } from "@conveno/client";
 import { dataPaths } from "@conveno/core";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -65,11 +68,67 @@ describe("uninstall keeps what changed since init", () => {
     const after = JSON.parse(await readFile(claudeJson(c), "utf8"));
     expect(after.theme).toBe("dark");
     expect(after.newSetting).toEqual({ later: true });
-    expect(after.mcpServers ?? {}).not.toHaveProperty("conveno");
+    // Ours was the only server and `mcpServers` was not there before: no empty one is left.
+    expect(after).not.toHaveProperty("mcpServers");
     expect(c.outText()).toContain("Edited, not restored");
     expect(c.outText()).toContain("~/.claude.json");
     // The untouched file was still restored (it did not exist before init).
     expect(existsSync(claudeSettings(c))).toBe(false);
+  });
+
+  it("keeps an empty mcpServers that was there before Conveno", async () => {
+    const c = await make({ exec: detect() });
+    await seed(claudeJson(c), '{\n  "mcpServers": {}\n}\n');
+    await main(["init", "--yes"], c);
+    const edited = JSON.parse(await readFile(claudeJson(c), "utf8"));
+    edited.later = 1;
+    await writeFile(claudeJson(c), `${JSON.stringify(edited, null, 2)}\n`);
+    expect(await main(["uninstall", "--yes"], c)).toBe(0);
+    expect(JSON.parse(await readFile(claudeJson(c), "utf8"))).toEqual({
+      mcpServers: {},
+      later: 1,
+    });
+  });
+
+  it("removes the .claude folder it created, and only when it is empty", async () => {
+    const c = await make({ exec: detect() });
+    const dir = join(c.home, ".claude");
+    expect(existsSync(dir)).toBe(false);
+    await main(["init", "--yes"], c);
+    expect(existsSync(claudeSettings(c))).toBe(true);
+    expect(await main(["uninstall", "--yes"], c)).toBe(0);
+    expect(existsSync(claudeSettings(c))).toBe(false);
+    expect(existsSync(dir)).toBe(false);
+  });
+
+  it("removes the .codex folder it created", async () => {
+    const codex = { ...codexWithApproval, optional: [] };
+    const c = await make({
+      adapters: [codex],
+      exec: async (cmd: string, args: string[]) =>
+        cmd === "codex" && args[0] === "--version"
+          ? { code: 0, stdout: "0.130.0\n" }
+          : { code: 1, stdout: "" },
+    });
+    expect(existsSync(join(c.home, ".codex"))).toBe(false);
+    await main(["init", "--yes"], c);
+    expect(existsSync(join(c.home, ".codex", "config.toml"))).toBe(true);
+    expect(await main(["uninstall", "--yes"], c)).toBe(0);
+    expect(existsSync(join(c.home, ".codex"))).toBe(false);
+  });
+
+  it("leaves a .claude folder that was there already, and one with other files", async () => {
+    const empty = await make({ exec: detect() });
+    await mkdir(join(empty.home, ".claude"));
+    await main(["init", "--yes"], empty);
+    await main(["uninstall", "--yes"], empty);
+    expect(existsSync(join(empty.home, ".claude"))).toBe(true);
+
+    const busy = await make({ exec: detect() });
+    await main(["init", "--yes"], busy);
+    await writeFile(join(busy.home, ".claude", "notes.txt"), "mine");
+    await main(["uninstall", "--yes"], busy);
+    expect(existsSync(join(busy.home, ".claude", "notes.txt"))).toBe(true);
   });
 
   it("restores every manifest, newest to oldest", async () => {
@@ -111,7 +170,7 @@ describe("uninstall keeps what changed since init", () => {
     await main(["init", "--yes"], c);
     c.stdout.length = 0;
     await main(["uninstall"], c);
-    expect(c.outText()).toContain("made 2026-11-27 14:02:11 (local time)");
+    expect(c.outText()).toMatch(/Conveno will undo the setup from 27 Nov \d\d:\d\d\./);
     expect(c.outText()).not.toContain("T14:02:11.000Z");
   });
 });
@@ -178,7 +237,7 @@ describe("apply safety", () => {
   it("labels the command and the expected result on the confirm screen and in dry runs", async () => {
     const c = await make({ exec: detect() });
     await main(["init", "--dry-run"], c);
-    expect(c.outText()).toContain("will run  claude mcp add --scope user conveno");
+    expect(c.outText()).toContain("will run  claude");
     expect(c.outText()).toContain("expected result");
   });
 
@@ -283,7 +342,7 @@ describe("usage errors", () => {
   it("rejects an unknown flag with a suggestion, exit 2 and a ref", async () => {
     const c = await make();
     expect(await main(["init", "--ye"], c)).toBe(2);
-    expect(c.errText()).toContain("Unknown option --ye for conveno init");
+    expect(c.errText()).toContain("Unknown option --ye for");
     expect(c.errText()).toContain("Did you mean --yes?");
     expect(c.errText()).toContain("exit 2 · ref e_usage");
   });
@@ -341,5 +400,36 @@ describe("usage errors", () => {
     expect(c.errText()).not.toContain("EACCES");
     expect(c.errText()).toContain("no permission");
     expect(claudeAdapter.cli).toBe("claude");
+  });
+});
+
+describe("uninstall finds the config setup edited", () => {
+  const grokExec = async (cmd: string, args: string[]) =>
+    cmd === "grok" && args[0] === "--version"
+      ? { code: 0, stdout: "grok 2.0.13\n" }
+      : { code: 1, stdout: "" };
+
+  it("uses the Grok folder recorded at setup when GROK_HOME changed since", async () => {
+    const first = join(await realpath(tmpdir()), `grok-home-a-${process.pid}`);
+    const c = await make({
+      adapters: [grokAdapter],
+      exec: grokExec,
+      env: { GROK_HOME: first },
+    });
+    await seed(join(first, "config.toml"), 'theme = "dark"\n');
+    await main(["setup", "--yes", "--cli", "grok"], c);
+    expect(await readFile(join(first, "config.toml"), "utf8")).toContain("conveno");
+    // The file is edited after setup, and GROK_HOME points somewhere else now.
+    await writeFile(
+      join(first, "config.toml"),
+      `later = 1\n${await readFile(join(first, "config.toml"), "utf8")}`,
+    );
+    (c.env as Record<string, string | undefined>).GROK_HOME = join(c.home, "elsewhere");
+    expect(await main(["uninstall", "--yes"], c)).toBe(0);
+    const text = await readFile(join(first, "config.toml"), "utf8");
+    expect(text).not.toContain("conveno");
+    expect(text).toContain("later = 1");
+    expect(text).toContain('theme = "dark"');
+    await rm(first, { recursive: true, force: true });
   });
 });

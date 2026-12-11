@@ -8,12 +8,21 @@ import {
   SystemContent,
   TextBody,
   TextContent,
+  TurnOutcome,
 } from "./message.js";
+import {
+  DeliveryState,
+  deliveryIpcMethods,
+  NeedAnswer,
+  NeedAnsweredVia,
+  needsIpcMethods,
+} from "./needs-you.js";
 import {
   CliKind,
   DeliveryTier,
   IsoTimestamp,
   OWNER_ALIAS,
+  RemoteSessionName,
   SessionName,
   SessionNameInput,
   SessionStatus,
@@ -45,10 +54,17 @@ const HelloParams = z.object({
   client: ClientKind,
   /** 32 random bytes, hex. The daemon proves it knows the token by signing this. */
   nonce: Hex32,
+  /** The client's own environment has usage data switched off. Absent from older clients. */
+  usageOff: z.boolean().optional(),
 });
 const HelloResult = z.object({
   protocolVersion: z.literal(PROTOCOL_VERSION),
   daemonVersion: z.string().min(1),
+  /**
+   * Random per daemon process: a new value means the daemon restarted and lost what it kept only
+   * in memory (the windows' wakes it ran, `wake.host`). Absent from older daemons.
+   */
+  instance: z.string().min(1).max(64).optional(),
   /** `HMAC-SHA256(token, "conveno/1 daemon " + nonce)`, hex. */
   proof: Sha256Hex,
   /** 32 random bytes, hex. The client signs this in `auth`. */
@@ -78,7 +94,7 @@ const RegisterParams = z.object({
   name: SessionNameInput.optional(),
   cli: CliKind,
   cliVersion: z.string().min(1).max(64).optional(),
-  /** The worker's model and effort as a short label (`sonnet · high`), shown on its card. */
+  /** The helper's model and effort as a short label (`sonnet · high`), shown on its card. */
   model: z.string().min(1).max(200).optional(),
   /** The session runs in a desktop app of `cli`. See `Session.variant`. */
   variant: SessionVariant.optional(),
@@ -89,15 +105,34 @@ const RegisterParams = z.object({
   hostPid: z.number().int().positive().optional(),
   /** The MCP server's raw ancestor chain, nearest first (1 to 8 pids). */
   hostPids: HostPids.optional(),
-  /** Set by the daemon when it spawned this session itself. */
-  spawnedBy: SessionId.optional(),
-  /** The session's MCP server matched a spawn record: a worker, whoever asked for it. */
+  /** Set by the MCP or ACP host from the spawn record: the session that asked for this one. */
+  startedBy: SessionId.optional(),
+  /** The session's MCP server matched a spawn record: a helper, whoever asked for it. */
   spawned: z.boolean().default(false),
   /**
    * A `conveno acp-host` registers the session it drives over the Agent Client Protocol: the
    * session's delivery tier is `acp`, and its host prompts it with waiting messages (section 5.8).
    */
   acp: z.boolean().default(false),
+  /**
+   * The host can show this MCP server's question boxes (it declared form elicitation, and its
+   * version is not known to break them). A helper this session started may show its questions here.
+   */
+  forms: z.boolean().optional(),
+  /**
+   * The session this process acted as before (an MCP reconnect, a restarted host) and the CLI's own
+   * conversation id. The daemon adopts that row instead of making a new one when it matches: same
+   * CLI and computer, and the conversation id, or the id with a dead or equal host and the same
+   * folder. The id, name, mail and helpers stay.
+   */
+  resume: z
+    .object({
+      sessionId: SessionId.optional(),
+      nativeId: z.string().min(1).max(NATIVE_ID_MAX).optional(),
+    })
+    .optional(),
+  /** The first task, given as the first prompt. Kept as a read message from the starter (history only). */
+  firstTask: TextBody.shape.text.optional(),
 });
 
 const SetStatusParams = z
@@ -114,7 +149,7 @@ const SetStatusParams = z
 const ListParams = z.object({
   repo: z.string().min(1).optional(),
   cli: CliKind.optional(),
-  /** Internal: also return sessions in the short grace before an offline row is removed. */
+  /** Also return closed (offline) sessions, kept for their mail (PROTOCOL: Retention). */
   includeOffline: z.boolean().default(false),
 });
 
@@ -133,24 +168,29 @@ export const DELIVER_MAX_CHARS = 1_000_000;
  */
 const maxChars = z.number().int().min(DELIVER_MIN_CHARS).max(DELIVER_MAX_CHARS).optional();
 
+/** Most characters of a final answer `turn.end` takes. */
+export const FINAL_TEXT_MAX_CHARS = 200_000;
+
 /** What a turn hook gets back: messages to continue with, if any. */
 export const TurnDelivery = z.object({
   /** Messages to put in front of the agent now, marked delivered. Empty means: let the turn end. */
   messages: z.array(Message),
   /** Messages still queued after this answer. */
   remaining: z.number().int().min(0),
-  /** The current orchestrator, so the framing can tell its tasks apart from other messages. */
-  orchestrator: SessionId.nullable(),
 });
 export type TurnDelivery = z.infer<typeof TurnDelivery>;
 
 /* ---------- messages ---------- */
+
+/** `wake: false` sends "record only": the message is stored, never wakes the recipient. */
+const wake = z.boolean().default(true);
 
 const sendShape = {
   ...sid,
   to: messageEnvelopeShape.to,
   urgent: messageEnvelopeShape.urgent,
   replyTo: messageEnvelopeShape.replyTo,
+  wake,
 };
 const SendParams = z.discriminatedUnion("kind", [
   TextContent.extend(sendShape),
@@ -158,11 +198,34 @@ const SendParams = z.discriminatedUnion("kind", [
   SystemContent.extend(sendShape),
 ]);
 
-/** `deliveredTo.name` is `you` when the message went to the owner. */
+/**
+ * `deliveredTo.name` is `you` when the message went to the owner, and `<device>:<name>` when it
+ * went to a session on another computer.
+ */
 const SendResult = z.object({
   message: Message,
   delivery: DeliveryTier,
-  deliveredTo: z.object({ id: SessionId, name: z.union([SessionName, z.literal(OWNER_ALIAS)]) }),
+  deliveredTo: z.object({
+    id: SessionId,
+    name: z.union([SessionName, RemoteSessionName, z.literal(OWNER_ALIAS)]),
+    /** `away` or `offline`: the message is kept and handed over when the session is back. */
+    presence: z.enum(["here", "away", "offline"]).optional(),
+    /** The recipient's tool, when known. */
+    cli: CliKind.optional(),
+    /** A window nothing can wake yet (Antigravity before its first turn, Grok on Windows before its watcher): the message waits for the person to type there. */
+    awaitsFirstMessage: z.literal(true).optional(),
+    /** With `awaitsFirstMessage`: Codex's folder path is too long for Conveno to reach its background server. */
+    pathTooLong: z.literal(true).optional(),
+    /** The recipient is in a turn: the message starts after it. Unset: it starts now. */
+    busy: z.literal(true).optional(),
+    /**
+     * A limit paused the recipient, so the message waits: `chain` (back-and-forth) until the person
+     * writes, `hourly` until the hour has room again or the person writes.
+     */
+    paused: z.enum(["chain", "hourly"]).optional(),
+    /** The closed window the sender named: the message went to the open one in its folder instead. */
+    insteadOf: SessionName.optional(),
+  }),
 });
 
 export const INBOX_DEFAULT_LIMIT = 50;
@@ -182,6 +245,8 @@ export const RecentMessage = z.object({
   to: SessionId,
   toName: z.string().max(200),
   toCli: CliKind.optional(),
+  /** A helper's "finished" note. */
+  finished: z.literal(true).optional(),
   /** The first line of the text (or a handoff's goal), one plain line, cut. */
   text: z.string().max(RECENT_TEXT_MAX),
   createdAt: IsoTimestamp,
@@ -192,7 +257,12 @@ export const ACK_MAX_IDS = 100;
 
 /* ---------- events ---------- */
 
-export const EVENT_NAMES = ["message.received", "session.updated", "orchestrator.changed"] as const;
+export const EVENT_NAMES = [
+  "message.received",
+  "session.updated",
+  "needs.answered",
+  "message.state",
+] as const;
 export const EventName = z.enum(EVENT_NAMES);
 export type EventName = z.infer<typeof EventName>;
 
@@ -208,9 +278,30 @@ export const EventPayload = z.discriminatedUnion("event", [
       change: z.enum(["registered", "updated", "unregistered", "offline"]),
     }),
   }),
+  // The person answered a need of `sessionId`, on Conveno's screen or in a question box in the
+  // starter's window (`via`, and `answeredIn`: the starter's window, when answered in its box). To
+  // that session's subscribers (its adapter) and to global subscribers.
   z.object({
-    event: z.literal("orchestrator.changed"),
-    data: z.object({ orchestrator: SessionId.nullable(), previous: SessionId.nullable() }),
+    event: z.literal("needs.answered"),
+    data: z.object({
+      sessionId: SessionId,
+      id: z.string().min(1).max(64),
+      answer: NeedAnswer,
+      via: NeedAnsweredVia.optional(),
+      answeredIn: SessionId.optional(),
+    }),
+  }),
+  // A message's delivery state changed to held, refused or unknown (from a report or a daemon
+  // wake). To the sender's subscribers and to global subscribers.
+  z.object({
+    event: z.literal("message.state"),
+    data: z.object({
+      id: MessageId,
+      from: SessionId,
+      to: SessionId,
+      state: DeliveryState,
+      detail: z.string().max(200).optional(),
+    }),
   }),
 ]);
 export type EventPayload = z.infer<typeof EventPayload>;
@@ -238,11 +329,13 @@ export const ipcMethods = {
   "session.heartbeat": {
     // `pid`: the MCP process beating. A row can have several attached processes (see
     // `session.register`); a daemon that restarted learns them again from their heartbeats.
-    // `model`: an ACP worker's model label, sent again so a daemon that restarted shows it.
+    // `model`: an ACP helper's model label, sent again so a daemon that restarted shows it.
     params: z.object({
       ...sid,
       pid: z.number().int().positive().optional(),
       model: z.string().min(1).max(200).optional(),
+      /** As in `session.register`, sent again so a daemon that restarted knows it. */
+      forms: z.boolean().optional(),
     }),
     result: z.object({ lastSeenAt: IsoTimestamp }),
   },
@@ -254,8 +347,7 @@ export const ipcMethods = {
     params: z.object({ ...sid, pid: z.number().int().positive().optional() }),
     result: z.object({ ok: z.literal(true) }),
   },
-  // Deletes the row and its mail, and clears the lead role when it held it. A window that is
-  // still open registers again on its next heartbeat or tool call.
+  // Deletes the row and its mail. A window that is still open registers again on its next heartbeat or tool call.
   "session.remove": {
     params: z.object({ ...sid }),
     result: z.object({ ok: z.literal(true) }),
@@ -294,7 +386,7 @@ export const ipcMethods = {
   // Binds a conversation (the CLI's own session id) to the window's session. The caller is an MCP
   // process (`sessionId`) or a hook (`hostPid`, with `cwd` where the CLI shares one host process
   // between folders). The session that already holds `nativeId` wins: an MCP caller with a row of
-  // its own is merged into it (its process attached, its mail and lead role moved, its row removed).
+  // its own is merged into it (its process attached, its mail moved, its row removed).
   // Otherwise the window's session takes the id, but only on a turn start (`turnStart`): a hook
   // of a conversation that is not the window's current one changes nothing and gets null. A turn
   // start for a new conversation also clears a busy state left by the old one.
@@ -319,11 +411,33 @@ export const ipcMethods = {
         ppid: z.number().int().positive().optional(),
         cwd: z.string().min(1).optional(),
         turnStart: z.boolean().default(false),
+        /**
+         * Only a session that already holds `nativeId` answers; no window is moved to it and no
+         * session takes it. For a hook that only keeps a known conversation armed (OpenCode's
+         * re-arm after a restart), so a window on its home screen is never bound to an old one.
+         */
+        holderOnly: z.boolean().optional(),
       })
       .refine((p) => p.sessionId !== undefined || p.hostPid !== undefined || p.ppid !== undefined, {
         message: "provide sessionId, hostPid or ppid",
       }),
     result: z.object({ session: Session.nullable(), needsHost: z.boolean().optional() }),
+  },
+  // A window of a CLI that can tell windows of one folder apart (OpenCode's terminal app) asks for
+  // its own session by the window's process id. The daemon keeps one session per window: the
+  // folder's session when no live window holds it yet, else a new one for the folder. Null when the
+  // folder has no session online yet (the caller asks again). With `nativeId` the session also
+  // follows that conversation, as `session.bind` does with `turnStart`; a conversation another
+  // live window holds stays there. In memory: a daemon that restarted learns its windows again
+  // from their next call.
+  "session.window": {
+    params: z.object({
+      cli: CliKind,
+      cwd: z.string().min(1),
+      windowPid: z.number().int().positive(),
+      nativeId: z.string().min(1).max(NATIVE_ID_MAX).optional(),
+    }),
+    result: z.object({ session: Session.nullable() }),
   },
   // A hook of a desktop app session says which workspace the app has open. The daemon moves the
   // row there (cwd, repo, and a name made from the folder unless the user renamed it), and only for
@@ -350,13 +464,58 @@ export const ipcMethods = {
       hostPid: z.number().int().positive().optional(),
     }),
   },
-  "turn.start": { params: z.object(sid), result: SessionResult },
+  "turn.start": {
+    params: z.object({
+      ...sid,
+      /**
+       * The CLI says the person typed this prompt (Grok, whose wake turns fire no prompt hook). A
+       * wake handed over long ago that never became a turn goes back to queued instead of being
+       * counted as this turn's.
+       */
+      typed: z.boolean().optional(),
+      /**
+       * Conveno's own continuation of the turn that just ended (Antigravity's relay ask), not a
+       * prompt of the person's: no person turn is noted.
+       */
+      continuation: z.boolean().optional(),
+    }),
+    result: SessionResult,
+  },
   "turn.end": {
     params: z.object({
       ...sid,
       /** False: never continue now, only record that the turn ended (the session is idle). */
       allowContinue: z.boolean().default(true),
+      /**
+       * The person interrupted the turn (Codex's `Interrupt` hook). Never continues. The CLI keeps
+       * what a wake handed it until the person continues, so those messages count as unread now.
+       */
+      interrupted: z.boolean().optional(),
+      /**
+       * The CLI is idle and no turn runs (Grok's idle notice): a wake handed over long ago that never
+       * became a turn goes back to queued instead of being marked read.
+       */
+      idle: z.boolean().optional(),
       maxChars,
+      /**
+       * How the turn ended. Set only by the hook that reports the CLI's own end of turn. For a
+       * helper, the daemon sends its starter a short "finished" note from `finalText` when the
+       * helper goes idle. Other sessions: only recorded (spool dedupe). Without it the call only
+       * records that the session is idle.
+       */
+      outcome: TurnOutcome.optional(),
+      /** The agent's last message of the turn: its answer. */
+      finalText: z.string().max(FINAL_TEXT_MAX_CHARS).optional(),
+      /** The CLI's own id for the turn, so a turn reported twice is taken once. */
+      nativeTurnId: z.string().min(1).max(NATIVE_ID_MAX).optional(),
+      /**
+       * The name of the file the hook kept this turn end in (the turn spool): the daemon removes it
+       * as it takes the end, so it is never replayed for a later turn.
+       */
+      spool: z
+        .string()
+        .regex(/^[0-9]{1,16}-[0-9a-f]{8}\.json$/, "invalid spool file name")
+        .optional(),
     }),
     result: TurnDelivery,
   },
@@ -374,48 +533,43 @@ export const ipcMethods = {
     }),
     result: TurnDelivery.extend({ superseded: z.boolean() }),
   },
+  /**
+   * A window hands the daemon what its own wake needs (Antigravity: the conversation, agy's
+   * `agentapi` and the environment agy gave the agent's shell, which holds the language server's
+   * address and a CSRF token). The daemon keeps it in memory only, never logs or stores it, and
+   * runs the wake until the window's process `hostPid` exits. A newer request for the same window
+   * replaces the older one (`already: true`). `hosted: false`: this daemon has no wake host for `cli`.
+   */
+  "wake.host": {
+    params: z.object({
+      cli: CliKind,
+      nativeId: z.string().regex(/^[0-9a-fA-F-]{8,64}$/, "invalid conversation id"),
+      exe: z.string().min(1).max(4096),
+      env: z
+        .record(z.string().regex(/^ANTIGRAVITY_[A-Z0-9_]{1,64}$/), z.string().max(8192))
+        .refine((e) => Object.keys(e).length <= 32, "too many variables"),
+      hostPid: z.number().int().positive().optional(),
+    }),
+    result: z.object({ hosted: z.boolean(), already: z.boolean().optional() }),
+  },
   "daemon.shutdown": { params: z.object({}), result: z.object({ ok: z.literal(true) }) },
   "session.list": { params: ListParams, result: z.object({ sessions: z.array(Session) }) },
-  "orchestrator.claim": {
-    params: z.object({ ...sid, via: z.enum(["tool", "cli", "home"]).optional() }),
-    result: z.object({ orchestrator: SessionId, previous: SessionId.nullable() }),
-  },
-  // A worker asks its spawner to allow a tool call its policy denies. Waits until the spawner
-  // answers or `timeoutMs` passes. `no_spawner`: nobody online to ask, answered at once.
+  // A helper asks to run a tool call its policy denies. Waits until the person answers or
+  // `timeoutMs` passes (`0`: no time limit, it waits for the person as long as the helper runs).
+  // The person answers on Conveno's screen (or in the starter's question box); no session answers
+  // for them.
   "permission.ask": {
     params: z.object({
       ...sid,
       title: z.string().max(500).optional(),
       kind: z.string().max(100).optional(),
-      timeoutMs: z.number().int().min(1).max(300_000),
-      /** What happens when nobody answers, for the notice to the spawner. Default deny. */
+      timeoutMs: z.number().int().min(0).max(1_800_000),
+      /** What happens when nobody answers. Default deny. */
       unanswered: z.enum(["deny", "allow"]).optional(),
     }),
     result: z.object({
-      answer: z.enum([
-        "allow_once",
-        "allow_always",
-        "deny",
-        "unanswered",
-        "worker_offline",
-        "no_spawner",
-      ]),
-      by: SessionId.optional(),
+      answer: z.enum(["allow_once", "allow_always", "deny", "unanswered", "worker_offline"]),
     }),
-  },
-  // The spawner answers a worker's request (see `permission.ask`).
-  "permission.answer": {
-    params: z.object({
-      ...sid,
-      requestId: z.string().min(1).max(64),
-      answer: z.enum(["allow_once", "allow_always", "deny"]),
-    }),
-    result: z.object({ ok: z.literal(true) }),
-  },
-  // The owner clears the lead: no session holds the role afterwards.
-  "orchestrator.clear": {
-    params: z.object({}),
-    result: z.object({ previous: SessionId.nullable() }),
   },
   "message.send": {
     params: SendParams,
@@ -439,7 +593,10 @@ export const ipcMethods = {
       maxChars,
     }),
     // Atomically returns not-yet-delivered messages (urgent first, then createdAt) and marks them delivered, not read.
-    result: z.object({ messages: z.array(Message), remaining: z.number().int().min(0) }),
+    result: z.object({
+      messages: z.array(Message),
+      remaining: z.number().int().min(0),
+    }),
   },
   // A waker could not put delivered messages in front of the agent (no turn started): they go back
   // to queued, and a session the wake made busy is idle again. Read or acked messages stay as they are.
@@ -467,6 +624,7 @@ export const ipcMethods = {
       text: TextBody.shape.text,
       replyTo: messageEnvelopeShape.replyTo,
       urgent: messageEnvelopeShape.urgent,
+      wake,
     }),
     result: SendResult,
   },
@@ -486,6 +644,55 @@ export const ipcMethods = {
       sessionId: SessionId.optional(),
     }),
   },
+  // Wake `sessionId` once, with a `session.done` notice, when `target` next finishes: its turn
+  // ends with nothing more to do, or it goes offline. `done: true` when the target is not busy now:
+  // nothing is watched and no notice comes. Asking again for the same target changes nothing.
+  // Memory only.
+  "session.notifyWhenDone": {
+    params: z.object({ ...sid, target: Recipient }),
+    result: z.object({
+      target: z.object({ id: SessionId, name: SessionName }),
+      done: z.boolean(),
+    }),
+  },
+  // A background helper's host (`conveno acp-host`) tells the session that started the helper about
+  // the helper itself: a model it could not set, tool calls that were not allowed, a prompt that
+  // failed, a stop. The daemon posts it as its own notice (`helper.note`), not as a message from
+  // the helper, so it never stands in for the helper's answer. `sent: false` when no session
+  // started the helper.
+  "session.note": {
+    params: z.object({ ...sid, text: z.string().min(1).max(1_800) }),
+    result: z.object({ sent: z.boolean() }),
+  },
+  // Stop a helper. An `mcp` connection gives its own `sessionId` and may stop only helpers it
+  // started. A `cli` connection (the person) omits it and may stop any helper on this computer.
+  // `adapter` connections are refused.
+  "helper.stop": {
+    params: z.object({
+      sessionId: SessionId.optional(),
+      /** The helper, by id or name. */
+      target: z.union([SessionId, SessionName]),
+    }),
+    result: z.object({
+      target: z.object({ id: SessionId, name: SessionName }),
+      /** False when it was already stopped or offline: nothing was done. */
+      stopped: z.boolean(),
+    }),
+  },
+  // The whole last answer of a helper, for the dashboard (its "finished" note is cut). `cli`
+  // connections only.
+  "helper.lastAnswer": {
+    params: z.object({ sessionId: SessionId }),
+    result: z.object({
+      answer: z
+        .object({
+          text: z.string().max(FINAL_TEXT_MAX_CHARS),
+          outcome: TurnOutcome,
+          at: IsoTimestamp,
+        })
+        .optional(),
+    }),
+  },
   "events.subscribe": {
     // Without `sessionId`, a `cli` connection gets every event: all sessions, and what is
     // addressed to the owner. Other connections must give their own `sessionId`.
@@ -495,6 +702,9 @@ export const ipcMethods = {
     }),
     result: z.object({ subscribed: z.array(EventName) }),
   },
+  // needs.* and message.report / message.status: see needs-you.ts.
+  ...needsIpcMethods,
+  ...deliveryIpcMethods,
   // relay.status and devices.*: see relay-ipc.ts.
   ...relayIpcMethods,
 } as const;

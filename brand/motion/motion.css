@@ -103,9 +103,9 @@
 .cv-m-seal.cv-play .cv-m-fr-b { animation: cv-draw-x var(--cv-dur-base) var(--cv-ease-record) calc(var(--cv-dur-stage) + var(--cv-stagger) * 6) both; }
 .cv-m-seal.cv-play .cv-m-fr-l { animation: cv-draw-y var(--cv-dur-base) var(--cv-ease-record) calc(var(--cv-dur-stage) + var(--cv-stagger) * 9) both; }
 
-/* ---- 6. Orchestrator claim: the point moves to another session ----
+/* ---- 6. Lead claim: the point moves to another session ----
    .cv-m-claim (position:relative; --cv-row; --cv-claim-rows = rows travelled) > rows + .cv-m-claim-point.
-   The point rests in the NEW orchestrator's row. */
+   The point rests in the NEW lead's row. */
 .cv-m-claim { position: relative; --cv-row: 44px; --cv-claim-rows: 2; }
 .cv-m-claim-point { position: absolute; left: 12px; width: 14px; height: 14px; border-radius: 50%; background: var(--cv-entry);
   top: calc(var(--cv-row) * var(--cv-claim-rows) + (var(--cv-row) - 14px) / 2); }

@@ -3,9 +3,9 @@
  * in tests. No Ink or React in here.
  */
 import {
-  AccountError,
   completeLogin,
   dataPaths,
+  localDeviceDetails,
   loginAccountApi,
   logoutAccount,
   pollDeviceCode,
@@ -17,8 +17,13 @@ import { stopDaemonIfRunning } from "../../daemon.js";
 import { runUninstall } from "../../uninstall.js";
 
 export interface SignInCode {
-  /** The page to approve on. */
+  /** The page to approve on, with the code in it: what the browser opens. */
   url: string;
+  /**
+   * The same page without the code, short enough to read and type: it asks for the code. Shown
+   * for when the browser does not open. Absent: `url` is shown.
+   */
+  page?: string;
   /** What the page should show, as `ABCD-1234`. */
   code: string;
 }
@@ -48,16 +53,17 @@ export function createHomeDeps(ctx: Ctx): HomeDeps {
   const tokenFile = () => dataPaths(ctx.platform, ctx.dataDir).account;
   return {
     async signIn(onCode, signal) {
-      try {
-        const code = await requestDeviceCode(io());
-        onCode({ url: code.verificationUriComplete, code: showCode(code.userCode) });
-        openInBrowser(ctx.platform, code.verificationUriComplete);
-        const session = await pollDeviceCode(code, { ...io(), signal });
-        await completeLogin(tokenFile(), session, io());
-      } catch (e) {
-        if (e instanceof AccountError) throw new Error(e.message);
-        throw e;
-      }
+      // The computer reports itself with the login, so the web app lists it at once.
+      const aio = { ...io(), device: localDeviceDetails() };
+      const code = await requestDeviceCode(aio);
+      onCode({
+        url: code.verificationUriComplete,
+        page: code.verificationUri,
+        code: showCode(code.userCode),
+      });
+      openInBrowser(ctx.platform, code.verificationUriComplete);
+      const session = await pollDeviceCode(code, { ...aio, signal });
+      await completeLogin(tokenFile(), session, aio);
     },
     async signOut() {
       await logoutAccount(tokenFile(), io());
@@ -76,7 +82,7 @@ export function createHomeDeps(ctx: Ctx): HomeDeps {
         throw new Error(
           why
             ? `Couldn't take Conveno out of your AI tools. ${why.trim()}`
-            : "Couldn't take Conveno out of your AI tools. Run conveno uninstall in a terminal to see why.",
+            : "Couldn't take Conveno out of your AI tools. Close your AI tools and try again.",
         );
       }
     },

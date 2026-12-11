@@ -177,11 +177,12 @@ async function stopDaemon(ctx: Ctx, plain = false): Promise<number> {
  * changes any file, because a running daemon keeps files open (on Windows that blocks removing them).
  * Returns 0 when nothing is left running, else the exit code of the failed stop.
  */
-export async function stopDaemonIfRunning(ctx: Ctx): Promise<number> {
+export async function stopDaemonIfRunning(ctx: Ctx, onStopping?: () => void): Promise<number> {
   if (!(await reachable(ctx))) {
     const pid = await lockPid(ctx);
     if (pid === null || !ctx.isAlive(pid)) return 0;
   }
+  onStopping?.();
   return stopDaemon(ctx, true);
 }
 

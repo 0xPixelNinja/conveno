@@ -19,7 +19,7 @@ const program = (name: string) => {
   chmodSync(p, 0o755);
 };
 
-describe("doctor: ACP workers", () => {
+describe("doctor: helpers", () => {
   it("names the adapter package for Claude Code and Codex, and installs nothing", () => {
     program("opencode");
     const env = { PATH: dir, Path: dir, PATHEXT: ".CMD;.EXE" };
@@ -73,13 +73,12 @@ describe("doctor: ACP workers", () => {
     });
     try {
       const missing = acpDoctorLines(c, ["claude"]).join("\n");
+      expect(missing).toContain("turn on Helper downloads");
       expect(missing).toContain(
-        "to enable, install the ACP adapter: npm i -g @agentclientprotocol/claude-agent-acp@",
+        "install the adapter yourself: npm i -g @agentclientprotocol/claude-agent-acp@",
       );
-      expect(missing).toContain("or run conveno init to fetch it with npx");
-      expect(missing).toContain(
-        "Adapters are third-party npm packages, fetched by npx on first use.",
-      );
+      expect(missing).not.toContain("run conveno setup");
+      expect(missing).toContain("Adapters are third-party npm");
       expect(missing).not.toContain("does not install");
 
       writeSettings(join(dataDir(), "settings.json"), { acpAdapterNpx: true });

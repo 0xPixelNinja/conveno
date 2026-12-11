@@ -13,16 +13,27 @@ export type ClientMethodName =
   | "session.hostOf"
   | "session.setNative"
   | "session.bind"
+  | "session.window"
   | "session.setCwd"
   | "turn.start"
   | "turn.end"
   | "turn.wake"
+  | "wake.host"
   | "daemon.shutdown"
   | "session.list"
-  | "orchestrator.claim"
-  | "orchestrator.clear"
   | "permission.ask"
-  | "permission.answer"
+  | "needs.set"
+  | "needs.wait"
+  | "needs.clear"
+  | "needs.answer"
+  | "needs.present"
+  | "needs.release"
+  | "message.report"
+  | "message.status"
+  | "session.notifyWhenDone"
+  | "session.note"
+  | "helper.stop"
+  | "helper.lastAnswer"
   | "message.send"
   | "message.inbox"
   | "message.deliver"
@@ -54,6 +65,8 @@ export type ConvenoClientMethods = {
 export interface ConvenoClient extends ConvenoClientMethods {
   /** Version of the daemon this client is connected to (from the handshake). */
   readonly daemonVersion?: string;
+  /** Random per daemon process (from the handshake); a new value means the daemon restarted. */
+  readonly daemonInstance?: string;
   /** Listen for daemon event notifications. Returns an unsubscribe function. */
   onEvent(handler: (event: EventPayload) => void): () => void;
   close(): Promise<void>;

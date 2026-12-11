@@ -9,7 +9,13 @@
     "url": "git+https://github.com/0xPixelNinja/conveno.git",
     "directory": "packages/relay"
   },
-  "homepage": "https://github.com/0xPixelNinja/conveno#readme",
+  "homepage": "https://conveno.dev",
+  "keywords": [
+    "conveno",
+    "relay",
+    "cloudflare-workers",
+    "e2ee"
+  ],
   "bugs": {
     "url": "https://github.com/0xPixelNinja/conveno/issues"
   },
@@ -26,12 +32,13 @@
   "dependencies": {
     "@conveno/crypto": "workspace:*",
     "@conveno/protocol": "workspace:*",
-    "jose": "6.2.17"
+    "jose": "6.2.19"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "5.20261116.1",
+    "@cloudflare/workers-types": "5.20261129.1",
     "@conveno/daemon": "workspace:*",
     "miniflare": "4.20260730.0",
-    "wrangler": "4.169.1"
+    "workerd": "1.20260730.1",
+    "wrangler": "4.170.0"
   }
 }

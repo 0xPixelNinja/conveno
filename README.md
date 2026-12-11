@@ -1,253 +1,235 @@
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="brand/assets/readme-hero-dark.svg">
-  <source media="(prefers-color-scheme: light)" srcset="brand/assets/readme-hero-light.svg">
-  <img alt="Conveno: Every AI coding session, in one meeting." src="brand/assets/readme-banner-light.svg" width="100%">
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-poster-narrow-dark.svg">
+  <source media="(max-width: 600px)" srcset="brand/assets/readme-poster-narrow-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="brand/assets/readme-poster-dark.svg">
+  <img alt="Conveno. Stop being the messenger. Your AI coding sessions message each other. A session list: Claude Code, Codex and OpenCode are working; Antigravity woke up; Grok Build needs you." src="brand/assets/readme-poster-light.svg" width="100%">
 </picture>
 
-[![CI](https://github.com/0xPixelNinja/conveno/actions/workflows/ci.yml/badge.svg)](https://github.com/0xPixelNinja/conveno/actions/workflows/ci.yml)
-[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-2346D9)](./LICENSE)
-[![Node >=24](https://img.shields.io/badge/node-%3E%3D24-2346D9)](./.nvmrc)
-![Status: pre-alpha](https://img.shields.io/badge/status-pre--alpha-9A5700)
+<p align="center">Stop copying messages between your AI coding sessions. Conveno lets your Claude Code, Codex, OpenCode, Antigravity and Grok Build sessions message each other. Any session can send to any other and wake it, and you step in only when one of them asks you something.</p>
 
-Conveno connects your AI coding CLI sessions. Open your CLIs, make one the lead, and it hands out work. The other sessions wake up and start working. You keep using each CLI the way you do today. With Conveno Pro, it works across your computers and servers.
+<p align="center"><a href="https://github.com/0xPixelNinja/conveno/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/0xPixelNinja/conveno/actions/workflows/ci.yml/badge.svg"></a> <a href="https://www.npmjs.com/package/@conveno/cli"><img alt="npm" src="https://img.shields.io/npm/v/@conveno/cli?color=2346D9&label=npm"></a> <a href="packages/cli/package.json"><img alt="Node 24 or later" src="https://img.shields.io/badge/node-24%2B-2346D9"></a> <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-2346D9"></a></p>
 
-[conveno.dev](https://conveno.dev) · [npm](https://www.npmjs.com/package/@conveno/cli) · [GitHub](https://github.com/0xPixelNinja/conveno) · [Issues](https://github.com/0xPixelNinja/conveno/issues)
+<p align="center"><a href="https://conveno.dev/docs/">Docs</a> · <a href="https://conveno.dev">Website</a> · <a href="https://conveno.dev/pricing/">Pricing</a> · <a href="CHANGELOG.md">Changelog</a> · <a href="https://github.com/0xPixelNinja/conveno/discussions">Discussions</a></p>
+
+<p align="center"><b>English</b> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a> · <a href="README.pt-BR.md">Português (BR)</a></p>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="brand/assets/readme-terminal-dark.svg">
-  <source media="(prefers-color-scheme: light)" srcset="brand/assets/readme-terminal-light.svg">
-  <img alt="Output of conveno status: four sessions in two repos, one marked as the lead (shown as orchestrator in the image), relay off (local only)." src="brand/assets/readme-terminal-light.svg" width="100%">
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-demo-narrow-dark.svg">
+  <source media="(max-width: 600px)" srcset="brand/assets/readme-demo-narrow-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="brand/assets/readme-demo-dark.svg">
+  <img alt="A recording of the Conveno home screen. A Claude Code session sends messages to Codex, OpenCode, Antigravity and Grok Build sessions, and each one wakes up and starts working. The Grok Build session turns amber and asks: publish now? You select it, answer yes, publish it, and it gets back to work." src="brand/assets/readme-demo-light.svg" width="100%">
 </picture>
 
-## What it does
+## Install
 
-<table>
-<tr>
-<td width="33%" valign="top">
-<picture><source media="(prefers-color-scheme: dark)" srcset="brand/icons/svg-ink/dark/session.svg"><source media="(prefers-color-scheme: light)" srcset="brand/icons/svg-ink/light/session.svg"><img alt="" src="brand/icons/svg-ink/light/session.svg" width="20" height="20" align="top"></picture>&nbsp;<b>Sessions</b><br>
-Every open session with its CLI, repo and status.
-</td>
-<td width="33%" valign="top">
-<picture><source media="(prefers-color-scheme: dark)" srcset="brand/icons/svg-ink/dark/orchestrator.svg"><source media="(prefers-color-scheme: light)" srcset="brand/icons/svg-ink/light/orchestrator.svg"><img alt="" src="brand/icons/svg-ink/light/orchestrator.svg" width="20" height="20" align="top"></picture>&nbsp;<b>Lead</b><br>
-Pick one session as the lead. Move it whenever you like.
-</td>
-<td width="33%" valign="top">
-<picture><source media="(prefers-color-scheme: dark)" srcset="brand/icons/svg-ink/dark/message-send.svg"><source media="(prefers-color-scheme: light)" srcset="brand/icons/svg-ink/light/message-send.svg"><img alt="" src="brand/icons/svg-ink/light/message-send.svg" width="20" height="20" align="top"></picture>&nbsp;<b>Messages</b><br>
-Send to a named session, to the lead, or from you. Waiting messages reach a busy session at its next turn.
-</td>
-</tr>
-</table>
+```sh
+npm install -g @conveno/cli
+conveno
+```
 
-<table>
-<tr>
-<td width="33%" valign="top">
-<picture><source media="(prefers-color-scheme: dark)" srcset="brand/icons/svg-ink/dark/hook.svg"><source media="(prefers-color-scheme: light)" srcset="brand/icons/svg-ink/light/hook.svg"><img alt="" src="brand/icons/svg-ink/light/hook.svg" width="20" height="20" align="top"></picture>&nbsp;<b>Waking</b><br>
-Idle sessions of every supported CLI wake and start working. Each CLI is woken its own way, set up by `conveno init`; the table below lists them. With Pro the same holds across your computers: a message to `<device>:<session>` wakes that session like a local one. Spawning a worker is per machine.
-</td>
-<td width="33%" valign="top">
-<picture><source media="(prefers-color-scheme: dark)" srcset="brand/icons/svg-ink/dark/inbox.svg"><source media="(prefers-color-scheme: light)" srcset="brand/icons/svg-ink/light/inbox.svg"><img alt="" src="brand/icons/svg-ink/light/inbox.svg" width="20" height="20" align="top"></picture>&nbsp;<b>Inbox tool</b><br>
-Every CLI can read its messages with the <code>inbox</code> tool.
-</td>
-<td width="33%" valign="top">
-<picture><source media="(prefers-color-scheme: dark)" srcset="brand/icons/svg-ink/dark/init.svg"><source media="(prefers-color-scheme: light)" srcset="brand/icons/svg-ink/light/init.svg"><img alt="" src="brand/icons/svg-ink/light/init.svg" width="20" height="20" align="top"></picture>&nbsp;<b>Init, uninstall, doctor</b><br>
-Init shows the exact diff before it edits any CLI config. One command reverts it. Doctor says how to fix what is wrong.
-</td>
-</tr>
-</table>
+You need Node 24 or later, on macOS, Linux or Windows. The first run walks you through setup. [Getting started](https://conveno.dev/docs/getting-started/) has the details.
 
-<table>
-<tr>
-<td width="33%" valign="top">
-<picture><source media="(prefers-color-scheme: dark)" srcset="brand/icons/svg-ink/dark/handoff.svg"><source media="(prefers-color-scheme: light)" srcset="brand/icons/svg-ink/light/handoff.svg"><img alt="" src="brand/icons/svg-ink/light/handoff.svg" width="20" height="20" align="top"></picture>&nbsp;<b>Handoff</b><br>
-Pass work to another session with the goal, state and next steps, using the <code>handoff</code> tool.
-</td>
-<td width="33%" valign="top">
-<picture><source media="(prefers-color-scheme: dark)" srcset="brand/icons/svg-ink/dark/spawn.svg"><source media="(prefers-color-scheme: light)" srcset="brand/icons/svg-ink/light/spawn.svg"><img alt="" src="brand/icons/svg-ink/light/spawn.svg" width="20" height="20" align="top"></picture>&nbsp;<b>Spawn</b><br>
-Start a worker session of any CLI with a first task. It runs in the background, or in a window with <code>--window</code>.
-</td>
-<td width="33%" valign="top">
-<picture><source media="(prefers-color-scheme: dark)" srcset="brand/icons/svg-ink/dark/relay.svg"><source media="(prefers-color-scheme: light)" srcset="brand/icons/svg-ink/light/relay.svg"><img alt="" src="brand/icons/svg-ink/light/relay.svg" width="20" height="20" align="top"></picture>&nbsp;<b>Relay</b> <code>preview</code><br>
-Connect your computers and servers through an end-to-end encrypted relay (Conveno Pro).
-</td>
-</tr>
-</table>
+## An example
+
+You ask Claude Code to fix the failing auth tests and finish the login page before lunch. It sends the tests to a Codex session and the form to an OpenCode session that has been sitting idle since this morning. Both wake up and start. Codex replies when it is done, because Claude Code asked it to. Grok Build, which writes the docs, has a question only you can answer, so its row turns amber. The activity log reads like the minutes of that meeting:
+
+```text
+10:27  Claude Code (main) → Codex (api) "fix the failing auth tests"
+10:28  Claude Code (main) → OpenCode (login-page) "build the login form"
+10:28  OpenCode (login-page) woke up
+10:41  Codex (api) → Claude Code (main) "all three fixed, tests pass"
+10:44  Grok Build (docs) is waiting for you: publish now?
+```
+
+You answered one question. Nobody copied anything from one window into another.
+
+## Features
+
+### Sessions that message each other
+
+Any session can send a message to any other session, on this computer or on another one, and the message wakes it. Nothing comes back by itself. When a session needs an answer, it asks, and the other session replies, the way Claude Code's own sessions do. The receiving session sees the sender's name and a line saying the message is from another session, not from you.
+
+### Setup that names every file
+
+The first run asks which tools you want to connect. Then it connects each one and lists every file it changed, keeping a backup of each. `conveno setup --dry-run` shows the changes as a diff and writes nothing, and `conveno uninstall` puts the files back.
+
+<picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-setup-narrow-dark.svg">
+  <source media="(max-width: 600px)" srcset="brand/assets/readme-setup-narrow-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="brand/assets/readme-setup-dark.svg">
+  <img alt="Conveno's first run, setting things up. Claude Code, Codex and OpenCode each show a check mark and connected. The details below list every file it changed for each tool and where the backups went." src="brand/assets/readme-setup-light.svg">
+</picture>
+
+### Every session on one screen
+
+Home lists every session with what it is doing, grouped by computer, then by folder, with the helpers a session started underneath it. A session that needs you turns amber, and the top bar counts how many do. Select it to read its question and answer, or press space to see what it is working on. When a helper asks a question or wants permission for something, it shows up here and waits for you. Only you can answer. The question also appears in the window of the session that started the helper.
+
+<picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-home-narrow-dark.svg">
+  <source media="(max-width: 600px)" srcset="brand/assets/readme-home-narrow-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="brand/assets/readme-home-dark.svg">
+  <img alt="The Conveno home screen. Claude Code session main is working. Codex api and OpenCode login-page are working and Antigravity styles is waking up. Grok Build docs is waiting for you, in amber, asking: publish now? An activity box below lists the messages the sessions sent each other." src="brand/assets/readme-home-light.svg">
+</picture>
+
+### Helpers when a session needs more hands
+
+Press `n`, pick a tool and give it a task. It starts as a helper, a background session with no window, or as a normal session in a new terminal window. Any session can start a helper too. A helper stays until it is stopped: you can stop it in Conveno, and the session that started it can stop it with `stop_helper`. Each time it finishes, the session that started it gets one short "finished" note with the end of its last answer, and the rest is on Conveno's screen. A helper asks you on Conveno's screen before it does anything its access level doesn't cover.
+
+<picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-helper-narrow-dark.svg">
+  <source media="(max-width: 600px)" srcset="brand/assets/readme-helper-narrow-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="brand/assets/readme-helper-dark.svg">
+  <img alt="Starting a helper from the Conveno home screen. A dialog asks you to check the details: a Codex session in ~/code/shop, in the background, allowed to edit, with the task: write tests for the cart." src="brand/assets/readme-helper-light.svg">
+</picture>
+
+### Other computers
+
+Link 2 computers for free. Pro links up to 64. Sign in on each computer, then link them by typing the short code each one shows into the other. Their sessions show up in the same list, so a session on your desktop can message a session on your laptop. If a session on another computer is waiting for you, it shows as waiting. What it asks stays on that computer. Messages between computers are encrypted end to end.
+
+<picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-computers-narrow-dark.svg">
+  <source media="(max-width: 600px)" srcset="brand/assets/readme-computers-narrow-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="brand/assets/readme-computers-dark.svg">
+  <img alt="The Other computers screen in Conveno. Two computers are linked: desk, the one you are on, and laptop, which has two sessions." src="brand/assets/readme-computers-light.svg">
+</picture>
+
+## Why not Claude Code's own messaging, Codex or T3 Code?
+
+Claude Code sessions can already message and wake each other, and Codex sessions can do the same with `codex queue`. If all your sessions are in one of those tools, that may be all you need. Each one only talks to its own kind, though, so a Claude Code session can't message a Codex session. Conveno connects tools from different companies, and it delivers through each tool's own inbox or queue where the tool has one.
+
+T3 Code is an app that runs many agents in one place, and you drive each of them yourself. Conveno leaves your sessions in the terminals you already use and lets any of them message the others, so requests and replies move between sessions without you passing them along.
+
+## Works with
+
+| Tool | How an idle session wakes up |
+|---|---|
+| Claude Code | Claude Code's own message inbox |
+| Codex | Codex's own message queue |
+| OpenCode | A plugin |
+| Antigravity | A small relay that runs next to it |
+| Grok Build | A watcher in Grok's monitor tool |
+
+You keep using each tool as you do now. [compat.json](packages/core/src/compat.json) lists the oldest version of each tool that works with Conveno, and any release known to cause problems. `conveno doctor` tells you if yours is one of them.
 
 ## How it works
 
 <picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-diagram-narrow-dark.svg">
+  <source media="(max-width: 600px)" srcset="brand/assets/readme-diagram-narrow-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="brand/assets/readme-diagram-dark.svg">
-  <source media="(prefers-color-scheme: light)" srcset="brand/assets/readme-diagram-light.svg">
-  <img alt="Diagram: CLI sessions each run one MCP server, which connect to a local daemon. With Pro, an optional end-to-end encrypted relay connects your other machines." src="brand/assets/readme-diagram-light.svg" width="100%">
+  <img alt="How Conveno works. On this computer, five sessions (Claude Code, Codex, OpenCode, Antigravity and Grok Build) each connect over MCP to the Conveno service, which runs in the background, keeps the session list, holds messages until they are read, wakes idle sessions and starts helpers. Until you link another computer, no message leaves this one. Once you do, the service also connects through a relay to the Conveno service on the other computer. Messages between computers are encrypted end to end and the relay can't read them." src="brand/assets/readme-diagram-light.svg" width="100%">
 </picture>
 
-Each CLI session starts its own MCP server. The servers talk to one small local daemon, which keeps the session list, the mailboxes and the routing. Without Pro, nothing leaves your machine. With Pro, the relay carries encrypted envelopes between your own machines. It sees device names, public keys, routing metadata and sizes, never message content.
+Setup adds Conveno's MCP server to each tool. When a session starts, its tool launches that server, which connects to the Conveno service: a background process on your computer, reached through a local socket that only your user can open. Over MCP, each session gets tools such as `list_sessions`, `send`, `inbox`, `spawn_session` and `stop_helper`. The service keeps the session list, holds each message until it is read and wakes idle sessions in the way the table above describes. Helpers that run in the background are driven over the [Agent Client Protocol](https://agentclientprotocol.com). Until you link another computer, no message leaves yours.
 
-## Quickstart
+Once you link computers, the service also connects to a relay. Each message is sealed for the computer it goes to (HPKE with X25519 and ChaCha20-Poly1305, signed with Ed25519). The relay sees which computer sends to which, when and how much. It can't see what a message says or which session it is for. A computer joins only after you type the codes the two computers show into each other. [PROTOCOL.md](packages/protocol/PROTOCOL.md) has the details.
 
-You need Node 24 or later.
+## Privacy
 
-```sh
-npm i -g @conveno/cli
-conveno init   # shows the diff for each CLI, then asks
-conveno        # open the app
-```
+Conveno never reads your tool logins or API keys. It sends a little anonymous usage data (see below). Once a day it asks npm for the latest version number; `CONVENO_NO_UPDATE_CHECK=1` turns that off. `conveno uninstall` stops the service and removes everything setup added to your tools, and `npm uninstall -g @conveno/cli` then removes Conveno itself. To report a security problem, see [SECURITY.md](SECURITY.md).
 
-Running `conveno` with no arguments opens a full-screen app. Home is a table of your sessions, with workers listed under the session that spawned them, a status in words, the model and how long since it started; sessions that need you come first. Below it is an Activity box (`a` opens the whole log as a dialog; when the window is too short for the box, the newest line shows on the status line), and on windows 140 columns or wider a detail pane sits on the right (on a narrower one, space opens it as a dialog). The menu (`/` or ctrl+p) and every other screen open as dialogs over home. The menu, the key list and questions close with Esc or a click outside; the other screens close with Esc, which waits while Fix or Uninstall is running. From there you pick the CLIs to set up, make a session the lead, send a message, start a worker and link your devices (Pro). It works with the keyboard and the mouse (click, double-click, wheel). `?` shows the keys. Turn the mouse off in Setup or with `CONVENO_MOUSE=0`. Scripts and pipes still get the help text.
+## Usage data
 
-You can also do it by hand. Open two or more CLI sessions, for example Claude Code and Codex. Make one the lead with the app or `conveno lead <session>`, then ask it to hand out work. The others wake up and start. Run `conveno status` to see everyone.
+Conveno sends a few anonymous numbers so we can see what to fix. Nothing is sent until Conveno has shown you the terms line once: at the end of setup, or after your first command or when you close the app if you never ran setup.
 
-To build from source instead, see [CONTRIBUTING](CONTRIBUTING.md).
+What is sent: Conveno version, system (macOS, Linux or Windows), CPU type, Node.js major version, release channel, a random id that changes every month, which tools had a session, rough counts in ranges (the most sessions open at once, messages, helpers) for the last day you used Conveno, whether you are signed in and on which plan, whether you opened the app, how setup ended and how long it took, that you uninstalled and whether it worked, and for a known failure a short code, which part of Conveno it came from and which tool was involved.
 
-### Commands
+What is never sent: messages, session names, folders, file paths, model names, host or user names, account ids, error text, or anything from your tools.
 
-| Command | What it does |
-|---|---|
-| `conveno init` | Add the Conveno MCP server and hooks to each detected CLI, after showing the diff. |
-| `conveno uninstall` | Undo what `init` changed. |
-| `conveno status` | List online sessions by repo. |
-| `conveno send <to> <text...> [--urgent]` | Send a message as you to a session name or id, `lead`, or `device:name`. `-` reads the text from standard input. |
-| `conveno rename <session> <new-name>` | Rename an online session. |
-| `conveno lead <session>` | Make a session the lead. `conveno lead --clear` leaves no lead. |
-| `conveno spawn <cli> [--cwd <dir>] [--name <name>] [--task <text> \| --task-file <path>] [--window] [--access <read\|edit\|full>] [--model <name>] [--effort <name>] [--yes]` | Start a worker session of Claude Code, Codex, OpenCode, Antigravity or Grok with a first task. By default the worker runs in the background through the CLI's Agent Client Protocol server and stays alive: every message sent to it becomes its next prompt, right away when it is idle (Codex included). `--window` opens the real CLI in a new terminal instead, so you can watch and take over. In the background, tool calls the `--access` preset (`read`, `edit` or `full`; default `full`) does not cover are asked of the session that spawned the worker. `--model` and `--effort` pick the CLI's own model and effort names; without them your setting for that CLI applies, else the CLI's default. Waits until the session registers and prints its name. Agents do the same with the `spawn_session` tool. |
-| `conveno stop <worker>` | Stop a background worker. It cancels its turn, ends its CLI and tells the session that spawned it. |
-| `conveno doctor [--cli <list>]` | Check each CLI and the daemon, and say how to fix what is wrong. `--cli claude,codex` checks only those CLIs. |
-| `conveno devices [pair\|join\|revoke\|rename\|accept\|reset]` | Pro. List your devices, or pair a new machine (`pair` on one, `join` on the other, then type the 8-digit codes). `revoke` removes a device for good. Needs a Pro login on both. |
-| `conveno relay status` | Show the relay connection. |
-| `conveno login [--no-browser]` | Sign in to your Conveno account for Pro. Shows a code and a link, opens the browser, and waits for you to approve the code. The tokens go to `account.json` in the data dir, readable by you only. The local mesh does not need an account. |
-| `conveno logout` | Sign out on the server and delete the saved tokens. |
-| `conveno account` | Show your plan and trial. |
+To turn it off, set `DO_NOT_TRACK=1` or `CONVENO_TELEMETRY=0`. It is also off in CI. Set it where your AI tools start too, so every part of Conveno sees it. A running Conveno stops sending as soon as a command or AI session started with the setting connects to it. To see what would be sent without sending it, set `CONVENO_TELEMETRY_DEBUG=1`; the background service writes those lines to its log file. More in the [privacy policy](https://conveno.dev/privacy#usage-data).
 
-`conveno <command> --help` shows the options of one command.
+## Status
 
-## Supported CLIs
-
-| | CLI | Messages arrive | Wakes when idle | Notes |
-|---|---|---|---|---|
-| <picture><source media="(prefers-color-scheme: dark)" srcset="brand/icons/svg-ink/dark/cli-cl.svg"><source media="(prefers-color-scheme: light)" srcset="brand/icons/svg-ink/light/cli-cl.svg"><img alt="" src="brand/icons/svg-ink/light/cli-cl.svg" width="20" height="20"></picture> | **Claude Code** | Next turn (hook) or `inbox` | Yes | Works today. |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="brand/icons/svg-ink/dark/cli-cx.svg"><source media="(prefers-color-scheme: light)" srcset="brand/icons/svg-ink/light/cli-cx.svg"><img alt="" src="brand/icons/svg-ink/light/cli-cx.svg" width="20" height="20"></picture> | **Codex** | Next turn (hook) or `inbox` | Yes (`codex queue`) | Works today. |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="brand/icons/svg-ink/dark/cli-oc.svg"><source media="(prefers-color-scheme: light)" srcset="brand/icons/svg-ink/light/cli-oc.svg"><img alt="" src="brand/icons/svg-ink/light/cli-oc.svg" width="20" height="20"></picture> | **OpenCode** | `inbox`, plus a plugin at the end of a turn | Yes (plugin, 1.x and 2.x) | Works today. |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="brand/icons/svg-ink/dark/cli-ag.svg"><source media="(prefers-color-scheme: light)" srcset="brand/icons/svg-ink/light/cli-ag.svg"><img alt="" src="brand/icons/svg-ink/light/cli-ag.svg" width="20" height="20"></picture> | **Antigravity** | Before each model call (hook), at the end of a turn, or `inbox` | No | Works today. Google's `agy`. The CLI does not run plugin sidecars yet, so an idle session waits for its next turn. |
-|  | **Grok** | `inbox`, plus a hook at the end of a turn | Yes (`conveno watch` monitor) | Works today. xAI's official `grok` (grok-build). Messages arrive after a tool call and at the end of a turn. |
-
-A worker started with `conveno spawn` wakes on every message, whatever the CLI.
-
-### What Conveno adds to each CLI
-
-`conveno init` shows each change as a diff and asks first. Besides the MCP server it writes:
-
-| CLI | Hooks (all run `conveno hook <cli> <event>`) | Other |
-|---|---|---|
-| Claude Code | `SessionStart`: register the session. `UserPromptSubmit`: deliver waiting messages at the next prompt. `Stop`: continue with waiting messages at the end of a turn. Listener on start and stop: wake an idle session. | Hooks in `~/.claude/settings.json`, MCP entry in `~/.claude.json`. |
-| Codex | `SessionStart`, `UserPromptSubmit`, `Stop`, as for Claude Code. Idle wake runs `codex queue`. | `~/.codex/hooks.json`. MCP entry in `config.toml` lets Codex call Conveno's tools without asking. Setup offers (default yes) to approve Conveno's hooks through Codex, so it does not ask you to trust them; uninstall removes that approval. If you decline, Codex asks, and you should review and trust only Conveno's hooks. |
-| OpenCode | None. A plugin file `plugins/conveno.js` hands waiting messages over at the end of a turn and when idle. | MCP entry in `opencode.json`. |
-| Antigravity | `SessionStart`: register the session. `PreInvocation`: deliver before the next model call. `Stop`: end of turn. | `~/.gemini/config/hooks.json`. Allows the `conveno` tools in `antigravity-cli/settings.json`. The plugin folder `~/.gemini/config/plugins/conveno/` holds `rules/conveno.md`, which tells the agent to run `conveno agy-relay` as a background command; the relay wakes an idle conversation. On agy 1.5.8 or newer, setup offers (default yes) an exact `command(...)` allow rule for it, so agy does not ask. A launcher script (`bin/conveno` in the data folder, `~/.conveno/bin/conveno` on macOS) is written when `conveno` on PATH is not this install. |
-| Grok | `Stop` and `PostToolUse`: deliver at the end of a turn and after a tool call. | `~/.grok/hooks/conveno.json`. The MCP rule in `config.toml` allows the `conveno` tools, and an allow rule for `conveno watch`. `~/.grok/rules/conveno.md` has Grok run that watcher in its monitor tool, which wakes it. The watcher command is `conveno watch` when `conveno` on PATH is this install, otherwise the launcher script's path (Grok never auto-allows a quoted command or one that starts with `node`); the rule names that command. |
-
-At the end of `init`, Claude Code and Codex users are offered the third-party ACP adapters that `spawn` uses for background workers; nothing is installed until you say yes. `conveno doctor` checks each piece and says how to fix what is wrong.
-
-## Compatibility
-
-Vendors change their config and hook formats without notice, so Conveno records which version of each CLI it was checked against. `packages/core/src/compat.json` lists, for every CLI, the highest version checked (`verified`, informational) and, where one is known, the oldest release that has what Conveno needs (`minimum`).
-
-| CLI | Checked up to | Known minimum |
-|---|---|---|
-| Claude Code | 2.1.335 | 2.1.139 |
-| Codex | 0.173.0 | none |
-| OpenCode | 2.4.4 | none (1.x and 2.1 to 2.4 tested) |
-| Antigravity | 1.5.22 | 1.5.8 |
-| Grok | 1.0.100 | none |
-
-A minimum is set only for a concrete requirement, such as Claude Code's exec-form hook `args` (2.1.139) or Antigravity's exact-match relay rule (1.5.8). With none, an older CLI gets no warning.
-
-- `conveno doctor` shows each CLI's version. A version newer than the checked one is not flagged. A version older than a known minimum is a warning with a hint to upgrade. A version never makes doctor exit 1.
-- Every night a workflow (`.github/workflows/compat.yml`) installs the latest release of each CLI on Linux, Windows and macOS the way its vendor documents. In a throwaway home folder it runs `conveno init`, asks the CLI itself to load the result (`claude mcp list`, `codex mcp list` and Codex's hook list, `agy mcp list`, `grok mcp doctor`, and `opencode debug config`), starts the CLI without a sign-in where that runs its hooks, and runs `conveno uninstall`. It never signs in, makes no model call and uses no secrets.
-- If a newer release passes everywhere, the job opens a pull request that raises `verified`. If a check fails, it opens or updates an issue titled `compat: <cli> <version> breaks <check>` with the output. Opening that pull request needs "Allow GitHub Actions to create and approve pull requests" in the repository's Actions settings. A pull request opened with the workflow token does not start the CI workflow (a GitHub rule): close and reopen it to run CI before merging.
-- Hooks are checked the way each CLI allows without a sign-in or a model: Claude Code runs them and reports bad entries when `claude -p` stops at "not logged in"; Codex lists them through its app server; Antigravity logs them when `agy -p` starts and waits for a sign-in that the job never gives. OpenCode and Grok get no hooks from Conveno.
-
-## Trust
-
-- Conveno never reads, stores or forwards a provider login token or credential file.
-- It works with the official CLIs only, under your own login or API key.
-- Every config change is shown as a diff before it is written, and `conveno uninstall` reverts it.
-- Messages from other sessions reach an agent labelled as data from a peer, not as instructions from you.
-- With Pro, the relay sees ciphertext and routing metadata only: device names, public keys, who sends to whom, and sizes. Never message content.
-
-The full rules are in [CONTRIBUTING.md](./CONTRIBUTING.md#compliance-rules). To report a security problem, see [SECURITY.md](./SECURITY.md).
+Conveno is at 0.x and changes quickly, so read the [changelog](CHANGELOG.md) before you upgrade. Messaging between sessions and waking idle ones are the settled parts. Grok Build 2 support is in beta. Windows support is newer than macOS and Linux. Antigravity and Grok Build wake through a process that runs alongside them (a relay and a watcher), which is less direct than the inbox, queue and plugin the other tools use.
 
 ## FAQ
 
 <details>
-<summary>Does it read my login tokens?</summary>
+<summary><b>Is it free?</b></summary>
 
-No. Conveno does not read, store or forward provider tokens or credential files. Each adapter reads only a short allowlist of config paths.
-
-</details>
-
-<details>
-<summary>Is this allowed by each CLI's terms?</summary>
-
-Conveno uses each CLI's documented MCP and hook interfaces. It does not modify the CLIs or call a model provider itself. You should still read the terms of each CLI you use, since they can change.
+Yes. Everything on one computer is free and open source, and you can link 2 computers for free. Pro links up to 64 computers for $9 a month, with a 14-day trial that asks for a card. See [pricing](https://conveno.dev/pricing/).
 
 </details>
 
 <details>
-<summary>Do I need an account?</summary>
+<summary><b>Do I need an account?</b></summary>
 
-No. The local mesh needs no account and no network. An account is only for Pro, which links your machines through the relay.
-
-</details>
-
-<details>
-<summary>Does anything leave my machine?</summary>
-
-Not without Pro. The daemon listens on a local socket. With Pro, end-to-end encrypted envelopes go through `relay.conveno.dev`, and your account lives at `api.conveno.dev`. The relay sees device names, public keys, routing metadata and sizes, never message content. Conveno does not send telemetry.
+No. Everything on one computer works without signing in. You sign in only to link computers.
 
 </details>
 
 <details>
-<summary>Which platforms?</summary>
+<summary><b>Does it use my API credits?</b></summary>
 
-macOS, Linux and Windows. Node 24 or later is required.
+Conveno makes no model calls of its own and has no API key. Each session runs in its own tool, on your plan or key, as it does today. A message a session reads counts toward that session's usage like any other prompt, and a helper uses the plan of the tool it runs in.
 
 </details>
 
 <details>
-<summary>Can I remove it cleanly?</summary>
+<summary><b>Can two assistants wake each other forever?</b></summary>
 
-Yes. `conveno uninstall` undoes each install, newest first. A file that has not changed since init is restored byte for byte. If a CLI has rewritten the file since, only Conveno's entries are removed.
+No. Conveno counts the turns a session takes with no person in between. A session takes at most 300 of those an hour, and a chain of replies stops after 100 rounds, however many sessions are in it. Anything you type starts the count again. Messages held back wait in the inbox and arrive with your next prompt. `CONVENO_AUTO_LIMIT` changes the number.
 
 </details>
 
-## Development
+<details>
+<summary><b>Does this use more tokens?</b></summary>
 
-You need Node 24 or later and pnpm 12.
+Only when a session wakes to work. A session waiting for a message uses nothing. When a message arrives, it reads it and works like any other turn, on your plan. Conveno's tools add a little to each session's context, and the loop limit above stops sessions that keep messaging each other from running on.
 
-```sh
-pnpm install
-pnpm lint        # Biome
-pnpm typecheck   # tsc through turbo
-pnpm build       # tsdown through turbo
-pnpm test        # vitest through turbo
-```
+</details>
 
-The packages are under [`packages/`](./packages). Only `@conveno/cli` is published to npm; it bundles
-the protocol, core, client, daemon, MCP server, brand and adapter packages, which are private
-workspace packages. `packages/brand` generates its sources from `brand/` on every build, typecheck
-and test, so run the scripts through pnpm. [CONTRIBUTING.md](./CONTRIBUTING.md) has the commit
-style, the pull request flow and how to add a CLI adapter, and [RELEASING.md](./RELEASING.md) how a
-release is made.
+<details>
+<summary><b>Can one assistant make another do something risky?</b></summary>
 
-### Pro packages
+A message from another session arrives with the sender's name and a line saying it is from another session, not from you. The session that receives it keeps the access you gave it, and it can't approve anything for you. Helpers keep the access level you gave them. When a helper asks a question or wants permission for something, only you can answer it, on Conveno's screen or in the window of the session that started it.
 
-[`relay`](./packages/relay) is the end-to-end encrypted relay, deployed at `relay.conveno.dev`.
-It is not part of the npm package. [`crypto`](./packages/crypto)
-is a library the CLI bundles for the encryption between your machines.
+</details>
+
+<details>
+<summary><b>Do I have to pick a main session?</b></summary>
+
+No. Any session can message any other session and wake it. Setup only asks which tools to connect.
+
+</details>
+
+<details>
+<summary><b>Do helpers stop by themselves?</b></summary>
+
+No. A helper stays until you or the session that started it stops it. If the session that started it closes, an idle helper stops too.
+
+</details>
+
+<details>
+<summary><b>Can I run my own relay?</b></summary>
+
+Yes. The relay is in [packages/relay](packages/relay), and its README explains how to run it on your own server and point Conveno at it with `CONVENO_RELAY_URL`. It checks a sign-in token on every connection, from your Conveno account by default or from your own issuer.
+
+</details>
+
+<details>
+<summary><b>Can it support another tool?</b></summary>
+
+If the tool can use an MCP server and has a way to deliver a message to a session, probably. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to add one.
+
+</details>
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `conveno` | Open the app |
+| `conveno setup` | Connect Conveno to your AI tools |
+| `conveno status` | See which sessions are running |
+| `conveno send <to> <text>` | Send a message to a session |
+| `conveno uninstall` | Remove Conveno from your AI tools |
+
+`conveno <command> --help` explains one command. The [docs](https://conveno.dev/docs/commands/) list them all.
+
+## Contributing
+
+Issues and ideas are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) covers building from source and adding a new tool.
 
 ## License
 
-The code is Apache-2.0, except the hosted relay, [`packages/relay`](./packages/relay), which is
-AGPL-3.0-only and has its own `LICENSE`. See [LICENSE](./LICENSE) and [NOTICE](./NOTICE).
-
-The brand assets in [`brand/`](./brand) are copyright 0xPixelNinja and have their own terms in
-[`brand/LICENSE.md`](./brand/LICENSE.md). You may use them to refer to Conveno, not for other products.
-The `@conveno/cli` package on npm contains none of them.
+Apache-2.0, except [packages/relay](packages/relay), which is AGPL-3.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE). The name and the files in [brand](brand) have their own terms in [brand/LICENSE.md](brand/LICENSE.md).

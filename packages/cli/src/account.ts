@@ -6,6 +6,7 @@ import {
   completeLogin,
   dataPaths,
   fetchAccountStatus,
+  localDeviceDetails,
   loginAccountApi,
   logoutAccount,
   pollDeviceCode,
@@ -104,7 +105,8 @@ export async function runLogin(
   const parsed = parseFlags(ctx, spec, argv);
   if (typeof parsed === "number") return parsed;
   const t = ctx.theme;
-  const aio = accountIo(ctx, io, loginAccountApi(ctx.env));
+  // The computer reports itself with the login, so the web app lists it at once.
+  const aio = { ...accountIo(ctx, io, loginAccountApi(ctx.env)), device: localDeviceDetails() };
   try {
     const code = await requestDeviceCode(aio);
     ctx.err(
@@ -157,7 +159,7 @@ export async function runLogout(
   ctx.out(`${ctx.theme.status("ok")} Signed out.\n`);
   if (!r.revoked) {
     ctx.err(
-      `${ctx.theme.status("warn")} The account server could not be reached, so the login was only removed from this machine. Sign out everywhere at ${server}/account.\n`,
+      `${ctx.theme.status("warn")} The account server could not be reached, so the login was only removed from this computer. Sign out everywhere at ${server}/account.\n`,
     );
   }
   return 0;
@@ -178,7 +180,9 @@ export async function runAccount(
   if (!tokens) {
     return fail(ctx, {
       what: "You are not signed in",
-      detail: ["Conveno works without an account. Pro adds the encrypted relay."],
+      detail: [
+        "Conveno works without an account. An account links your computers: 2 free, up to 64 with Pro.",
+      ],
       fix: `Run ${cmd(t, "conveno login")}.`,
       exit: 1,
       ref: "e_account_not_logged_in",
@@ -200,10 +204,18 @@ export async function runAccount(
     if (s.paymentFailed) rows.push(["Billing", t.paint("warn", "last payment failed")]);
     const width = Math.max(...rows.map(([k]) => k.length)) + 2;
     const lines = rows.map(([k, v]) => `${t.paint("quiet", k.padEnd(width))}${v}`);
+    // The trial takes a card up front, so a trial always has one on file.
     if (s.plan === "free") {
-      lines.push("", `Upgrade or start the 14-day trial at ${t.bold(`${server}/account`)}.`);
+      const offer =
+        s.status === "canceled" ? "Subscribe again" : "Upgrade or start the 14-day trial";
+      lines.push("", `${offer} at ${t.bold(`${server}/account`)}.`);
+    } else if (s.status === "trialing" && s.cancelAtPeriodEnd) {
+      lines.push("", `Pro stops when the trial ends. Turn it back on at ${server}/account.`);
     } else if (s.status === "trialing") {
-      lines.push("", `No card is on file. Add one at ${server}/account to keep Pro.`);
+      lines.push(
+        "",
+        `Your card is charged when the trial ends. Cancel any time at ${server}/account.`,
+      );
     }
     ctx.out(`${lines.join("\n")}\n`);
     return 0;

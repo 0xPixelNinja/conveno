@@ -27,7 +27,7 @@ export const claude = {
       adapterPackage: "@agentclientprotocol/claude-agent-acp",
       // Mode ids as claude-agent-acp 0.110.0 reports them in session/new.
       modes: { read: "plan", edit: "acceptEdits", full: "bypassPermissions" },
-      note: "Claude Code has no ACP server of its own. The ACP project's npm package @agentclientprotocol/claude-agent-acp provides one and uses the Claude Code sign-in. Run conveno init to let Conveno fetch it with npx, or install it yourself.",
+      note: "Claude Code has no ACP server of its own. The ACP project's npm package @agentclientprotocol/claude-agent-acp provides one and uses the Claude Code sign-in. Run conveno setup to let Conveno fetch it with npx, or install it yourself.",
       docs: [
         "https://github.com/agentclientprotocol/claude-agent-acp (Apache-2.0, maintained by the ACP project)",
         "https://www.npmjs.com/package/@agentclientprotocol/claude-agent-acp (bin claude-agent-acp)",

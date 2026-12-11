@@ -7,7 +7,9 @@ import { fileURLToPath } from "node:url";
 import { createTheme, type Theme } from "@conveno/brand";
 import { connect } from "@conveno/client";
 import {
+  createUsage,
   dataDir,
+  defaultIsAlive,
   type Launcher,
   launcherPath,
   launcherText,
@@ -16,12 +18,12 @@ import {
   readAncestry,
   readCommandLine,
 } from "@conveno/core";
-import { defaultIsAlive } from "@conveno/daemon";
-import { runStdio } from "@conveno/mcp";
 import { adapterList } from "./adapters.js";
 import type { Ctx } from "./ctx.js";
+import { PromptCancelled } from "./fmt.js";
 import { readAllStdin } from "./hook-entry.js";
 import { type ShimIo, windowsCmdShimOnPath, windowsConvenoIsThisInstall } from "./shim.js";
+import { VERSION } from "./version.js";
 
 /**
  * Path of the daemon's entry script: `daemon.js`, built next to `bin.js` in this package's dist.
@@ -185,8 +187,13 @@ export function ask(
 ): Promise<boolean> {
   const rl = createInterface({ input: io.input, output: io.output });
   const choices = theme.paint("quiet", defaultYes ? "[Y/n]" : "[y/N]");
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
+    let answered = false;
+    rl.on("close", () => {
+      if (!answered) reject(new PromptCancelled());
+    });
     rl.question(`${theme.status("prompt")} ${question} ${choices} `, (answer) => {
+      answered = true;
       rl.close();
       const a = answer.trim().toLowerCase();
       resolve(a === "" ? defaultYes : a === "y" || a === "yes");
@@ -201,8 +208,13 @@ function promptLine(
   io: PromptIo = { input: process.stdin, output: process.stderr },
 ): Promise<string> {
   const rl = createInterface({ input: io.input, output: io.output });
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
+    let answered = false;
+    rl.on("close", () => {
+      if (!answered) reject(new PromptCancelled());
+    });
     rl.question(`${theme.status("prompt")} ${question} `, (answer) => {
+      answered = true;
       rl.close();
       resolve(answer.trim());
     });
@@ -246,7 +258,9 @@ export function createRuntimeCtx(): Ctx {
     commandLineOf: (pid) => readCommandLine(pid),
     kill: (pid) => process.kill(pid),
     stopTimeoutMs: 5_000,
-    runMcp: runStdio,
+    // The MCP SDK is large; only `conveno mcp` needs it.
+    runMcp: async (o) => (await import("@conveno/mcp")).runStdio(o),
     hookTimeoutMs: 2_000,
+    usage: createUsage({ dataDir: dir, env, now: () => new Date(), version: VERSION }),
   };
 }

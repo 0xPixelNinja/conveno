@@ -5,9 +5,9 @@
 import { Box, Text } from "ink";
 import { useRef } from "react";
 import type { Store } from "../contract.js";
-import { cutCells, KeyBar, type KeyHint, useDialogRoom, useKeys } from "../kit/index.js";
+import { cutCells, KeyBar, type KeyHint, useDialogRoom, useKeys, wrapRows } from "../kit/index.js";
 import { useKit } from "../kit/util.js";
-import { ScrollView, type ScrollViewHandle } from "../ui.js";
+import { plain, ScrollView, type ScrollViewHandle } from "../ui.js";
 import { useStoreState } from "./hooks.js";
 import { clock } from "./util.js";
 
@@ -25,11 +25,17 @@ export function ActivityDialog({ store }: { store: Store }) {
     if (key.upArrow) view.current?.scrollBy(-1);
     else if (key.downArrow) view.current?.scrollBy(1);
   });
-  const lines = activity.map((e) => (
-    <Text key={e.id} wrap="truncate" {...k.quiet}>
-      {cutCells(`${clock(e.at)}  ${e.text}`, room.width, k.ascii)}
-    </Text>
-  ));
+  // The whole log is where a line cut on home reads in full: each entry wraps, under its time.
+  const lines = activity.flatMap((e) => {
+    const time = `${clock(e.at)}  `;
+    const pad = " ".repeat(time.length);
+    return wrapRows(plain(e.text, k.ascii), Math.max(1, room.width - time.length)).map((row, i) => (
+      // biome-ignore lint/suspicious/noArrayIndexKey: rows of one entry, in order
+      <Text key={`${e.id}:${i}`} wrap="truncate" {...k.quiet}>
+        {`${i === 0 ? time : pad}${row}`}
+      </Text>
+    ));
+  });
   // The key bar and the blank row above it.
   const h = Math.max(1, Math.min(lines.length, room.height - 2));
   return (

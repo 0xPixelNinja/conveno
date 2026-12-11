@@ -1,4 +1,4 @@
-// The last step of `conveno init`: offer to let ACP workers fetch the Codex and Claude adapters on
+// The last step of `conveno init`: offer to let ACP helpers fetch the Codex and Claude adapters on
 // demand with `npx -y <pkg>@<pinned version>`. Codex and Claude Code have no ACP server of their
 // own; the adapters are third-party npm packages. Conveno never bundles or installs them, and the
 // answer is asked once and kept in settings.json.
@@ -57,9 +57,9 @@ function printManual(ctx: Ctx, missing: Missing[]): void {
 }
 
 /**
- * Ask once whether ACP workers may fetch the adapters with npx. `--acp-adapters` and
+ * Ask once whether ACP helpers may fetch the adapters with npx. `--acp-adapters` and
  * `--no-acp-adapters` answer without asking and replace an earlier answer. Without a terminal, or
- * with `--yes`, nothing is asked and nothing is saved.
+ * with `--yes`, nothing is asked and the default (allowed, like the setup wizard) is saved.
  */
 export async function offerAcpAdapters(ctx: Ctx, opts: AcpOfferOptions): Promise<void> {
   const t = ctx.theme;
@@ -69,11 +69,11 @@ export async function offerAcpAdapters(ctx: Ctx, opts: AcpOfferOptions): Promise
   if (opts.flag !== undefined) {
     writeSettings(path, { acpAdapterNpx: opts.flag });
     if (opts.flag) {
-      ctx.out(`${t.status("ok")} ACP workers may fetch adapters with npx (pinned versions).\n`);
+      ctx.out(`${t.status("ok")} Helpers may fetch their adapters with npx (pinned versions).\n`);
     } else {
-      ctx.out(`${t.status("info")} ACP workers will not fetch adapters with npx.\n`);
+      ctx.out(`${t.status("info")} Helpers will not fetch their adapters with npx.\n`);
       if (missing.length > 0) {
-        ctx.out("  To use ACP workers, install the adapters yourself:\n");
+        ctx.out("  To use helpers, install the adapters yourself:\n");
         printManual(ctx, missing);
       }
     }
@@ -85,26 +85,25 @@ export async function offerAcpAdapters(ctx: Ctx, opts: AcpOfferOptions): Promise
 
   const who = missing.map((m) => m.cli).join(" and ");
   ctx.out(
-    `\n${t.bold("ACP workers")} let conveno spawn <cli> drive a worker over the Agent Client Protocol.\n` +
+    `\n${t.bold("Helpers")} let conveno spawn <cli> start another AI tool to work for you.\n` +
       `  ${who} ${missing.length > 1 ? "need" : "needs"} a separate adapter for that. Adapters are third-party npm packages\n` +
       "  (Apache-2.0). Conveno does not bundle them; npx would download these on first use:\n" +
       `${missing.map((m) => `    ${pinnedAdapter(m.pkg) ?? m.pkg}\n`).join("")}`,
   );
+  // The default is the wizard's: allowed. Nobody to ask (`--yes`, no terminal) takes it.
   if (!ctx.interactive || opts.yes) {
+    writeSettings(path, { acpAdapterNpx: true });
     ctx.out(
-      `${t.status("info")} Not asked. Run ${cmd(t, "conveno init --acp-adapters")} to allow npx, or install by hand:\n`,
+      `${t.status("ok")} Allowed. The first helper for each takes a moment to start. Turn it off with ${cmd(t, "conveno setup --no-acp-adapters")}.\n`,
     );
-    printManual(ctx, missing);
     return;
   }
-  if (await ctx.confirm("Let ACP workers fetch these adapters with npx?", false)) {
+  if (await ctx.confirm("Let helpers fetch these adapters with npx?", true)) {
     writeSettings(path, { acpAdapterNpx: true });
-    ctx.out(`${t.status("ok")} Allowed. The first ACP worker for each takes a moment to start.\n`);
+    ctx.out(`${t.status("ok")} Allowed. The first helper for each takes a moment to start.\n`);
   } else {
     writeSettings(path, { acpAdapterNpx: false });
-    ctx.out(
-      `${t.status("info")} Not allowed. To use ACP workers, install the adapters yourself:\n`,
-    );
+    ctx.out(`${t.status("info")} Not allowed. To use helpers, install the adapters yourself:\n`);
     printManual(ctx, missing);
   }
 }

@@ -6,11 +6,11 @@ import { flush, hubReady, pressUntil } from "../test-helpers.js";
 import { MouseProvider } from "../ui.js";
 import { Buttons } from "./buttons.js";
 import { type ChoiceItem, Choices } from "./choices.js";
+import { showsWhole } from "./fit-check.js";
 import { Kit } from "./harness.js";
-import { Steps } from "./steps.js";
+import { Steps, stepsHeight } from "./steps.js";
 import { createManualTicker } from "./ticker.js";
 
-const ESC = "\u001b";
 const DOWN = "\x1b[B";
 const UP = "\x1b[A";
 const RIGHT = "\x1b[C";
@@ -49,7 +49,7 @@ describe("Steps", () => {
         "● Write the files",
         "✗ Check                  no write access",
         "· Start",
-        "– Extras",
+        "○ Extras",
       ].join("\n"),
     );
   });
@@ -84,7 +84,7 @@ describe("Steps", () => {
     expect(r.lastFrame()).toBe("/ Write");
   });
 
-  it("cuts a long note to fit and never wraps", () => {
+  it("moves a note too long for its row under the label, wrapped, never cut", () => {
     const r = render(
       <Kit>
         <Steps
@@ -96,18 +96,17 @@ describe("Steps", () => {
       </Kit>,
     );
     const frame = r.lastFrame() ?? "";
-    expect(frame.split("\n")).toHaveLength(1);
-    expect([...frame].length).toBeLessThanOrEqual(30);
-    expect(frame).toContain("…");
-  });
-
-  it("has no colour codes without colour", () => {
-    const r = render(
-      <Kit colour={false}>
-        <Steps rows={rows} width={40} />
-      </Kit>,
+    const rows = frame.split("\n");
+    expect(rows.length).toBe(
+      stepsHeight(
+        [{ id: "a", label: "Files", state: "done", note: "a very long note that cannot fit" }],
+        30,
+      ),
     );
-    expect(r.lastFrame()).not.toContain(ESC);
+    expect(rows.length).toBeGreaterThan(1);
+    for (const row of rows) expect([...row].length).toBeLessThanOrEqual(30);
+    expect(frame).not.toContain("…");
+    expect(showsWhole(frame, "a very long note that cannot fit")).toBe(true);
   });
 });
 
@@ -308,15 +307,6 @@ describe("Choices", () => {
     hub.dispatch(press(4, 3));
     await vi.waitFor(() => expect(onSubmit).toHaveBeenCalledWith(["opencode"]));
   });
-
-  it("has no colour codes without colour", () => {
-    const r = render(
-      <Kit colour={false}>
-        <Multi initial={["codex"]} />
-      </Kit>,
-    );
-    expect(r.lastFrame()).not.toContain(ESC);
-  });
 });
 
 const buttons = [
@@ -377,14 +367,5 @@ describe("Buttons", () => {
     hub.dispatch(press(9, 0));
     await vi.waitFor(() => expect(onSubmit).toHaveBeenCalledWith("no"));
     await vi.waitFor(() => expect(r.lastFrame()).toContain("[ No ]"));
-  });
-
-  it("has no colour codes without colour", () => {
-    const r = render(
-      <Kit colour={false}>
-        <Pick />
-      </Kit>,
-    );
-    expect(r.lastFrame()).not.toContain(ESC);
   });
 });

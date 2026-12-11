@@ -60,3 +60,26 @@ export function wrapWords(text: string, width: number): string {
     })
     .join("\n");
 }
+
+/**
+ * The rows `text` takes in `width` cells: word-wrapped like `wrapWords`, and a word longer than a
+ * row (a URL, a path, a command) broken across rows instead of cut. Nothing is ever left out, so
+ * the number of rows is exact for layout.
+ */
+export function wrapRows(text: string, width: number): string[] {
+  const w = Math.max(1, width);
+  return wrapWords(text, w)
+    .split("\n")
+    .flatMap((row) => {
+      if (stringWidth(row) <= w) return [row];
+      const out: string[] = [];
+      let cur = "";
+      for (const { segment } of graphemes.segment(row)) {
+        if (cur && stringWidth(cur + segment) > w) {
+          out.push(cur);
+          cur = segment === " " ? "" : segment;
+        } else cur += segment;
+      }
+      return cur ? [...out, cur] : out;
+    });
+}

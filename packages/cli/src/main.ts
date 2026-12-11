@@ -1,25 +1,32 @@
 import { CLI_KINDS, type CliKind } from "@conveno/protocol";
 import { runAccount, runLogin, runLogout } from "./account.js";
-import { ALL_COMMAND_NAMES, COMMAND_NAMES, COMMANDS, commandHelp, parseFlags } from "./args.js";
+import {
+  ALL_COMMAND_NAMES,
+  COMMAND_NAMES,
+  COMMANDS,
+  commandHelp,
+  parseFlags,
+  TECHNICAL_COMMANDS,
+} from "./args.js";
 import type { Ctx } from "./ctx.js";
 import { runDaemon } from "./daemon.js";
 import { daemonProblem } from "./daemonError.js";
 import { runDevices, runRelay } from "./devices.js";
 import { runDoctor } from "./doctor.js";
 import { rawMessage, writeErrorLog } from "./errorLog.js";
-import { closest, cmd, fail, tilde } from "./fmt.js";
+import { closest, cmd, fail, PromptCancelled, tilde } from "./fmt.js";
 import { runHook } from "./hook.js";
 import { runInit, runSetup } from "./init.js";
-import { runLead } from "./lead.js";
 import { runRename } from "./rename.js";
 import { runSend } from "./send.js";
 import { runSpawn, runSpawnRun } from "./spawn.js";
 import { runStatus } from "./status.js";
 import { runUninstall } from "./uninstall.js";
+import { noticeOnFirstRun } from "./usage.js";
 import { VERSION } from "./version.js";
 
 export const DESCRIPTION =
-  "Conveno lets AI coding sessions on one machine find each other and exchange messages.";
+  "Conveno lets AI coding sessions find and message each other, on one computer or linked ones.";
 
 export function helpText(ctx: Ctx): string {
   const t = ctx.theme;
@@ -29,22 +36,33 @@ export function helpText(ctx: Ctx): string {
       .replace(/^conveno /, "")
       .split(/\s+[[|]/)[0]
       ?.trim() ?? usage;
-  const rows = [
-    ["conveno", "Open the Conveno app"] as const,
-    ...COMMANDS.filter((c) => !c.hidden).map((c) => [label(c.usage), c.summary] as const),
-    ["--help", "Show this help"] as const,
-    ["--version", "Show the version"] as const,
-  ];
-  const width = Math.max(...rows.map(([u]) => u.length)) + 2;
+  const spec = (name: string) => COMMANDS.find((c) => c.name === name);
+  const rowOf = (c: { usage: string; summary: string }) => [label(c.usage), c.summary] as const;
+  const app = [["conveno", "Open the Conveno app (start here)"] as const];
+  const everyday = COMMANDS.filter((c) => !c.hidden).map(rowOf);
+  const technical = TECHNICAL_COMMANDS.flatMap((n) => {
+    const c = spec(n);
+    return c ? [rowOf(c)] : [];
+  });
+  const other = [["--help", "Show this help"] as const, ["--version", "Show the version"] as const];
+  const width =
+    Math.max(...[...app, ...everyday, ...technical, ...other].map(([u]) => u.length)) + 2;
   const row = (c: string, d: string) => `  ${t.bold(c.padEnd(width))}${d}`;
+  const group = (title: string, rows: readonly (readonly [string, string])[]) => [
+    title,
+    ...rows.map(([u, d]) => row(u, d)),
+    "",
+  ];
   return [
     DESCRIPTION,
     "",
     "Usage: conveno [command]",
     "",
-    ...rows.map(([u, d]) => row(u, d)),
-    "",
-    `New here? Run ${cmd(t, "conveno setup")} to connect your AI tools.`,
+    ...group("The app", app),
+    ...group("Everyday commands", everyday),
+    ...group("For scripts and technical users", technical),
+    ...group("Options", other),
+    `New here? Type ${cmd(t, "conveno")} to open the app.`,
     `Run ${cmd(t, "conveno <command> --help")} for more about one command.`,
     `conveno ${t.paint("info", VERSION)}`,
     "",
@@ -108,8 +126,6 @@ async function dispatch(name: string, rest: string[], ctx: Ctx): Promise<number>
       return runSend(ctx, rest);
     case "rename":
       return runRename(ctx, rest);
-    case "lead":
-      return runLead(ctx, rest);
     case "spawn":
       return runSpawn(ctx, rest);
     // Loaded on demand: the ACP SDK is only needed here, and hooks start conveno on every turn.
@@ -125,6 +141,9 @@ async function dispatch(name: string, rest: string[], ctx: Ctx): Promise<number>
     // Started by Grok in its monitor tool; each line it prints wakes the session. Not in help.
     case "watch":
       return (await import("./watch.js")).runWatch(ctx, rest);
+    // Started in the background by Grok 2's SessionStart hook; starts a turn in the window when a message waits. Not in help.
+    case "grok-wake":
+      return (await import("./grok-wake.js")).runGrokWake(ctx, rest);
     case "devices":
       return runDevices(ctx, rest);
     case "relay":
@@ -179,7 +198,11 @@ export async function main(argv: string[], ctx: Ctx): Promise<number> {
   if (command === undefined && opensApp(ctx.env)) {
     try {
       // Loaded here and nowhere else: Ink and React are not part of a hook's start-up.
-      return await (await import("./tui/run.js")).runTui(ctx);
+      const code = await (await import("./tui/run.js")).runTui(ctx);
+      // The app's screen would hide the terms line, so someone who never ran setup sees it once
+      // here, after the app closes. Sending starts only after that.
+      noticeOnFirstRun(ctx, command);
+      return code;
     } catch (e) {
       ctx.err(`The app could not start (${rawMessage(e)}). Showing the help instead.\n`);
       ctx.out(helpText(ctx));
@@ -199,9 +222,15 @@ export async function main(argv: string[], ctx: Ctx): Promise<number> {
       ctx.out(`${VERSION}\n`);
       return 0;
   }
+  noticeOnFirstRun(ctx, command);
   try {
     return await dispatch(command, rest, ctx);
   } catch (e) {
+    // Ctrl+C at a question: the shell's own code for it, no message.
+    if (e instanceof PromptCancelled) {
+      ctx.err("\n");
+      return 130;
+    }
     // An unexpected error must show its cause. `plainError` would hide a TypeError behind
     // "internal error", so print the message itself and keep the stack in a log file.
     const log = await writeErrorLog(ctx, argv, e);

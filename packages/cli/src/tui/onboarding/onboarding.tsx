@@ -1,55 +1,47 @@
-// The onboarding screens (tui/DESIGN.md, "Onboarding", steps 1 to 7), drawn like the home screen:
-// a header bar, the step in a titled box (the progress list on its left when wide), and a key bar.
+// The onboarding screens (tui/DESIGN.md, "Onboarding"): each step is one centred card (kit/card.tsx)
+// with its question as the title, a list and/or text, and buttons at the bottom.
 // State lives in `state.ts`; every side effect goes through `OnboardingDeps`.
+import { NOTICE_INTRO, NOTICE_URLS } from "@conveno/core";
 import type { CliKind } from "@conveno/protocol";
 import { Box, Text } from "ink";
+import { type ReactNode, useEffect, useReducer, useRef, useState } from "react";
+import { ACCESS_TEXT, WORKER_ACCESS } from "../../helper-access.js";
+import type { SetupResult } from "../../usage.js";
 import {
-  createContext,
-  type ReactNode,
-  useContext,
-  useEffect,
-  useReducer,
-  useRef,
-  useState,
-} from "react";
-import { ACCESS_TEXT, WORKER_ACCESS } from "../../worker-access.js";
-import {
-  atLeast,
-  Buttons,
-  boxInner,
-  budgetRows,
+  CardButtons,
+  type CardFocus,
+  CardFrame,
   Choices,
+  cardInner,
   cellWidth,
-  HeaderBar,
-  KeyBar,
+  choiceRows,
   type KeyHint,
   Mark,
   Spinner,
   type StepRow,
   Steps,
-  TitledBox,
-  TOO_NARROW,
+  stepsHeight,
+  useCardFocus,
+  useCardRoom,
   useKeys,
   useViewport,
+  wrapLines,
+  wrapRows,
 } from "../kit/index.js";
 import { strong, tint, useKit } from "../kit/util.js";
-import { WidthContext } from "../kit/width.js";
-import { cut, plain, ScrollView, useTheme } from "../ui.js";
-import { FIRST_RUN_APPROVALS, SAMPLE_TASK, SHORT_NAMES, toolName, WELCOME_LINES } from "./copy.js";
-import type { OnboardingDeps, ToolInfo } from "./deps.js";
+import { plain, ScrollView, useTheme } from "../ui.js";
+import { FIRST_RUN_APPROVALS, TOOL_ORDER, toolName, WELCOME_LINE } from "./copy.js";
+import type { OnboardingDeps } from "./deps.js";
 import type { OnboardingProps } from "./props.js";
 import {
   type Action,
-  activeTools,
   connectedRows,
-  hasFailed,
+  didSomething,
   initialState,
-  lastLead,
   progress,
   type Row,
   reduce,
   removedTools,
-  STAGE_LABELS,
   type State,
   settled,
 } from "./state.js";
@@ -59,6 +51,8 @@ import {
 // Every key in the key bar types its key when clicked, so a click and a key press do the same.
 const ENTER = "\r";
 const ESC = "\u001b";
+const UP = "\u001b[A";
+const DOWN = "\u001b[B";
 const QUIT: KeyHint = { k: "ctrl+c", label: "quit", priority: -1, send: "\u0003" };
 const hint = (k: string, label: string, send?: string, priority = 0): KeyHint => ({
   k,
@@ -67,413 +61,363 @@ const hint = (k: string, label: string, send?: string, priority = 0): KeyHint =>
   ...(send !== undefined ? { send } : {}),
 });
 
-/* ---------- the page ---------- */
-
-/** Width of the progress list on the left (wide windows). */
-const STEPS_W = 24;
-/** Rows of the large mark: the block c and the word (Unicode), or two lines (ASCII). */
-const markHeight = (ascii: boolean): number => (ascii ? 2 : 6);
-
-/** The room the step gets, and how to draw its box there. */
-interface Area {
-  width: number;
-  height: number;
-  boxed: boolean;
-  /** `Step 2 of 5` on the step's box when there is no progress list. */
-  label?: string;
-}
-
-const AreaContext = createContext<Area>({ width: 60, height: 20, boxed: true });
-const useArea = (): Area => useContext(AreaContext);
-
-/** The progress list: done stages ticked, the current one pointed at, the rest waiting. */
-function StageList({ s, width, height }: { s: State; width: number; height: number }) {
-  const k = useKit();
-  const { stages, index } = progress(s);
-  const glyph = k.ascii ? { done: "+", now: ">", next: "." } : { done: "✓", now: "›", next: "·" };
-  const inner = boxInner(width, height).width;
-  return (
-    <TitledBox width={width} height={height} title="Setup">
-      {stages.map((st, i) => {
-        const done = i < index;
-        const now = i === index;
-        const mark = done ? glyph.done : now ? glyph.now : glyph.next;
-        return (
-          <Text key={st} wrap="truncate">
-            <Text {...(done ? tint(k.c.ok) : now ? tint(k.c.entry) : k.quiet)}>{`${mark} `}</Text>
-            <Text {...(now ? { ...tint(k.c.entry), ...strong(k) } : done ? k.ink : k.quiet)}>
-              {cut(STAGE_LABELS[st], inner - 2, k.ascii)}
-            </Text>
-          </Text>
-        );
-      })}
-    </TitledBox>
-  );
+interface ButtonDef {
+  id: string;
+  label: string;
 }
 
 /**
- * One full-screen page: the header bar, the step (and the progress list when wide), the key bar.
- * The step draws itself in the `Area` it is given, with `StepBox` or several `TitledBox`es.
+ * The key bar for a card with buttons: what Enter does now, how to move, and Esc. `list` says the
+ * card has a list above the buttons, `back` that Esc goes back.
  */
-function Page({ s, keys, children }: { s: State; keys: KeyHint[]; children: ReactNode }) {
-  const k = useKit();
-  const { columns, rows, breakpoint } = useViewport();
-  if (breakpoint === "tiny") {
-    return (
-      <Box width={columns}>
-        <Text wrap="truncate" {...k.ink}>
-          {cut(TOO_NARROW, columns, k.ascii)}
-        </Text>
-      </Box>
-    );
-  }
-  const { stages, index } = progress(s);
-  const [, bodyH = 0] = budgetRows(rows, [{ fixed: 1 }, { min: 3, grow: 1 }, { fixed: 1 }]);
-  const wide = atLeast(breakpoint, "wide");
-  const mainW = wide ? columns - STEPS_W - 1 : columns;
-  const count = `${index + 1} of ${stages.length}`;
-  const area: Area = {
-    width: mainW,
-    height: bodyH,
-    boxed: breakpoint !== "narrow",
-    ...(wide ? {} : { label: `Step ${count}` }),
-  };
-  return (
-    <Box flexDirection="column" width={columns} height={rows}>
-      <HeaderBar width={columns} middle="setup" counts={[count]} />
-      <Box width={columns} height={bodyH} overflow="hidden">
-        {wide ? (
-          <Box marginRight={1}>
-            <StageList s={s} width={STEPS_W} height={bodyH} />
-          </Box>
-        ) : null}
-        <Box flexDirection="column" width={mainW} height={bodyH} overflow="hidden">
-          <AreaContext.Provider value={area}>{children}</AreaContext.Provider>
-        </Box>
-      </Box>
-      <KeyBar width={columns} keys={[...keys, QUIT]} />
-    </Box>
-  );
+function buttonKeys(
+  focus: CardFocus,
+  items: ButtonDef[],
+  o: { list?: boolean; back?: boolean; extra?: KeyHint[] } = {},
+): KeyHint[] {
+  const label = items.find((b) => b.id === focus.button)?.label ?? "ok";
+  const keys: KeyHint[] = [hint("enter", label.charAt(0).toLowerCase() + label.slice(1), ENTER, 4)];
+  if (o.list) keys.push(hint("↑", "list", UP, 3));
+  else if (items.length > 1) keys.push(hint("←→", "choose", undefined, 3));
+  keys.push(...(o.extra ?? []));
+  if (o.back) keys.push(hint("esc", "back", ESC, 1));
+  return keys;
 }
 
-/** The step's box, titled with its question, focused. Fills the area unless `height` says less. */
-function StepBox({
-  title,
-  height,
-  first = true,
-  grow,
-  children,
-}: {
-  title: string;
-  height?: number;
-  /** The first box of the step carries the `Step 2 of 5` label. */
-  first?: boolean;
-  grow?: boolean;
-  children?: ReactNode;
-}) {
-  const a = useArea();
-  const k = useKit();
-  const h = grow ? undefined : (height ?? a.height);
-  const inner = boxInner(a.width, h, a.boxed).width;
-  return (
-    <TitledBox
-      width={a.width}
-      {...(h !== undefined ? { height: h } : {})}
-      {...(grow ? { grow: true } : {})}
-      title={plain(title, k.ascii)}
-      {...(first && a.label ? { label: a.label } : {})}
-      focused={first}
-      boxed={a.boxed}
-    >
-      <WidthContext.Provider value={inner}>{children}</WidthContext.Provider>
-    </TitledBox>
-  );
-}
+/* ---------- the page ---------- */
 
-/** Widest a list of rows gets, so a note stays near its name in a very wide window. */
-const ROWS_MAX = 80;
-
-/** Rows `text` takes when wrapped at `width`. */
-const rowsOf = (text: string, width: number): number =>
-  Math.max(1, Math.ceil(cellWidth(text) / Math.max(1, width)));
-
-/* ---------- small pieces ---------- */
+const useInner = (): number => cardInner(useViewport().columns);
 
 function useWords(): (s: string) => string {
   const { ascii } = useTheme();
   return (s) => plain(s, ascii);
 }
 
-/** A paragraph: wrapped, ink colour. */
-function Body({ children }: { children: string }) {
-  const { c } = useTheme();
-  const w = useWords();
-  return <Text {...(c.ink ? { color: c.ink } : {})}>{w(children)}</Text>;
+/** The words a step shows in one card: its title, where it is in the run, its keys and its rows. */
+function Page({
+  s,
+  title,
+  keys,
+  need,
+  wide = false,
+  children,
+}: {
+  s: State;
+  title?: string;
+  keys: KeyHint[];
+  need: number;
+  wide?: boolean;
+  children?: ReactNode;
+}) {
+  const k = useKit();
+  const { stages, index } = progress(s);
+  return (
+    <CardFrame
+      {...(title ? { title: plain(title, k.ascii) } : {})}
+      stage={{ index, count: stages.length }}
+      keys={[...keys, QUIT]}
+      need={need}
+      {...(wide ? { wide } : {})}
+    >
+      {children}
+    </CardFrame>
+  );
 }
 
-function Quiet({ children }: { children: string }) {
-  const { c } = useTheme();
+/* ---------- small pieces ---------- */
+
+type Tone = "ink" | "quiet" | "warn" | "error" | "ok" | "entry";
+
+/** A paragraph, wrapped to the card, one `Text` per row. */
+function Para({
+  children,
+  tone = "ink",
+  bold = false,
+  centred = false,
+}: {
+  children: string;
+  tone?: Tone;
+  bold?: boolean;
+  centred?: boolean;
+}) {
+  const k = useKit();
+  const inner = useInner();
   const w = useWords();
-  return <Text {...(c.quiet ? { color: c.quiet } : {})}>{w(children)}</Text>;
+  return (
+    <>
+      {wrapLines(w(children), inner).map((line, i) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: wrapped rows are positional
+        <Box key={i} width={inner} {...(centred ? { justifyContent: "center" } : {})}>
+          <Text wrap="truncate" {...tint(k.c[tone])} {...(bold ? strong(k) : {})}>
+            {line}
+          </Text>
+        </Box>
+      ))}
+    </>
+  );
 }
 
-function Line({ tone, children }: { tone: "warn" | "error" | "ok"; children: string }) {
-  const { c } = useTheme();
+/** Rows a paragraph takes in this window. */
+function useRows(): (text: string) => number {
+  const inner = useInner();
   const w = useWords();
-  const colour = c[tone];
-  return <Text {...(colour ? { color: colour } : {})}>{w(children)}</Text>;
+  return (text) => wrapLines(w(text), inner).length;
 }
+
+const Gap = () => <Text> </Text>;
 
 const list = (names: string[]): string =>
   names.length <= 1
     ? (names[0] ?? "")
     : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 
-function toolHint(t: ToolInfo): string {
-  const parts: string[] = [];
-  if (!t.installed && t.connected) parts.push("already connected · not on this computer");
-  else if (!t.installed)
-    parts.push(t.installable ? "not installed · I can install it" : "not installed");
-  else if (t.connected) parts.push("already connected");
-  else parts.push("on this computer");
-  if (t.installed && t.update) parts.push("needs an update");
-  return parts.join(" · ");
+/** The two buttons of a yes/no card. */
+function Choice({
+  items,
+  focus,
+  centred,
+}: {
+  items: ButtonDef[];
+  focus: CardFocus;
+  centred?: boolean;
+}) {
+  return <CardButtons items={items} {...focus.buttons} {...(centred ? { centred } : {})} />;
 }
-
-const Gap = () => <Text> </Text>;
 
 /* ---------- steps ---------- */
 
-/** The large animated mark, when the page has the rows for it. */
-function BigMark({ need }: { need?: number }) {
-  const a = useArea();
+/** Width of the large mark: the block c and the line out of it (Unicode), or `c ----*`. */
+const markWidth = (ascii: boolean): number => (ascii ? 7 : 15);
+const markHeight = (ascii: boolean): number => (ascii ? 2 : 6);
+
+function Welcome({ s, dispatch }: { s: State; dispatch(a: Action): void }) {
   const k = useKit();
-  // Welcome: the box, the mark and a gap, two lines, a gap and the button.
-  if (a.height < (need ?? markHeight(k.ascii) + 8)) return null;
+  const { rows } = useViewport();
+  const inner = useInner();
+  const count = useRows();
+  const focus = useCardFocus({
+    buttons: ["go"],
+    onPress: () => dispatch({ type: "begin" }),
+  });
+  const text = count(WELCOME_LINE) + 2;
+  // The mark needs its rows and a gap, and the card its borders, header, dots and key bar.
+  const mark = rows >= text + markHeight(k.ascii) + 1 + 9;
+  const items = [{ id: "go", label: "Let's set it up" }];
   return (
-    <>
-      <Mark animate />
-      <Gap />
-    </>
+    <Page s={s} keys={buttonKeys(focus, items)} need={text + (mark ? markHeight(k.ascii) + 1 : 0)}>
+      <Box flexDirection="column" width={inner} alignItems="center">
+        {mark ? (
+          <>
+            <Box width={markWidth(k.ascii)}>
+              <Mark animate />
+            </Box>
+            <Gap />
+          </>
+        ) : null}
+        <Para centred>{WELCOME_LINE}</Para>
+        <Gap />
+        <Choice items={items} focus={focus} centred />
+      </Box>
+    </Page>
   );
 }
 
-function Welcome({ s, go }: { s: State; go(): void }) {
-  const ready = s.tools !== null;
+const TOOLS_SUB = "Pick the ones you use. You can change this later.";
+
+function ToolsWait({ s }: { s: State }) {
   return (
-    <Page s={s} keys={ready ? [hint("enter", "start", ENTER, 1)] : []}>
-      <StepBox title="Welcome">
-        <BigMark />
-        {WELCOME_LINES.map((l) => (
-          <Body key={l}>{l}</Body>
-        ))}
-        <Gap />
-        {ready ? (
-          <Buttons
-            items={[{ id: "go", label: "Let's set it up" }]}
-            value="go"
-            onChange={() => {}}
-            onSubmit={go}
-          />
-        ) : (
-          <Spinner label="Looking for your AI tools" />
-        )}
-      </StepBox>
+    <Page s={s} title="Which AI tools do you use?" keys={[hint("esc", "back", ESC, 1)]} need={1}>
+      <Spinner label="Checking your tools…" />
     </Page>
   );
 }
 
 function ToolsStep({ s, dispatch }: { s: State; dispatch(a: Action): void }) {
-  const w = useWords();
-  const tools = s.tools ?? [];
+  const count = useRows();
+  const items = TOOL_ORDER.map((cli) => ({ id: cli, label: toolName(cli) }));
+  const buttons = [
+    { id: "next", label: "Next" },
+    { id: "back", label: "Back" },
+  ];
+  const toggle = (i: number): void => {
+    const id = items[i]?.id;
+    if (!id) return;
+    dispatch({
+      type: "pick",
+      ids: s.picked.includes(id) ? s.picked.filter((c) => c !== id) : [...s.picked, id],
+    });
+  };
+  const focus = useCardFocus({
+    items: items.length,
+    buttons: buttons.map((b) => b.id),
+    primary: "next",
+    onItem: toggle,
+    onPress: (id) => dispatch({ type: id === "next" ? "submitTools" : "back" }),
+  });
+  const keys =
+    focus.zone === "list"
+      ? [hint("space", "pick", " ", 4), hint("↓", "next", DOWN, 3), hint("esc", "back", ESC, 1)]
+      : buttonKeys(focus, buttons, { list: true, back: true });
   return (
     <Page
       s={s}
-      keys={[
-        hint("space", "pick", " ", 2),
-        hint("enter", "next", ENTER, 2),
-        hint("esc", "back", ESC),
-      ]}
+      title="Which AI tools do you use?"
+      keys={keys}
+      need={count(TOOLS_SUB) + 1 + items.length + 1 + 1}
     >
-      <StepBox title="Which AI tools do you use?">
-        <Quiet>Pick any. You can change this later.</Quiet>
-        <Gap />
-        <Choices
-          multi
-          items={tools.map((t) => ({ id: t.cli, label: t.name, hint: w(toolHint(t)) }))}
-          value={s.picked}
-          onChange={(ids) => dispatch({ type: "pick", ids: ids as CliKind[] })}
-          onSubmit={() => dispatch({ type: "submitTools" })}
-        />
-        {s.notice ? (
-          <>
-            <Gap />
-            <Line tone="warn">{s.notice}</Line>
-          </>
-        ) : null}
-      </StepBox>
+      <Para tone="quiet">{TOOLS_SUB}</Para>
+      <Gap />
+      <Choices
+        multi
+        items={items}
+        value={s.picked}
+        onChange={(ids) => dispatch({ type: "pick", ids: ids as CliKind[] })}
+        onSubmit={() => {}}
+        {...focus.list}
+      />
+      {s.notice ? <Para tone="warn">{s.notice}</Para> : <Gap />}
+      <CardButtons items={buttons} {...focus.buttons} />
     </Page>
   );
 }
-
-/** Keys of a yes/no step drawn with `Buttons`. */
-const BUTTON_KEYS: KeyHint[] = [
-  hint("←→", "choose"),
-  hint("enter", "ok", ENTER, 2),
-  hint("esc", "back", ESC),
-];
 
 function RemoveStep({ s, dispatch }: { s: State; dispatch(a: Action): void }) {
-  const [choice, setChoice] = useState("no");
-  const names = list(removedTools(s).map((t) => t.name));
+  const count = useRows();
+  const gone = removedTools(s);
+  const names = list(gone.map((t) => t.name));
+  const text = `Conveno will disconnect ${names}. ${gone.length > 1 ? "They keep" : "It keeps"} working as before.`;
+  const items = [
+    { id: "no", label: "No, keep it" },
+    { id: "yes", label: "Yes, remove it" },
+  ];
+  const focus = useCardFocus({
+    buttons: ["no", "yes"],
+    primary: "no",
+    shortcuts: { y: "yes", n: "no" },
+    onPress: (id) => dispatch({ type: "confirmRemove", yes: id === "yes" }),
+  });
   return (
-    <Page s={s} keys={BUTTON_KEYS}>
-      <StepBox title={`Remove Conveno from ${names}?`}>
-        <Body>{`Conveno will disconnect ${names}. ${removedTools(s).length > 1 ? "They keep" : "It keeps"} working as before.`}</Body>
-        <Gap />
-        <Buttons
-          items={[
-            { id: "no", label: "No, keep it" },
-            { id: "yes", label: "Yes, remove it" },
-          ]}
-          value={choice}
-          onChange={setChoice}
-          onSubmit={(id) => dispatch({ type: "confirmRemove", yes: id === "yes" })}
-        />
-      </StepBox>
+    <Page
+      s={s}
+      title={`Remove Conveno from ${names}?`}
+      keys={buttonKeys(focus, items, { back: true })}
+      need={count(text) + 2}
+    >
+      <Para>{text}</Para>
+      <Gap />
+      <Choice items={items} focus={focus} />
     </Page>
   );
 }
 
-/** Keys of a single-choice list. */
+/** Keys of a list that is chosen from and goes on. */
 const LIST_KEYS: KeyHint[] = [
   hint("↑↓", "move"),
-  hint("enter", "choose", ENTER, 2),
-  hint("esc", "back", ESC),
+  hint("enter", "choose", ENTER, 4),
+  hint("esc", "back", ESC, 1),
 ];
 
-function LeadStep({ s, dispatch }: { s: State; dispatch(a: Action): void }) {
-  const tools = activeTools(s);
-  const [pick, setPick] = useState<string[]>(s.lead ? [s.lead] : []);
-  const [focus, setFocus] = useState(
-    Math.max(
-      0,
-      tools.findIndex((t) => t.cli === s.lead),
-    ),
-  );
-  return (
-    <Page s={s} keys={LIST_KEYS}>
-      <StepBox title="Who's in charge?">
-        <Quiet>Who hands out the work? You can change this later.</Quiet>
-        <Gap />
-        <Choices
-          items={tools.map((t) => ({ id: t.cli, label: t.name }))}
-          value={pick}
-          onChange={setPick}
-          onSubmit={(ids) => {
-            const cli = (ids[0] ?? s.lead) as CliKind | undefined;
-            if (cli) dispatch({ type: "chooseLead", cli });
-          }}
-          focusIndex={focus}
-          onFocusChange={setFocus}
-        />
-      </StepBox>
-    </Page>
-  );
-}
-
 function AccessStep({ s, dispatch }: { s: State; dispatch(a: Action): void }) {
+  const count = useRows();
+  const inner = useInner();
+  const sub = "Helpers are sessions Conveno starts for you. You can change this later.";
   const [pick, setPick] = useState<string[]>([s.access]);
-  const [focus, setFocus] = useState(WORKER_ACCESS.indexOf(s.access));
+  const choose = (id: string | undefined): void => {
+    const access = WORKER_ACCESS.find((a) => a === (id ?? s.access)) ?? s.access;
+    dispatch({ type: "chooseAccess", access });
+  };
+  const focus = useCardFocus({
+    items: WORKER_ACCESS.length,
+    start: WORKER_ACCESS.indexOf(s.access),
+    onPress: () => {},
+    onItem: (i) => choose(WORKER_ACCESS[i]),
+  });
+  const items = WORKER_ACCESS.map((id) => ({
+    id,
+    label: ACCESS_TEXT[id].label,
+    hint: ACCESS_TEXT[id].hint,
+  }));
   return (
-    <Page s={s} keys={LIST_KEYS}>
-      <StepBox title="What may background workers do?">
-        <Quiet>Workers are sessions Conveno starts for you. You can change this later.</Quiet>
-        <Gap />
-        <Choices
-          items={WORKER_ACCESS.map((id) => ({
-            id,
-            label: ACCESS_TEXT[id].label,
-            hint: ACCESS_TEXT[id].hint,
-          }))}
-          value={pick}
-          onChange={setPick}
-          onSubmit={(ids) => {
-            const id = WORKER_ACCESS.find((a) => a === (ids[0] ?? s.access)) ?? s.access;
-            dispatch({ type: "chooseAccess", access: id });
-          }}
-          focusIndex={focus}
-          onFocusChange={setFocus}
-        />
-      </StepBox>
+    <Page
+      s={s}
+      title="What may background helpers do?"
+      keys={LIST_KEYS}
+      need={count(sub) + 1 + choiceRows(items, inner)}
+    >
+      <Para tone="quiet">{sub}</Para>
+      <Gap />
+      <Choices
+        items={items}
+        value={pick}
+        onChange={setPick}
+        onSubmit={(ids) => choose(ids[0])}
+        {...focus.list}
+      />
     </Page>
   );
 }
 
 function QuestionStep({ s, dispatch }: { s: State; dispatch(a: Action): void }) {
+  const count = useRows();
   const q = s.questions[s.qIndex];
-  const [choice, setChoice] = useState(q?.defaultYes ? "yes" : "no");
+  const missing = q?.kind === "missing";
+  const items = missing
+    ? [
+        { id: "skip", label: "Skip it" },
+        { id: "back", label: "Back to the list" },
+      ]
+    : [
+        { id: "yes", label: "Yes" },
+        { id: "no", label: "No" },
+      ];
+  const focus = useCardFocus({
+    buttons: items.map((b) => b.id),
+    primary: missing ? "skip" : q?.defaultYes ? "yes" : "no",
+    ...(missing ? {} : { shortcuts: { y: "yes", n: "no" } }),
+    onPress: (id) => {
+      if (id === "back") dispatch({ type: "backToTools" });
+      else dispatch({ type: "answer", yes: id === "yes" || id === "skip" });
+    },
+  });
   if (!q) return null;
+  const counter = missing ? [] : [`Question ${s.qIndex + 1} of ${s.questions.length}`];
   return (
-    <Page s={s} keys={BUTTON_KEYS}>
-      <StepBox title={q.title}>
-        <Quiet>{`Question ${s.qIndex + 1} of ${s.questions.length}`}</Quiet>
-        <Gap />
-        <Body>{q.text}</Body>
-        <Gap />
-        <Buttons
-          key={q.id}
-          items={[
-            { id: "yes", label: "Yes" },
-            { id: "no", label: "No" },
-          ]}
-          value={choice}
-          onChange={setChoice}
-          onSubmit={(id) => {
-            dispatch({ type: "answer", yes: id === "yes" });
-          }}
-        />
-      </StepBox>
+    <Page
+      s={s}
+      title={q.title}
+      keys={buttonKeys(focus, items, { back: true })}
+      need={counter.length * 2 + count(q.text) + 2}
+    >
+      {counter.map((c) => (
+        <Box key={c} flexDirection="column">
+          <Para tone="quiet">{c}</Para>
+          <Gap />
+        </Box>
+      ))}
+      <Para>{q.text}</Para>
+      <Gap />
+      <Choice items={items} focus={focus} />
     </Page>
   );
 }
 
-/** The details panel's lines: every row's commands, files, backups and output, one per row. */
-function detailLines(rows: Row[], width: number, ascii: boolean): string[] {
+/** The details panel's lines: every row's commands, files, backups and output. */
+/** The details, wrapped: a command, a path or an error in them is never cut. They scroll. */
+function detailLines(rows: Row[], workers: string[], width: number): string[] {
   const out: string[] = [];
+  const add = (l: string): void => {
+    out.push(...wrapRows(l, width - 2).map((row) => `  ${row}`));
+  };
   for (const r of rows) {
     out.push(`${r.name}`);
     if (r.log.length === 0) out.push("  nothing to show yet");
-    for (const l of r.log) out.push(`  ${cut(l, width - 2, ascii)}`);
+    for (const l of r.log) add(l);
+  }
+  if (workers.length > 0) {
+    out.push("Getting helpers ready");
+    for (const l of workers) add(l);
   }
   return out;
-}
-
-function DetailsBox({ rows, workers }: { rows: Row[]; workers: string[] }) {
-  const { ascii, c } = useTheme();
-  const a = useArea();
-  const room = boxInner(a.width, a.height, a.boxed);
-  const lines = detailLines(rows, room.width, ascii);
-  if (workers.length > 0) {
-    lines.push(
-      "Getting workers ready",
-      ...workers.map((l) => `  ${cut(l, room.width - 2, ascii)}`),
-    );
-  }
-  return (
-    <StepBox title="Details" first={false} height={a.height}>
-      <ScrollView
-        height={room.height}
-        stickToBottom
-        lines={lines.map((l, i) => (
-          // biome-ignore lint/suspicious/noArrayIndexKey: static lines
-          <Text key={i} wrap="truncate" {...(c.quiet ? { color: c.quiet } : {})}>
-            {l}
-          </Text>
-        ))}
-      />
-    </StepBox>
-  );
 }
 
 function stepRows(s: State, w: (x: string) => string): StepRow[] {
@@ -485,137 +429,256 @@ function stepRows(s: State, w: (x: string) => string): StepRow[] {
   }));
 }
 
-function WorkingStep({ s }: { s: State }) {
-  const keys: KeyHint[] = [];
-  if (hasFailed(s)) keys.push(hint("r", "try again", "r", 2), hint("s", "skip", "s", 2));
-  if (settled(s)) keys.push(hint("enter", "continue", ENTER, 3));
-  keys.push(hint("d", s.showDetails ? "hide details" : "details", "d", 1));
+/** Wait this long on one tool before saying it is still being checked. */
+const SLOW_MS = 4000;
+
+function WorkingStep({ s, dispatch }: { s: State; dispatch(a: Action): void }) {
+  const w = useWords();
+  const { columns } = useViewport();
+  // The details use the width the window has; the rest of the card keeps its usual width.
+  const inner = cardInner(columns, s.showDetails);
+  const failed = s.rows.filter((r) => r.state === "failed");
+  const slow = s.rows.filter((r) => r.state === "working" && r.slow);
+  const buttons: ButtonDef[] = [];
+  if (s.stopping) {
+    // Nothing to press while it stops.
+  } else if (failed.length > 0) {
+    buttons.push({ id: "retry", label: "Try again" }, { id: "skip", label: "Skip" });
+  } else if (slow.length > 0) {
+    buttons.push({ id: "skipslow", label: "Skip it" });
+  } else if (settled(s)) {
+    buttons.push({ id: "continue", label: "Continue" });
+  }
+  if (!s.stopping) buttons.push({ id: "details", label: "Details" });
+  const focus = useCardFocus({
+    buttons: buttons.map((b) => b.id),
+    shortcuts: {
+      ...(failed.length > 0 ? { r: "retry", s: "skip" } : {}),
+      ...(failed.length === 0 && slow.length > 0 ? { s: "skipslow" } : {}),
+      d: "details",
+    },
+    onPress: (id) => {
+      if (id === "retry") dispatch({ type: "retry" });
+      else if (id === "skip") dispatch({ type: "skip" });
+      else if (id === "skipslow") {
+        for (const r of slow) dispatch({ type: "rowSkipped", cli: r.cli });
+      } else if (id === "details") dispatch({ type: "toggleDetails" });
+      else dispatch({ type: "continue" });
+    },
+  });
+  const notes = [
+    ...slow.map((r) => `Still checking ${r.name}… Press s to skip it.`),
+    ...(s.stopping ? ["Stopping. One moment."] : []),
+  ];
+  const reasons = failed.flatMap((r) =>
+    wrapLines(w(r.reason ?? "Something went wrong."), inner).map((line) => ({ cli: r.cli, line })),
+  );
+  const fixed =
+    stepsHeight(stepRows(s, w), inner) +
+    (s.workers ? 1 : 0) +
+    (reasons.length > 0 ? 1 + reasons.length : 0) +
+    notes.length +
+    2;
+  const lines = s.showDetails ? detailLines(s.rows, s.workers?.log ?? [], inner) : [];
+  const need = fixed + (s.showDetails ? 2 + Math.max(4, Math.min(lines.length, 12)) : 0);
   return (
-    <Page s={s} keys={keys}>
-      <WorkingBody s={s} />
+    <Page
+      s={s}
+      title={w("Setting things up…")}
+      wide={s.showDetails}
+      keys={
+        s.stopping
+          ? []
+          : buttonKeys(focus, buttons, {
+              extra: [
+                ...(failed.length === 0 && slow.length > 0 ? [hint("s", "skip", "s", 2)] : []),
+                hint("d", s.showDetails ? "hide details" : "details", "d", 1),
+              ],
+            })
+      }
+      need={need}
+    >
+      <WorkingBody s={s} reasons={reasons} notes={notes} lines={lines} fixed={fixed}>
+        <CardButtons items={buttons} {...focus.buttons} />
+      </WorkingBody>
     </Page>
   );
 }
 
-function WorkingBody({ s }: { s: State }) {
+function WorkingBody({
+  s,
+  reasons,
+  notes,
+  lines,
+  fixed,
+  children,
+}: {
+  s: State;
+  reasons: { cli: CliKind; line: string }[];
+  notes: string[];
+  lines: string[];
+  fixed: number;
+  children: ReactNode;
+}) {
   const w = useWords();
-  const a = useArea();
-  const failed = s.rows.filter((r) => r.state === "failed");
-  const inner = boxInner(a.width, a.height, a.boxed).width;
-  const listW = Math.min(inner, ROWS_MAX);
-  // The rows box takes what it needs; the details box gets the rest.
-  const need =
-    (a.boxed ? 2 : 1) +
-    s.rows.length +
-    (s.workers ? 1 : 0) +
-    (failed.length > 0
-      ? 1 + failed.reduce((n, r) => n + rowsOf(w(r.reason ?? "Something went wrong."), inner), 0)
-      : 0);
-  const rowsH = s.showDetails ? Math.min(a.height, need) : a.height;
-  const detailsH = a.height - rowsH - (a.boxed ? 0 : 1);
+  const k = useKit();
+  const room = useCardRoom();
+  const inner = room.width;
+  // In a small window the details take the card: the rows above them give way, because the
+  // details name every tool themselves.
+  const roomy = room.height - fixed - 2;
+  const tight = s.showDetails && roomy < 4;
+  const detailsH = tight ? room.height - notes.length - 3 : roomy;
+  const [hidden, setHidden] = useState({ above: 0, below: 0 });
   return (
     <>
-      <StepBox title={w("Setting things up…")} height={rowsH}>
-        <Steps rows={stepRows(s, w)} width={listW} />
-        {s.workers ? (
-          <Steps
-            width={listW}
-            rows={[
-              {
-                id: "workers",
-                label: "Getting workers ready",
-                state: s.workers.state,
-                ...(s.workers.state === "done"
-                  ? { note: "ready" }
-                  : s.workers.state === "skipped"
-                    ? { note: "they will download on first use" }
-                    : {}),
-              },
-            ]}
-          />
-        ) : null}
-        {failed.length > 0 ? (
-          <>
-            <Gap />
-            {failed.map((r) => (
-              <Line key={r.cli} tone="error">
-                {r.reason ?? "Something went wrong."}
-              </Line>
-            ))}
-          </>
-        ) : null}
-      </StepBox>
-      {s.showDetails && detailsH >= 3 ? (
+      {tight ? null : <Steps rows={stepRows(s, w)} width={inner} />}
+      {s.workers && !tight ? (
+        <Steps
+          width={inner}
+          rows={[
+            {
+              id: "workers",
+              label: "Getting helpers ready",
+              state: s.workers.state,
+              ...(s.workers.state === "done"
+                ? { note: "ready" }
+                : s.workers.state === "skipped"
+                  ? { note: "they will download on first use" }
+                  : {}),
+            },
+          ]}
+        />
+      ) : null}
+      {reasons.length > 0 && !tight ? (
         <>
-          {a.boxed ? null : <Gap />}
-          <AreaContext.Provider value={{ ...a, height: detailsH }}>
-            <DetailsBox rows={s.rows} workers={s.workers?.log ?? []} />
-          </AreaContext.Provider>
+          <Gap />
+          {reasons.map((r, i) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: wrapped rows are positional
+            <Text key={`${r.cli}${i}`} wrap="truncate" {...tint(k.c.error)}>
+              {r.line}
+            </Text>
+          ))}
         </>
       ) : null}
+      {notes.map((n) => (
+        <Text key={n} wrap="truncate" {...k.quiet}>
+          {w(n)}
+        </Text>
+      ))}
+      {s.showDetails && detailsH >= 2 ? (
+        <>
+          {tight ? null : <Gap />}
+          <Text wrap="truncate" {...k.quiet}>
+            {plain(
+              `Details${hidden.above > 0 ? "   ↑ more above" : ""}${hidden.below > 0 ? "   ↓ more below" : ""}`,
+              k.ascii,
+            )}
+          </Text>
+          <ScrollView
+            height={detailsH}
+            stickToBottom
+            onWindow={setHidden}
+            lines={lines.map((l, i) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: static lines
+              <Text key={i} wrap="truncate" {...k.quiet}>
+                {l}
+              </Text>
+            ))}
+          />
+        </>
+      ) : null}
+      <Gap />
+      {children}
     </>
   );
 }
 
-function AccountStep({ s, signIn, later }: { s: State; signIn(): void; later(): void }) {
-  const [choice, setChoice] = useState("later");
-  const waiting = s.signIn === "waiting";
+function AccountStep({
+  s,
+  signIn,
+  later,
+  cancel,
+}: {
+  s: State;
+  signIn(): void;
+  later(): void;
+  cancel(): void;
+}) {
+  return s.signIn === "waiting" ? (
+    <AccountWaiting s={s} cancel={cancel} />
+  ) : (
+    <AccountAsk s={s} signIn={signIn} later={later} />
+  );
+}
+
+const ACCOUNT_TEXT = "Have another computer? Sign in and its tools join this one.";
+
+function AccountAsk({ s, signIn, later }: { s: State; signIn(): void; later(): void }) {
+  const count = useRows();
+  const items = [
+    { id: "later", label: "Maybe later" },
+    { id: "in", label: "Sign in" },
+  ];
+  const focus = useCardFocus({
+    buttons: ["later", "in"],
+    primary: "later",
+    onPress: (id) => (id === "in" ? signIn() : later()),
+  });
   return (
-    <Page s={s} keys={waiting ? [hint("esc", "cancel", ESC, 2)] : BUTTON_KEYS.slice(0, 2)}>
-      <StepBox title="Other computers">
-        <Quiet>Optional</Quiet>
-        <Gap />
-        <Body>Have another computer? Sign in and its tools join your team.</Body>
-        <Gap />
-        {waiting ? (
-          <>
-            <Spinner label="Approve in your browser" />
-            {s.signInCode ? <Quiet>{`Check the code matches: ${s.signInCode.code}`}</Quiet> : null}
-          </>
-        ) : (
-          <Buttons
-            items={[
-              { id: "later", label: "Maybe later" },
-              { id: "in", label: "Sign in" },
-            ]}
-            value={choice}
-            onChange={setChoice}
-            onSubmit={(id) => {
-              setChoice("later");
-              if (id === "in") signIn();
-              else later();
-            }}
-          />
-        )}
-        {s.notice && !waiting ? (
-          <>
-            <Gap />
-            <Line tone="warn">{s.notice}</Line>
-          </>
-        ) : null}
-      </StepBox>
+    <Page
+      s={s}
+      title="Other computers"
+      keys={buttonKeys(focus, items)}
+      need={count(ACCOUNT_TEXT) + 2 + (s.notice ? 1 + count(s.notice) : 0)}
+    >
+      <Para>{ACCOUNT_TEXT}</Para>
+      {s.notice ? (
+        <>
+          <Gap />
+          <Para tone="warn">{s.notice}</Para>
+        </>
+      ) : null}
+      <Gap />
+      <Choice items={items} focus={focus} />
     </Page>
   );
 }
 
-/** The "try this" line, from the lead and another connected tool. */
-function tryLine(s: State): string {
-  const rows = connectedRows(s);
-  const lead = lastLead(s);
-  if (!lead) return "Nothing was connected. Run conveno setup to try again.";
-  const name = toolName(lead);
-  const other = rows.find((r) => r.cli !== lead);
-  if (other) {
-    return `Open ${name} as usual and try: "ask ${SHORT_NAMES[other.cli]} to ${SAMPLE_TASK}"`;
-  }
-  return s.signedIn
-    ? `Open ${name} as usual. It can now reach your other computers.`
-    : `Open ${name} as usual. Add more tools any time with conveno setup.`;
+function AccountWaiting({ s, cancel }: { s: State; cancel(): void }) {
+  const count = useRows();
+  const items = [{ id: "cancel", label: "Cancel" }];
+  const focus = useCardFocus({ buttons: ["cancel"], onPress: cancel });
+  const info = s.signInCode;
+  const code = info ? `Check the code matches: ${info.code}` : undefined;
+  const lost = info?.page
+    ? "Didn't open? Go to this page and type the code:"
+    : "Didn't open? Go to:";
+  // The address has a row of its own, never cut, so it can be read and copied.
+  const page = info ? (info.page ?? info.url) : undefined;
+  return (
+    <Page
+      s={s}
+      title="Other computers"
+      keys={[hint("enter", "cancel", ENTER, 4), hint("esc", "cancel", ESC, 1)]}
+      need={1 + (code && page ? count(code) + 1 + count(lost) + count(page) : 0) + 2}
+    >
+      <Spinner label="Approve in your browser" />
+      {code && page ? (
+        <>
+          <Para tone="quiet">{code}</Para>
+          <Gap />
+          <Para tone="quiet">{lost}</Para>
+          <Para>{page}</Para>
+        </>
+      ) : null}
+      <Gap />
+      <Choice items={items} focus={focus} />
+    </Page>
+  );
 }
 
-/**
- * The one-time approvals the connected tools will ask for.
- */
+/** The one-time approvals the connected tools will ask for. */
 function firstRunApprovals(s: State): string[] {
   return connectedRows(s).flatMap((r) => {
     const note = FIRST_RUN_APPROVALS[r.cli];
@@ -624,108 +687,243 @@ function firstRunApprovals(s: State): string[] {
   });
 }
 
-/** The summary: one box per group (the outcome, the tools, what to restart, first-run approvals). */
-function FinishStep({ s }: { s: State }) {
+function FinishStep({
+  s,
+  dispatch,
+  onDone,
+}: {
+  s: State;
+  dispatch(a: Action): void;
+  onDone(r: "home" | "quit"): void;
+}) {
+  const k = useKit();
+  const w = useWords();
+  const inner = useInner();
+  const text = (t: string, tone: Tone = "ink", bold = false): ReactNode[] =>
+    wrapLines(w(t), inner).map((line, i) => (
+      // biome-ignore lint/suspicious/noArrayIndexKey: wrapped rows are positional
+      <Text key={`${t}${i}`} wrap="truncate" {...tint(k.c[tone])} {...(bold ? strong(k) : {})}>
+        {line}
+      </Text>
+    ));
+  const connected = connectedRows(s);
+  const done = s.rows.filter((r) => r.state === "done");
+  const nothing = !didSomething(s);
+  const { rows } = useViewport();
+  // `level` 0 is the full page; 1 leaves out the blank rows.
+  const build = (level: number): ReactNode[] => {
+    const blank = (n: number): ReactNode[] => (level >= 1 ? [] : [<Text key={`gap${n}`}> </Text>]);
+    const lines: ReactNode[] = [];
+    if (nothing) {
+      lines.push(
+        ...text("Nothing was set up.", "ink", true),
+        ...blank(1),
+        ...text("No tool was connected. Go back to the list to try again.", "quiet"),
+      );
+    } else {
+      lines.push(...text(connected.length > 0 ? "Conveno is ready." : "All done.", "ink", true));
+      lines.push(...blank(1));
+      const labelW = Math.max(0, ...done.map((r) => r.name.length));
+      for (const r of done) {
+        const note = w(r.note ?? "");
+        // A note too long for the row goes under the name, wrapped, never cut.
+        const under = note !== "" && 2 + labelW + 3 + cellWidth(note) > inner;
+        lines.push(
+          <Text key={`${r.cli}:${r.kind}`} wrap="truncate">
+            <Text {...tint(k.c.ok)}>{k.ascii ? "+ " : "✓ "}</Text>
+            <Text {...k.ink}>{r.name.padEnd(labelW)}</Text>
+            {under ? null : <Text {...k.quiet}>{`   ${note}`}</Text>}
+          </Text>,
+        );
+        if (under) {
+          lines.push(
+            ...wrapRows(note, inner - 2).map((row, i) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: rows of one note
+              <Text key={`${r.cli}:${r.kind}:${i}`} {...k.quiet}>{`  ${row}`}</Text>
+            )),
+          );
+        }
+      }
+      if (s.signedInNow) {
+        lines.push(
+          ...text(
+            "You're signed in. To start your 14-day trial or link another computer, choose Other computers in Conveno.",
+          ),
+        );
+      }
+      // Only a tool whose settings this setup changed has anything to reload.
+      const open = connected.filter((r) => r.changed !== false && s.runningTools.includes(r.cli));
+      if (open.length > 0) {
+        lines.push(...blank(3));
+        for (const r of open) {
+          lines.push(...text(`${r.name} is open. Restart it to pick up Conveno.`, "warn"));
+        }
+      }
+      const approvals = firstRunApprovals(s);
+      if (approvals.length > 0) {
+        lines.push(...blank(4), ...text("The first time you open them:", "quiet"));
+        for (const a of approvals) lines.push(...text(a));
+      }
+    }
+    return lines;
+  };
+  // Shown once at the end of setup (see usage.ts in core). It stays under the scrolling part, so
+  // it is on screen whatever the card holds; sending starts only once it was shown.
+  const notice = [...text(NOTICE_INTRO, "quiet"), ...text(NOTICE_URLS, "quiet")];
+  // The card alone: borders, the blank row under the title, a gap and the buttons, and the key bar.
+  // The dots and the header line give way before the words do.
+  const lines =
+    [0, 1].map((l) => build(l)).find((l) => l.length + notice.length + 1 + 2 + 3 + 1 <= rows) ??
+    build(1);
+
+  const items: ButtonDef[] = nothing
+    ? [
+        { id: "back", label: "Back to the list" },
+        { id: "quit", label: "Quit" },
+      ]
+    : [{ id: "home", label: "Open Conveno" }];
+  const focus = useCardFocus({
+    buttons: items.map((b) => b.id),
+    onPress: (id) => {
+      if (id === "back") dispatch({ type: "backToTools" });
+      else onDone(id === "quit" ? "quit" : "home");
+    },
+  });
   return (
-    <Page s={s} keys={[hint("enter", "open conveno", ENTER, 2), hint("q", "quit", "q", 1)]}>
-      <FinishBody s={s} />
+    <Page
+      s={s}
+      keys={buttonKeys(focus, items, {
+        extra: [hint("q", "quit", "q", 2)],
+      })}
+      need={lines.length + notice.length + 3}
+    >
+      <FinishBody lines={lines} notice={notice}>
+        <CardButtons items={items} {...focus.buttons} />
+      </FinishBody>
     </Page>
   );
 }
 
-function FinishBody({ s }: { s: State }) {
-  const w = useWords();
-  const a = useArea();
-  const k = useKit();
-  // Only a tool whose settings this setup changed has anything to reload.
-  const open = connectedRows(s).filter(
-    (r) => r.changed !== false && s.runningTools.includes(r.cli),
-  );
-  const any = connectedRows(s).length > 0;
-  const approvals = firstRunApprovals(s);
-  const inner = boxInner(a.width, a.height, a.boxed).width;
-  // Each box is as tall as its lines; the last one takes what is left.
-  const frame = a.boxed ? 2 : 1;
-  const lines = (texts: string[]): number => texts.reduce((n, t) => n + rowsOf(w(t), inner), 0);
-  const signedLine = "You're signed in, so your other computers can join.";
-  const restart = open.map((r) => `${r.name} is open. Restart it to pick up Conveno.`);
-  // Most important first; the tool list is last and takes what is left.
-  const groups: { title: string; need: number; body: ReactNode }[] = [];
-  if (restart.length > 0) {
-    groups.push({
-      title: "Restart these",
-      need: frame + lines(restart),
-      body: restart.map((t) => (
-        <Line key={t} tone="warn">
-          {t}
-        </Line>
-      )),
-    });
-  }
-  if (approvals.length > 0) {
-    groups.push({
-      title: "The first time you open them",
-      need: frame + lines(approvals),
-      body: approvals.map((t) => <Body key={t}>{t}</Body>),
-    });
-  }
-  if (s.rows.length > 0) {
-    groups.push({
-      title: "Your tools",
-      need: frame + s.rows.length,
-      body: <Steps rows={stepRows(s, w)} width={Math.min(inner, ROWS_MAX)} />,
-    });
-  }
-  const tail = groups.reduce((n, g) => n + g.need, 0);
-  // The outcome box: the try line, the signed-in line, a gap, the last line; the mark on top when
-  // there is room for it.
-  const base = frame + lines([tryLine(s), ...(s.signedInNow ? [signedLine] : [])]) + 2;
-  const markRows = markHeight(k.ascii) + 1;
-  const mark = a.height - tail - base >= markRows;
-  const head = groups.length === 0 ? a.height : Math.min(a.height, base + (mark ? markRows : 0));
-  let left = a.height - head;
-  const heights = groups.map((g, i) => {
-    const h = i === groups.length - 1 ? left : Math.min(g.need, left);
-    left -= h;
-    return h;
-  });
+function FinishBody({
+  lines,
+  notice,
+  children,
+}: {
+  lines: ReactNode[];
+  notice: ReactNode[];
+  children: ReactNode;
+}) {
+  const room = useCardRoom();
+  const height = Math.max(1, Math.min(lines.length, room.height - 3 - notice.length));
   return (
     <>
-      <StepBox title={any ? "You're all set." : "Setup finished."} height={head}>
-        {mark ? <BigMark need={0} /> : null}
-        <Body>{tryLine(s)}</Body>
-        {s.signedInNow ? <Body>{signedLine}</Body> : null}
-        <Gap />
-        <Quiet>Run conveno any time to see your team.</Quiet>
-      </StepBox>
-      {groups.map((g, i) =>
-        (heights[i] ?? 0) > frame ? (
-          <StepBox key={g.title} title={g.title} first={false} height={heights[i]}>
-            {g.body}
-          </StepBox>
-        ) : null,
-      )}
+      <ScrollView lines={lines} height={height} />
+      <Gap />
+      {notice}
+      <Gap />
+      {children}
     </>
   );
 }
 
 /* ---------- the app ---------- */
 
-export function Onboarding({ deps, start, onDone }: OnboardingProps) {
+/** How long ctrl+c waits for the step that is running to finish before it gives up on it. */
+const STOP_WAIT_MS = 4000;
+
+/** One step of the work, running now. */
+interface Running {
+  cli: CliKind;
+  ctl: AbortController;
+  /** The person skipped this tool while it ran. */
+  skipped: boolean;
+  promise: Promise<void>;
+}
+
+/** The line printed after the app closes, from what the stopped setup did. */
+function stopLine(
+  done: { set: string[]; removed: string[] },
+  unfinished: string | undefined,
+): string {
+  const parts: string[] = [];
+  if (done.set.length > 0) {
+    parts.push(`${list(done.set)} ${done.set.length > 1 ? "were" : "was"} set up`);
+  }
+  if (done.removed.length > 0) parts.push(`Conveno was taken out of ${list(done.removed)}`);
+  const first =
+    parts.length === 0
+      ? "Setup stopped. Nothing was changed."
+      : `Setup stopped. ${parts.join(", ")}; the rest wasn't.`;
+  return unfinished
+    ? `${first} ${unfinished} may not have finished. Run conveno doctor to check.`
+    : first;
+}
+
+export function Onboarding({
+  deps,
+  start,
+  onDone,
+  slowMs = SLOW_MS,
+  stopWaitMs = STOP_WAIT_MS,
+  stopRef,
+}: OnboardingProps) {
   const [s, dispatch] = useReducer(reduce, start, initialState);
+  const sRef = useRef(s);
+  sRef.current = s;
   const live = useRef(true);
+  const running = useRef<Running | null>(null);
+  const stopping = useRef(false);
+  const probeCtl = useRef<AbortController | null>(null);
+  const probed = useRef(false);
+  const finished = useRef<{ set: string[]; removed: string[] }>({ set: [], removed: [] });
+  const [tick, bump] = useState(0);
   const depsRef = useRef<OnboardingDeps>(deps);
   depsRef.current = deps;
   const abort = useRef<AbortController | null>(null);
   const led = useRef(false);
+  const startedAt = useRef(Date.now());
+  const reported = useRef(false);
 
   useEffect(() => {
     live.current = true;
     return () => {
       live.current = false;
       abort.current?.abort();
+      probeCtl.current?.abort();
+      running.current?.ctl.abort();
     };
   }, []);
+
+  // ctrl+c while the tools are being set up: stop between files (what was written is put back),
+  // wait a moment for the step that is running, and say what happened. Elsewhere it just leaves.
+  useEffect(() => {
+    if (!stopRef) return;
+    stopRef.current = async () => {
+      if (sRef.current.step !== "working") return undefined;
+      if (stopping.current) return undefined;
+      stopping.current = true;
+      dispatch({ type: "stopping" });
+      probeCtl.current?.abort();
+      const run = running.current;
+      run?.ctl.abort();
+      let unfinished: string | undefined;
+      if (run) {
+        const quick = await Promise.race([
+          run.promise.then(() => true),
+          new Promise<boolean>((resolve) => setTimeout(() => resolve(false), stopWaitMs)),
+        ]);
+        if (!quick) unfinished = sRef.current.rows.find((r) => r.cli === run.cli)?.name;
+      }
+      if (!reported.current) {
+        reported.current = true;
+        depsRef.current.setupDone("cancelled", [], startedAt.current);
+      }
+      return stopLine(finished.current, unfinished);
+    };
+    return () => {
+      stopRef.current = undefined;
+    };
+  }, [stopRef, stopWaitMs]);
 
   // Look at what is on this computer.
   useEffect(() => {
@@ -741,8 +939,8 @@ export function Onboarding({ deps, start, onDone }: OnboardingProps) {
     });
   }, []);
 
-  // Save the choice once, when the work is done: the tools that were set up, and the lead among
-  // them (there is one only when it was asked about). Nothing is saved when nothing got set up.
+  // Save the choice once, when the work is done: the tools that were set up. Nothing is saved when
+  // nothing got set up.
   useEffect(() => {
     if (s.step !== "account" && s.step !== "finish") return;
     if (led.current) return;
@@ -750,55 +948,107 @@ export function Onboarding({ deps, start, onDone }: OnboardingProps) {
     void depsRef.current.saveWorkerAccess(s.access).catch(() => {});
     const tools = connectedRows(s).map((r) => r.cli);
     if (tools.length === 0) return;
-    const lead = s.lead && tools.includes(s.lead) ? s.lead : undefined;
-    void depsRef.current.saveChoice(tools, lead).catch(() => {});
+    void depsRef.current.saveChoice(tools).catch(() => {});
   }, [s]);
 
-  // Work through the rows, one at a time: install, update, then connect.
+  // The last screen shows the terms line and ends the setup: record both. Fire and forget.
   useEffect(() => {
-    if (s.step !== "working") return;
+    if (s.step !== "finish" || reported.current) return;
+    reported.current = true;
+    const setup = s.rows.filter((r) => r.state === "done" || r.state === "failed");
+    const done = setup.filter((r) => r.state === "done").length;
+    const result: SetupResult =
+      done === 0
+        ? setup.length > 0
+          ? "failed"
+          : "cancelled"
+        : done < setup.length
+          ? "partial"
+          : "ok";
+    depsRef.current.noticeShown();
+    depsRef.current.setupDone(
+      result,
+      connectedRows(s).map((r) => r.cli),
+      startedAt.current,
+    );
+  }, [s]);
+
+  // Look at every tool at once, so one that hangs costs one wait, not one for each question.
+  useEffect(() => {
+    if (s.step !== "working" || probed.current) return;
+    probed.current = true;
+    const clis = s.rows.filter((r) => r.kind === "setup").map((r) => r.cli);
+    if (clis.length === 0) return;
+    const ctl = new AbortController();
+    probeCtl.current = ctl;
+    void depsRef.current.probe(clis, { signal: ctl.signal }).catch(() => undefined);
+  }, [s.step, s.rows]);
+
+  // Work through the rows, one at a time: install, update, then connect.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `tick` re-runs this when a step ends.
+  useEffect(() => {
+    if (s.step !== "working" || stopping.current || running.current) return;
     if (s.rows.some((r) => r.state === "working")) return;
     const next = s.rows.find((r) => r.state === "waiting");
     if (!next) return;
     const d = depsRef.current;
     const cli = next.cli;
-    const io = { line: (line: string) => live.current && dispatch({ type: "rowLine", cli, line }) };
+    const ctl = new AbortController();
+    const io = {
+      line: (line: string) => live.current && dispatch({ type: "rowLine", cli, line }),
+      signal: ctl.signal,
+    };
     dispatch({ type: "rowStart", cli });
-    void (async () => {
-      const finish = (result: Action) => {
-        if (live.current) dispatch(result);
-      };
+    const timer = setTimeout(() => {
+      if (live.current && !stopping.current) dispatch({ type: "rowSlow", cli });
+    }, slowMs);
+    const run = { cli, ctl, skipped: false } as Running;
+    const step = async (): Promise<Action> => {
       try {
-        if (next.kind === "remove") {
-          finish({ type: "rowDone", cli, result: await d.disconnect(cli, io) });
-          return;
-        }
+        if (next.kind === "remove")
+          return { type: "rowDone", cli, result: await d.disconnect(cli, io) };
         if (next.install) {
           const r = await d.install(cli, io);
-          if (!r.ok) return finish({ type: "rowDone", cli, result: r });
-          finish({ type: "rowInstalled", cli });
+          if (!r.ok) return { type: "rowDone", cli, result: r };
+          if (live.current && !stopping.current && !run.skipped)
+            dispatch({ type: "rowInstalled", cli });
         }
         if (next.update) {
           const r = await d.update(cli, io);
-          if (!r.ok) return finish({ type: "rowDone", cli, result: r });
-          finish({ type: "rowUpdated", cli });
+          if (!r.ok) return { type: "rowDone", cli, result: r };
+          if (live.current && !stopping.current && !run.skipped)
+            dispatch({ type: "rowUpdated", cli });
         }
-        finish({ type: "rowDone", cli, result: await d.connect(cli, next.accept, io) });
+        return { type: "rowDone", cli, result: await d.connect(cli, next.accept, io) };
       } catch (e) {
-        finish({
+        return {
           type: "rowDone",
           cli,
           result: {
             ok: false,
-            reason: `Couldn't set up ${next.name}. Press r to try again, or s to skip it.`,
+            reason: `Couldn't set up ${next.name}. Try again, or skip it.`,
             details: [e instanceof Error ? e.message : String(e)],
           },
-        });
+        };
       }
-    })();
-  }, [s.step, s.rows]);
+    };
+    run.promise = step().then((result) => {
+      clearTimeout(timer);
+      running.current = null;
+      if (result.type === "rowDone" && result.result.ok && result.result.changed !== false) {
+        finished.current[next.kind === "remove" ? "removed" : "set"].push(next.name);
+      }
+      if (live.current && !stopping.current) {
+        // A tool the person skipped stays skipped, unless it got connected after all.
+        const ok = result.type === "rowDone" && result.result.ok;
+        if (!run.skipped || ok) dispatch(result);
+        bump((n) => n + 1);
+      }
+    });
+    running.current = run;
+  }, [s.step, s.rows, tick, slowMs]);
 
-  // Get the workers' adapters ready while the tools are set up. Quiet: it only shows when there is
+  // Get the helpers' adapters ready while the tools are set up. Quiet: it only shows when there is
   // something to download, and nothing it does can fail the setup.
   const warmed = useRef(false);
   useEffect(() => {
@@ -818,6 +1068,19 @@ export function Onboarding({ deps, start, onDone }: OnboardingProps) {
         if (live.current) dispatch({ type: "workersDone", ready });
       });
   }, [s.step, s.rows]);
+
+  // Back on the list (after "Nothing was set up"): the next run saves and warms up again.
+  useEffect(() => {
+    if (s.step !== "tools") return;
+    led.current = false;
+    warmed.current = false;
+    probed.current = false;
+  }, [s.step]);
+
+  // Working again after a try again from the finish screen: save the result again.
+  useEffect(() => {
+    if (s.step === "working") led.current = false;
+  }, [s.step]);
 
   // Which of the connected tools are open right now.
   useEffect(() => {
@@ -854,26 +1117,39 @@ export function Onboarding({ deps, start, onDone }: OnboardingProps) {
     dispatch({ type: "signInCancel" });
   };
 
+  // Back on the first list leaves for home when the onboarding was opened from there.
+  const send = (a: Action): void => {
+    if (a.type === "rowSkipped") {
+      const run = running.current;
+      if (run && run.cli === a.cli) {
+        run.skipped = true;
+        run.ctl.abort();
+      }
+    }
+    if (a.type === "retry") {
+      // Look again: what a hanging tool did last time is not an answer.
+      depsRef.current.resetProbes();
+      probed.current = false;
+    }
+    if (a.type === "back" && s.step === "tools" && s.start === "tools" && !s.pendingSubmit) {
+      onDone("home");
+    } else dispatch(a);
+  };
+
   useKeys((input, key) => {
     if (key.escape) {
       if (s.step === "account" && s.signIn === "waiting") cancelSignIn();
-      else if (s.step === "tools" && s.start === "tools") onDone("home");
-      else if (["tools", "remove", "lead", "question", "access"].includes(s.step))
-        dispatch({ type: "back" });
+      else if (["tools", "remove", "question", "access"].includes(s.step)) {
+        send({ type: "back" });
+      }
       return;
     }
-    if (s.step === "working") {
-      if (input === "d") dispatch({ type: "toggleDetails" });
-      else if (input === "r" && hasFailed(s)) dispatch({ type: "retry" });
-      else if (input === "s" && hasFailed(s)) dispatch({ type: "skip" });
-      else if (key.return && settled(s)) dispatch({ type: "continue" });
-    } else if (s.step === "finish") {
-      if (key.return) onDone("home");
-      else if (input === "q") onDone("quit");
-    }
+    if (s.step === "finish" && input === "q") onDone("quit");
   });
 
-  return <OnboardingView s={s} dispatch={dispatch} signIn={signIn} />;
+  return (
+    <OnboardingView s={s} dispatch={send} signIn={signIn} cancel={cancelSignIn} onDone={onDone} />
+  );
 }
 
 /** One screen for a state. The preview script draws these without running anything. */
@@ -881,37 +1157,38 @@ export function OnboardingView({
   s,
   dispatch,
   signIn,
+  cancel = () => {},
+  onDone = () => {},
 }: {
   s: State;
   dispatch(a: Action): void;
   signIn(): void;
+  cancel?(): void;
+  onDone?(r: "home" | "quit"): void;
 }) {
   switch (s.step) {
     case "welcome":
-      return <Welcome s={s} go={() => dispatch({ type: "begin" })} />;
+      return <Welcome s={s} dispatch={dispatch} />;
     case "tools":
-      return s.tools ? (
-        <ToolsStep s={s} dispatch={dispatch} />
-      ) : (
-        <Page s={s} keys={[]}>
-          <StepBox title="Your tools">
-            <Spinner label="Looking for your AI tools" />
-          </StepBox>
-        </Page>
-      );
+      return s.pendingSubmit ? <ToolsWait s={s} /> : <ToolsStep s={s} dispatch={dispatch} />;
     case "remove":
       return <RemoveStep s={s} dispatch={dispatch} />;
-    case "lead":
-      return <LeadStep s={s} dispatch={dispatch} />;
     case "question":
-      return <QuestionStep s={s} dispatch={dispatch} />;
+      return <QuestionStep key={s.questions[s.qIndex]?.id} s={s} dispatch={dispatch} />;
     case "access":
       return <AccessStep s={s} dispatch={dispatch} />;
     case "working":
-      return <WorkingStep s={s} />;
+      return <WorkingStep s={s} dispatch={dispatch} />;
     case "account":
-      return <AccountStep s={s} signIn={signIn} later={() => dispatch({ type: "later" })} />;
+      return (
+        <AccountStep
+          s={s}
+          signIn={signIn}
+          later={() => dispatch({ type: "later" })}
+          cancel={cancel}
+        />
+      );
     case "finish":
-      return <FinishStep s={s} />;
+      return <FinishStep s={s} dispatch={dispatch} onDone={onDone} />;
   }
 }

@@ -124,11 +124,37 @@ describe("installPlan", () => {
 });
 
 describe("updatePlan", () => {
-  it("offers no update: any OpenCode 1.x or 2.x is fine", () => {
-    for (const v of ["1.14.2", "v2.3.9", "2.4.0", "3.0.0", undefined, "dev"]) {
+  it("offers `opencode upgrade --major` for OpenCode 1.x", () => {
+    const plan = updatePlan("opencode", "1.19.6");
+    expect(plan).toEqual({
+      available: true,
+      steps: [
+        { file: "opencode", args: ["upgrade", "--major"], display: "opencode upgrade --major" },
+      ],
+    });
+  });
+
+  it("offers `opencode upgrade` for 2.x below 2.2.1", () => {
+    for (const v of ["2.2.0", "2.0.0", "v2.1.5"]) {
+      expect(updatePlan("opencode", v)).toEqual({
+        available: true,
+        steps: [{ file: "opencode", args: ["upgrade"], display: "opencode upgrade" }],
+      });
+    }
+  });
+
+  it("offers nothing for 2.2.1 or newer", () => {
+    for (const v of ["2.2.1", "2.4.5", "v2.4.5", "3.0.0"]) {
+      expect(updatePlan("opencode", v)).toEqual({ available: false });
+    }
+  });
+
+  it("offers nothing for an unreadable version or another CLI", () => {
+    for (const v of [undefined, "", "dev", "garbage"]) {
       expect(updatePlan("opencode", v)).toEqual({ available: false });
     }
     expect(updatePlan("claude", "0.1.0")).toEqual({ available: false });
+    expect(updatePlan("codex", "1.0.0")).toEqual({ available: false });
   });
 });
 

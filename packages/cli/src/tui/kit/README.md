@@ -140,7 +140,7 @@ mouse targets are off, and `useKeys` handlers under it stop. Use `useKeys` inste
 `useInput` everywhere, so this works. Under 60 columns a dialog takes the whole window. With 256
 colours or more (the theme has `shadow`) the window goes dark under a dialog with the screen very
 faint on it, and the dialog has a filled panel (the theme's `fill`, which `TitledBox` and `Panel`
-paint with) and a one-cell shadow right and below. With 16 colours the screen is bright black,
+paint with) and a one-cell shadow on the right (none below). With 16 colours the screen is bright black,
 with no fill and no shadow.
 
 - `DialogSelect`: type to filter, `↑↓`, `enter`; a click selects, a second click picks.
@@ -156,7 +156,7 @@ with no fill and no shadow.
 
 ```tsx
 const dialog = useDialog();
-dialog.push(<DialogConfirm message="Make Codex the lead?" onYes={lead} />, { title: "Lead" });
+dialog.push(<DialogConfirm message="Stop Codex api-fix?" onYes={stop} />, { title: "Stop" });
 ```
 
 The terminal reports clicks and the wheel, not plain pointer moves, so there is no hover.
@@ -167,3 +167,7 @@ The terminal reports clicks and the wheel, not plain pointer moves, so there is 
 `testTheme`, and `renderAt(tree, columns, rows)`, which renders at any size (ink-testing-library is
 fixed at 100 columns) and has `stdout.resize()` and a `stdin` to type into. Motion is off unless a test passes `motion` with a manual ticker. After
 `ticker.step()`, `await flush()` from `../test-helpers.js` before reading the frame.
+
+## The centred card
+
+`card.tsx` is for a short run of questions that should not fill the window (the onboarding): `CardFrame` draws one rounded card, centred, with the header line, the progress dots and the key bar; `CardButtons` draws its buttons; `useCardFocus` is the one focus model (a list, then a row of buttons; see "Keys and focus" in `tui/DESIGN.md`). Give `CardFrame` the rows the body needs (`need`); the body reads its room with `useCardRoom()`.

@@ -1,4 +1,4 @@
-import { NO_ORCHESTRATOR_MESSAGE, NOT_FROM_USER_NOTICE } from "@conveno/core";
+import { peerNotice } from "@conveno/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   type DaemonProc,
@@ -59,14 +59,14 @@ describe("three sessions on one daemon", () => {
     expect(onlyCodex.text).not.toContain(nameB);
   });
 
-  it("send by name arrives framed as not from the user", async () => {
+  it("send by name arrives framed as from another session", async () => {
     const sent = await a.call("send", { to: nameB, text: "please review the parser" });
     expect(sent.isError).toBe(false);
     expect(sent.text).toContain(nameB);
 
     const inbox = await b.call("inbox");
     expect(inbox.text).toContain(`Message from ${nameA} (claude)`);
-    expect(inbox.text).toContain(NOT_FROM_USER_NOTICE);
+    expect(inbox.text).toContain(peerNotice(nameA));
     expect(inbox.text).toContain("please review the parser");
     expect(inbox.text).toContain("Unread remaining: 0");
 
@@ -74,43 +74,10 @@ describe("three sessions on one daemon", () => {
     expect((await b.call("inbox")).text).toContain("No new messages");
   });
 
-  it("send to orchestrator with no holder fails with the fix in the text", async () => {
-    const r = await a.call("send", { to: "orchestrator", text: "anyone?" });
-    expect(r.isError).toBe(true);
-    expect(r.text).toBe(NO_ORCHESTRATOR_MESSAGE);
-  });
-
   it("send to an unknown name fails with a pointer to list_sessions", async () => {
     const r = await a.call("send", { to: "nobody@nowhere-9", text: "hi" });
     expect(r.isError).toBe(true);
     expect(r.text).toContain("list_sessions");
-  });
-
-  it("orchestrate takes the role and send to orchestrator reaches the holder", async () => {
-    const o = await c.call("orchestrate");
-    expect(o.isError).toBe(false);
-    expect(o.text).toContain("no previous holder");
-
-    const list = await a.call("list_sessions");
-    const row = list.text.split("\n").find((l) => l.startsWith(nameC));
-    expect(row).toMatch(/\byes\b/);
-
-    const sent = await a.call("send", { to: "orchestrator", text: "need a decision" });
-    expect(sent.isError).toBe(false);
-    expect(sent.text).toContain(nameC);
-    const inbox = await c.call("inbox");
-    expect(inbox.text).toContain("need a decision");
-  });
-
-  it("orchestrate handover sends system messages to old and new holder", async () => {
-    const o = await b.call("orchestrate");
-    expect(o.text).toContain(`Previous holder: ${nameC}`);
-
-    const oldHolder = await c.call("inbox", { unread_only: false });
-    expect(oldHolder.text).toContain("(system)");
-    expect(oldHolder.text).toContain(NOT_FROM_USER_NOTICE);
-    const newHolder = await b.call("inbox", { unread_only: false });
-    expect(newHolder.text).toContain("(system)");
   });
 
   it("urgent messages are read before normal ones, and ack works", async () => {
@@ -132,11 +99,11 @@ describe("three sessions on one daemon", () => {
   });
 
   it("rename works, rejects conflicts and bad names", async () => {
-    const ok = await a.call("rename", { name: "api-worker" });
-    expect(ok.text).toBe("Renamed to api-worker.");
-    expect(nameOf((await a.call("whoami")).text)).toBe("api-worker");
+    const ok = await a.call("rename", { name: "api-helper" });
+    expect(ok.text).toBe("Renamed to api-helper.");
+    expect(nameOf((await a.call("whoami")).text)).toBe("api-helper");
 
-    const clash = await b.call("rename", { name: "api-worker" });
+    const clash = await b.call("rename", { name: "api-helper" });
     expect(clash.isError).toBe(true);
     expect(clash.text).toContain("already used");
 
@@ -147,9 +114,9 @@ describe("three sessions on one daemon", () => {
     expect(bad.text.toLowerCase()).toContain("invalid");
 
     // Sending by the new name works.
-    const sent = await c.call("send", { to: "api-worker", text: "by new name" });
+    const sent = await c.call("send", { to: "api-helper", text: "by new name" });
     expect(sent.isError).toBe(false);
-    nameA = "api-worker";
+    nameA = "api-helper";
   });
 
   it("set_status is visible to the other sessions and can be cleared", async () => {

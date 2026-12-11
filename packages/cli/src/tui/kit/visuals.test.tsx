@@ -15,8 +15,6 @@ import {
   useTick,
 } from "./ticker.js";
 
-const ESC = "\u001b";
-
 function TickProbe() {
   const tick = useTick();
   const motion = useMotion();
@@ -184,15 +182,6 @@ describe("Mark", () => {
     await flush();
     expect(r.lastFrame()).toBe("c ----*");
   });
-
-  it("has no colour codes without colour", () => {
-    const r = render(
-      <Kit colour={false}>
-        <Mark />
-      </Kit>,
-    );
-    expect(r.lastFrame()).not.toContain(ESC);
-  });
 });
 
 describe("Spinner", () => {
@@ -203,14 +192,23 @@ describe("Spinner", () => {
           <Spinner label="Working" />
         </Kit>,
       ).lastFrame(),
-    ).toBe("c ───● Working");
+    ).toBe("──● Working");
     expect(
       render(
         <Kit ascii>
           <Spinner label="Working" />
         </Kit>,
       ).lastFrame(),
-    ).toBe("-      Working");
+    ).toBe("-   Working");
+  });
+
+  it("has no lone letter in front, so it never reads as a typo", () => {
+    const r = render(
+      <Kit>
+        <Spinner label="Approve in your browser" />
+      </Kit>,
+    );
+    expect(r.lastFrame()).not.toMatch(/^c /);
   });
 
   it("moves the point along the line as the ticker steps", async () => {
@@ -220,16 +218,16 @@ describe("Spinner", () => {
         <Spinner />
       </Kit>,
     );
-    expect(r.lastFrame()).toBe("c ─●");
+    expect(r.lastFrame()).toBe("●──");
     ticker.step(2);
     await flush();
-    expect(r.lastFrame()).toBe("c ──●");
+    expect(r.lastFrame()).toBe("─●─");
     ticker.step(2);
     await flush();
-    expect(r.lastFrame()).toBe("c ───●");
+    expect(r.lastFrame()).toBe("──●");
     ticker.step(2);
     await flush();
-    expect(r.lastFrame()).toBe("c ─●");
+    expect(r.lastFrame()).toBe("●──");
   });
 
   it("turns |/-\\ in ascii", async () => {

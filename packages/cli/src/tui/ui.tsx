@@ -24,6 +24,7 @@ import {
   useState,
 } from "react";
 import { useKeys } from "./kit/layer.js";
+import { useLive, useLiveState } from "./kit/live.js";
 import { cutCells } from "./kit/text.js";
 import type { ClickInfo, MouseHub } from "./mouse.js";
 
@@ -201,6 +202,11 @@ export function plain(text: string, ascii: boolean): string {
     .replace(/·/g, "-")
     .replace(/⏎/g, "Enter")
     .replace(/↑↓/g, "Up/Down")
+    .replace(/←→/g, "Left/Right")
+    .replace(/↑/g, "Up")
+    .replace(/↓/g, "Down")
+    .replace(/←/g, "<-")
+    .replace(/→/g, "->")
     .replace(/›/g, ">")
     .replace(/…/g, "...");
 }
@@ -324,6 +330,7 @@ export function ScrollView({
   isActive = true,
   onAtBottomChange,
   onReachTop,
+  onWindow,
   handleRef,
   wheelStep = 3,
 }: {
@@ -334,6 +341,8 @@ export function ScrollView({
   onAtBottomChange?(atBottom: boolean): void;
   /** A scroll up (wheel, PgUp, Home) that lands on or stays at the first line. */
   onReachTop?(): void;
+  /** Where the view is: lines hidden above it and below it. Called when either changes. */
+  onWindow?(hidden: { above: number; below: number }): void;
   handleRef?: Ref<ScrollViewHandle>;
   wheelStep?: number;
 }) {
@@ -385,6 +394,14 @@ export function ScrollView({
   useEffect(() => {
     if (stickToBottom && !pos.pinned && pos.top >= max) setPos({ top: max, pinned: true });
   }, [h, lines.length]);
+  const windowed = useRef("");
+  useEffect(() => {
+    const hidden = { above: top, below: Math.max(0, lines.length - top - h) };
+    const key = `${hidden.above}:${hidden.below}`;
+    if (windowed.current === key) return;
+    windowed.current = key;
+    onWindow?.(hidden);
+  });
   const told = useRef<boolean | undefined>(undefined);
   useEffect(() => {
     if (told.current === atBottom) return;
@@ -435,16 +452,22 @@ export function TextBox({
   const { c, ascii } = useTheme();
   const area = useRef<DOMElement>(null);
   useClick(area, () => onFocusRequest?.(), { isActive: onFocusRequest !== undefined });
-  const [cursor, setCursor] = useState(value.length);
-  const pos = Math.min(cursor, value.length);
+  const [cursorAt, setCursor, getCursor] = useLiveState(value.length);
+  const pos = Math.min(cursorAt, value.length);
+  // Typed characters can arrive faster than React renders: edit the text as the last key left it.
+  const live = useLive(value);
+  const edit = (next: string, to: number): void => {
+    live.set(next);
+    setCursor(to);
+    onChange(next);
+  };
 
   useKeys(
     (input, key) => {
+      const text = live.get();
+      const pos = Math.min(getCursor(), text.length);
       if (key.ctrl && input === "c") {
-        if (value !== "") {
-          onChange("");
-          setCursor(0);
-        }
+        if (text !== "") edit("", 0);
         return;
       }
       if (key.escape) {
@@ -452,34 +475,25 @@ export function TextBox({
         return;
       }
       if (key.return) {
-        if (multiline && key.shift) {
-          onChange(`${value.slice(0, pos)}\n${value.slice(pos)}`);
-          setCursor(pos + 1);
-        } else onSubmit(value);
+        if (multiline && key.shift) edit(`${text.slice(0, pos)}\n${text.slice(pos)}`, pos + 1);
+        else onSubmit(text);
         return;
       }
       if (key.leftArrow) return setCursor(Math.max(0, pos - 1));
-      if (key.rightArrow) return setCursor(Math.min(value.length, pos + 1));
+      if (key.rightArrow) return setCursor(Math.min(text.length, pos + 1));
       if (key.ctrl && input === "a") return setCursor(0);
-      if (key.ctrl && input === "e") return setCursor(value.length);
-      if (key.ctrl && input === "u") {
-        onChange(value.slice(pos));
-        return setCursor(0);
-      }
+      if (key.ctrl && input === "e") return setCursor(text.length);
+      if (key.ctrl && input === "u") return edit(text.slice(pos), 0);
       if (key.backspace || key.delete) {
         if (pos === 0) return;
-        onChange(value.slice(0, pos - 1) + value.slice(pos));
-        return setCursor(pos - 1);
+        return edit(text.slice(0, pos - 1) + text.slice(pos), pos - 1);
       }
-      if (key.ctrl && input === "j" && multiline) {
-        onChange(`${value.slice(0, pos)}\n${value.slice(pos)}`);
-        return setCursor(pos + 1);
-      }
+      if (key.ctrl && input === "j" && multiline)
+        return edit(`${text.slice(0, pos)}\n${text.slice(pos)}`, pos + 1);
       if (key.ctrl || key.meta || key.upArrow || key.downArrow || key.tab) return;
       if (input) {
         const clean = multiline ? input.replace(/\r\n?/g, "\n") : input.replace(/[\r\n]+/g, " ");
-        onChange(value.slice(0, pos) + clean + value.slice(pos));
-        setCursor(pos + clean.length);
+        edit(text.slice(0, pos) + clean + text.slice(pos), pos + clean.length);
       }
     },
     { isActive: focus },

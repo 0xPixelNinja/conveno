@@ -1,6 +1,6 @@
 import type { SpawnCliSpec } from "../cli-descriptor.js";
 import { CLI_DESCRIPTORS } from "../clis/index.js";
-import type { WorkerModelChoice } from "../worker-models.js";
+import type { WorkerModelChoice } from "../helper-models.js";
 
 export type { AcpCliSpec, SpawnCliSpec } from "../cli-descriptor.js";
 
@@ -21,7 +21,7 @@ export const ACP_CLIS: readonly string[] = SPAWN_CLIS.filter((c) => SPAWN_TABLE[
 
 /**
  * A prompt that starts with `-` would be read as a flag by the CLI's argument parser, so it gets
- * a plain lead-in. Every other task text goes through unchanged.
+ * a plain prefix. Every other task text goes through unchanged.
  */
 export function safePrompt(task: string): string {
   return task.startsWith("-") ? `Task: ${task}` : task;

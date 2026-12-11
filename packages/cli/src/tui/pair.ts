@@ -5,8 +5,8 @@
  *
  * No Ink or React in here: the store imports it.
  */
-import type { ConvenoClient } from "@conveno/core";
-import type { PairStatus } from "@conveno/protocol";
+import { type ConvenoClient, ConvenoError } from "@conveno/core";
+import { type PairStatus, RpcErrorCode } from "@conveno/protocol";
 import { PAIR_POLL_MS, PAIR_TIMEOUT_MS } from "../devices.js";
 
 type Client = Pick<ConvenoClient, "devices.pair" | "devices.pairStatus" | "devices.pairConfirm">;
@@ -28,22 +28,34 @@ export interface PairStart {
 }
 
 /**
- * Start pairing and wait until the other machine has joined and both codes are known. Takes
+ * Start pairing (inviting by default, or joining with `role: "join"`) and wait until the other machine has answered and both codes are known. Takes
  * as long as the other machine does, up to five minutes. Throws when the pairing fails.
  */
 export async function startPair(
   client: Client,
-  opts: { now?: () => number; pollMs?: number } = {},
+  opts: {
+    now?: () => number;
+    pollMs?: number;
+    role?: "invite" | "join";
+    /** Each status while nobody has answered: its `notice` says what to tell the owner. */
+    onStatus?: (s: PairStatus) => void;
+  } = {},
 ): Promise<PairStart> {
   const now = opts.now ?? Date.now;
   const poll = opts.pollMs ?? PAIR_POLL_MS;
   const started = now();
   const expiresAt = new Date(started + PAIR_TIMEOUT_MS).toISOString();
-  let s: PairStatus = await client["devices.pair"]({ role: "invite" });
+  let s: PairStatus = await client["devices.pair"]({ role: opts.role ?? "invite" });
   current.set(client, s.pairingId);
   while (now() < started + PAIR_TIMEOUT_MS) {
-    if (s.state === "failed") throw new Error(s.error ?? "The pairing failed.");
+    if (s.state === "failed") {
+      if (s.reason === "device_limit") {
+        throw new ConvenoError(RpcErrorCode.Conflict, s.error ?? "", "device_limit");
+      }
+      throw new Error(s.error ?? "The pairing failed.");
+    }
     if (s.state === "done") throw new Error("That pairing already finished.");
+    if (s.state === "waiting") opts.onStatus?.(s);
     if (s.state === "confirm" && s.sas) {
       return {
         words: wordsOf(s.sas),
@@ -54,7 +66,7 @@ export async function startPair(
     await sleep(poll);
     s = await client["devices.pairStatus"]({ pairingId: s.pairingId });
   }
-  throw new Error("Nobody joined in time. Start again on both machines.");
+  throw new Error("Nobody joined in time. Start again on both computers.");
 }
 
 /** Where the pairing stands now. */
@@ -64,10 +76,15 @@ export async function pairStatus(client: Client): Promise<PairStatus | undefined
   return client["devices.pairStatus"]({ pairingId });
 }
 
-/** Stop pairing: nothing gets linked. A no-op when no pairing is running. */
-export async function cancelPair(client: Client): Promise<void> {
-  if (!current.has(client)) return;
-  await confirmPair(client, false);
+/**
+ * Stop pairing, at any step. Returns `linked` when it had already finished, else `stopped`
+ * (nothing got linked). Throws with the daemon's words when it cannot stop now (the new list is
+ * being stored).
+ */
+export async function cancelPair(client: Client): Promise<"stopped" | "linked"> {
+  if (!current.has(client)) return "stopped";
+  const s = await confirmPair(client, false);
+  return s.state === "done" ? "linked" : "stopped";
 }
 
 /**
@@ -91,7 +108,7 @@ export async function confirmPair(
     return s;
   }
   if (s.state === "confirm") {
-    throw new Error(s.error ?? "That is not the code the other machine shows.");
+    throw new Error(s.error ?? "That is not the code the other computer shows.");
   }
   if (s.state === "failed") throw new Error(s.error ?? "The pairing failed.");
   if (s.state === "done") current.delete(client);

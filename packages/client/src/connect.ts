@@ -1,5 +1,5 @@
 import { type ChildProcess, spawn } from "node:child_process";
-import { mkdir, open, readFile, rm, stat } from "node:fs/promises";
+import { type FileHandle, mkdir, open, readFile, rm, stat } from "node:fs/promises";
 import { createConnection, type Socket } from "node:net";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
@@ -13,6 +13,7 @@ import {
   dataPaths,
   newAuthNonce,
   proofsMatch,
+  usageMode,
 } from "@conveno/core";
 import {
   type ClientKind,
@@ -22,12 +23,14 @@ import {
   EventPayload,
   encodeFrame,
   ipcMethods,
+  isErrorReason,
   isSocketPathTooLong,
   PROTOCOL_VERSION,
   RpcErrorCode,
   RpcResponse,
   socketPathTooLongMessage,
 } from "@conveno/protocol";
+import { startViaWmi } from "./win-start.js";
 
 export interface ConnectOptions {
   kind: ClientKind;
@@ -46,6 +49,12 @@ export interface ConnectOptions {
    * exits first fails the start at once, so the wait only matters for a slow first start.
    */
   startTimeoutMs?: number;
+  /**
+   * After `conveno uninstall` only kind `cli` starts the daemon again, and only on its first
+   * connect, which is a command the person typed. True keeps it stopped then too: for a connect
+   * nobody asked for, such as the app trying again by itself.
+   */
+  keepStopped?: boolean;
 }
 
 const DEFAULT_REQUEST_TIMEOUT_MS = 5_000;
@@ -64,15 +73,26 @@ const CLIENT_METHODS = [
   "session.hostOf",
   "session.setNative",
   "session.bind",
+  "session.window",
   "turn.start",
   "turn.end",
   "turn.wake",
+  "wake.host",
   "daemon.shutdown",
   "session.list",
-  "orchestrator.claim",
-  "orchestrator.clear",
   "permission.ask",
-  "permission.answer",
+  "needs.set",
+  "needs.wait",
+  "needs.clear",
+  "needs.answer",
+  "needs.present",
+  "needs.release",
+  "message.report",
+  "message.status",
+  "session.notifyWhenDone",
+  "session.note",
+  "helper.stop",
+  "helper.lastAnswer",
   "message.send",
   "message.inbox",
   "message.deliver",
@@ -128,6 +148,7 @@ const isMissingDaemon = (e: unknown) => errCode(e) === "ENOENT" || errCode(e) ==
  * - `start_timeout`: a daemon was started and did not come up in time.
  * - `start_exited`: the daemon that was started exited before it began listening.
  * - `connection`: the connection broke or timed out.
+ * - `uninstalled`: `conveno uninstall` stopped the daemon, and this connect may not start it.
  */
 export type ClientErrorKind =
   | "no_daemon"
@@ -138,7 +159,8 @@ export type ClientErrorKind =
   | "daemon_missing"
   | "start_timeout"
   | "start_exited"
-  | "connection";
+  | "connection"
+  | "uninstalled";
 
 /** An error whose message is already written for the user. Never remapped. */
 export class ClientError extends Error {
@@ -247,7 +269,7 @@ async function readToken(tokenPath: string): Promise<string> {
 interface Pending {
   resolve: (v: unknown) => void;
   reject: (e: Error) => void;
-  timer: NodeJS.Timeout;
+  timer: NodeJS.Timeout | undefined;
 }
 
 class Connection {
@@ -257,6 +279,8 @@ class Connection {
   private closed = false;
   /** The daemon's version, from its `hello` answer. */
   daemonVersion?: string;
+  /** Random per daemon process, from its `hello` answer. */
+  daemonInstance?: string;
 
   constructor(
     private readonly socket: Socket,
@@ -289,7 +313,14 @@ class Connection {
     this.pending.delete(res.data.id);
     clearTimeout(p.timer);
     if ("error" in res.data) {
-      p.reject(new ConvenoError(rpcErrorCode(res.data.error.code), res.data.error.message));
+      const data = res.data.error.data as { reason?: unknown } | undefined;
+      p.reject(
+        new ConvenoError(
+          rpcErrorCode(res.data.error.code),
+          res.data.error.message,
+          isErrorReason(data?.reason) ? data.reason : undefined,
+        ),
+      );
     } else {
       p.resolve(res.data.result);
     }
@@ -316,15 +347,18 @@ class Connection {
     }
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.pending.delete(id);
-        reject(
-          new ClientError(
-            `Request ${method} timed out after ${timeoutMs} ms. Check that the daemon is running with "conveno daemon status".`,
-            { kind: "connection" },
-          ),
-        );
-      }, timeoutMs);
+      // Infinity: a request that waits for a person with no limit never times out here.
+      const timer = Number.isFinite(timeoutMs)
+        ? setTimeout(() => {
+            this.pending.delete(id);
+            reject(
+              new ClientError(
+                `Request ${method} timed out after ${timeoutMs} ms. Check that the daemon is running with "conveno daemon status".`,
+                { kind: "connection" },
+              ),
+            );
+          }, timeoutMs)
+        : undefined;
       this.pending.set(id, { resolve, reject, timer });
       try {
         this.socket.write(encodeFrame({ jsonrpc: "2.0", id, method, params }));
@@ -354,10 +388,10 @@ function validate(method: string, params: unknown): Record<string, unknown> {
     const detail = parsed.error.issues
       .map((i) => (i.path.length > 0 ? `"${i.path.join(".")}": ${i.message}` : i.message))
       .join("; ");
-    const lead = parsed.error.issues.every((i) => i.path.length > 0)
+    const prefix = parsed.error.issues.every((i) => i.path.length > 0)
       ? "Invalid "
       : "Invalid request: ";
-    throw new ConvenoError(RpcErrorCode.InvalidParams, `${lead}${detail}.`);
+    throw new ConvenoError(RpcErrorCode.InvalidParams, `${prefix}${detail}.`);
   }
   return parsed.data as Record<string, unknown>;
 }
@@ -400,7 +434,9 @@ async function handshake(
       protocolVersion: PROTOCOL_VERSION,
       client: kind,
       nonce,
-    })) as { proof: string; challenge: string; daemonVersion?: string };
+      // Tell the daemon when usage data is off here, whatever its own environment says.
+      ...(usageMode(process.env) === "off" ? { usageOff: true } : {}),
+    })) as { proof: string; challenge: string; daemonVersion?: string; instance?: string };
     if (!proofsMatch(hello.proof, daemonProof(token, nonce))) {
       throw new ClientError(
         `The process on ${socketPath} is not the Conveno daemon. Stop it, or remove the socket, and try again.`,
@@ -409,6 +445,7 @@ async function handshake(
     }
     await typedCall(conn, "auth", { proof: clientProof(token, hello.challenge) });
     conn.daemonVersion = hello.daemonVersion;
+    conn.daemonInstance = hello.instance;
     return conn;
   } catch (e) {
     await conn.close();
@@ -426,27 +463,75 @@ function requireDaemonEntry(entry: string | undefined): string {
 
 /** How a spawned daemon ended, once it has. */
 interface Spawned {
-  child: ChildProcess;
+  child?: ChildProcess;
+  /** How it was started: logged at the top of the start log. */
+  how: "wmi" | "detached";
+  /** Windows through WMI: pid of the cmd.exe around the daemon; it ends when the daemon does. */
+  watchPid?: number;
   exit?: { code: number | null; signal: NodeJS.Signals | null };
   spawnError?: Error;
+}
+
+function pidAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return errCode(e) === "EPERM";
+  }
+}
+
+/** Has the spawned daemon ended? Fills in `exit` the first time it sees so. */
+function checkEnded(s: Spawned | undefined): Spawned["exit"] | Error | undefined {
+  if (!s) return undefined;
+  if (s.watchPid !== undefined && !s.exit && !pidAlive(s.watchPid)) {
+    s.exit = { code: null, signal: null };
+  }
+  return s.exit ?? s.spawnError;
 }
 
 /**
  * Start the daemon detached, with its stdout and stderr in `logPath`, truncated at each start. The
  * daemon writes its own `daemon.log` once it runs; this file catches what it prints before that,
- * such as a crash at startup, which would otherwise be lost.
+ * such as a crash at startup, which would otherwise be lost. Its first line says how it started.
+ *
+ * Windows: through WMI, so the daemon is in no job object. A window that started it (an agy MCP
+ * server, a terminal tab, an SSH session) then cannot take it down when it closes. When WMI fails
+ * the daemon is started directly, detached.
  */
 async function spawnDaemon(entry: string, logPath: string): Promise<Spawned> {
   await mkdir(dirname(logPath), { recursive: true });
   // Readable by you only, like daemon.log.
-  const fh = await open(logPath, "w", 0o600);
+  const begin = async (line: string): Promise<FileHandle> => {
+    const fh = await open(logPath, "w", 0o600);
+    await fh.write(`[conveno] daemon start: ${line}\n`);
+    return fh;
+  };
+  // CONVENO_DAEMON_START=detached skips WMI (an escape hatch, and what the tests use).
+  if (process.platform === "win32" && process.env.CONVENO_DAEMON_START !== "detached") {
+    // cmd.exe appends to the log itself, so the file must not be open here meanwhile.
+    await (await begin("via wmi (outside any job object)")).close();
+    const w = await startViaWmi({
+      node: process.execPath,
+      entry,
+      logPath,
+      env: process.env,
+      cwd: process.cwd(),
+    });
+    if (w) return { how: "wmi", watchPid: w.pid };
+  }
+  const fh = await begin(
+    process.platform === "win32" && process.env.CONVENO_DAEMON_START !== "detached"
+      ? "detached (WMI was not available)"
+      : "detached",
+  );
   try {
     const child = spawn(process.execPath, [entry], {
       detached: true,
       stdio: ["ignore", fh.fd, fh.fd],
       windowsHide: true,
     });
-    const spawned: Spawned = { child };
+    const spawned: Spawned = { child, how: "detached" };
     child.on("error", (e) => {
       spawned.spawnError = e;
     });
@@ -508,18 +593,20 @@ async function startAndConnect(
   await mkdir(dir, { recursive: true });
   const logPath = dataPaths(process.platform, dir).daemonStartLog;
   const release = await acquireStartLock(join(dir, "client-start.lock"));
-  const deadline = Date.now() + startTimeout;
+  let deadline = Date.now() + startTimeout;
   let delay = 25;
   let last: unknown;
   try {
     // Only the lock holder spawns. Other clients just wait for the daemon to appear.
     const spawned = release ? await spawnDaemon(entry, logPath) : undefined;
+    // Starting through WMI takes a second or two; the daemon's own start is what the limit is for.
+    deadline = Date.now() + startTimeout;
     for (;;) {
       await sleep(delay);
       delay = Math.min(delay * 2, 250);
       // Read before the attempt: a daemon that lost a start race to another one exits at once,
       // and the attempt then reaches the winner.
-      const ended = spawned?.exit ?? spawned?.spawnError;
+      const ended = checkEnded(spawned);
       try {
         return await attempt();
       } catch (e) {
@@ -529,7 +616,7 @@ async function startAndConnect(
       if (spawned && ended) {
         const how = spawned.spawnError
           ? `could not be started (${spawned.spawnError.message})`
-          : `exited with ${spawned.exit?.signal ? `signal ${spawned.exit.signal}` : `code ${spawned.exit?.code}`} before it listened on ${socketPath}`;
+          : `exited${spawned.exit?.signal ? ` with signal ${spawned.exit.signal}` : spawned.exit?.code != null ? ` with code ${spawned.exit.code}` : ""} before it listened on ${socketPath}`;
         throw new ClientError(
           `The Conveno daemon ${how}.${startFailureDetail(logPath, await startLogTail(logPath))}`,
           { cause: spawned.spawnError ?? last, kind: "start_exited" },
@@ -559,7 +646,10 @@ class Link {
   private readonly handlers = new Set<(e: EventPayload) => void>();
 
   constructor(
-    private readonly dial: (onEvent: (e: EventPayload) => void) => Promise<Connection>,
+    private readonly dial: (
+      onEvent: (e: EventPayload) => void,
+      first: boolean,
+    ) => Promise<Connection>,
     private readonly socketPath: string,
   ) {}
 
@@ -574,7 +664,7 @@ class Link {
   };
 
   async open(): Promise<void> {
-    this.conn = await this.dial(this.dispatch);
+    this.conn = await this.dial(this.dispatch, true);
   }
 
   onEvent(handler: (e: EventPayload) => void): () => void {
@@ -589,9 +679,13 @@ class Link {
     if (this.closed) throw new ClientError("The Conveno client is closed.");
     const used = this.conn;
     let result: unknown;
-    // A request that waits for a person's answer gets that long, plus a margin.
-    const wait =
-      method === "permission.ask" ? (wire as { timeoutMs: number }).timeoutMs + 10_000 : undefined;
+    // A request that waits for a person's answer gets that long, plus a margin. 0 on a permission
+    // ask means no limit: it waits until answered.
+    let wait: number | undefined;
+    if (method === "permission.ask" || method === "needs.wait") {
+      const ms = (wire as { timeoutMs: number }).timeoutMs;
+      wait = method === "permission.ask" && ms <= 0 ? Number.POSITIVE_INFINITY : ms + 10_000;
+    }
     try {
       result = await used.call(method, wire, wait);
     } catch (e) {
@@ -619,7 +713,7 @@ class Link {
     if (this.conn !== failed) return Promise.resolve(); // Another call already replaced it.
     this.reconnecting ??= (async () => {
       try {
-        const next = await this.dial(this.dispatch);
+        const next = await this.dial(this.dispatch, false);
         if (this.closed) {
           await next.close();
           return;
@@ -659,7 +753,8 @@ export async function connect(opts: ConnectOptions): Promise<ConvenoClient> {
   const tokenPath = dataPaths(platform, dir).token;
   const timeout = opts.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
 
-  const dial = async (onEvent: (e: EventPayload) => void): Promise<Connection> => {
+  // `first`: the connect the caller asked for. A reconnect after the daemon went away is not one.
+  const dial = async (onEvent: (e: EventPayload) => void, first: boolean): Promise<Connection> => {
     const attempt = () => handshake(socketPath, tokenPath, opts.kind, timeout, onEvent);
     try {
       try {
@@ -668,6 +763,25 @@ export async function connect(opts: ConnectOptions): Promise<ConvenoClient> {
         if (!isMissingDaemon(e)) throw e;
         if (opts.autoStart === false)
           throw new ClientError(noDaemonMessage(socketPath), { cause: e, kind: "no_daemon" });
+        // After an uninstall a CLI window that is still open, or an open Conveno app, must not
+        // bring the daemon back. A command the person types may.
+        const marker = dataPaths(platform, dir).uninstalled;
+        const asked = opts.kind === "cli" && first && opts.keepStopped !== true;
+        if (
+          !asked &&
+          (await stat(marker).then(
+            () => true,
+            () => false,
+          ))
+        ) {
+          throw new ClientError(
+            opts.kind === "cli"
+              ? `Conveno's background service is stopped because Conveno was uninstalled. Run "conveno setup" to start it again.`
+              : noDaemonMessage(socketPath),
+            { cause: e, kind: opts.kind === "cli" ? "uninstalled" : "no_daemon" },
+          );
+        }
+        await rm(marker, { force: true });
         return await startAndConnect(
           requireDaemonEntry(opts.daemonEntry),
           dir,
@@ -690,6 +804,10 @@ export async function connect(opts: ConnectOptions): Promise<ConvenoClient> {
   };
   Object.defineProperty(client, "daemonVersion", {
     get: () => link.conn.daemonVersion,
+    enumerable: true,
+  });
+  Object.defineProperty(client, "daemonInstance", {
+    get: () => link.conn.daemonInstance,
     enumerable: true,
   });
   for (const method of CLIENT_METHODS) {

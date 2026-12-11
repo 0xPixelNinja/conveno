@@ -1,4 +1,5 @@
 /** Opens the app: connects to the daemon, draws the screen and puts the terminal back on exit. */
+import { swapGlyphs } from "@conveno/brand";
 import { render } from "ink";
 import type { Ctx } from "../ctx.js";
 import { connectOpts } from "../ctx.js";
@@ -10,6 +11,31 @@ import { chooseStart } from "./entry.js";
 import { createMouseInput } from "./mouse.js";
 import { createStore } from "./store.js";
 import { uiThemeFrom } from "./ui.js";
+
+/**
+ * stdout with the glyphs the console's font lacks swapped for ones it has (the classic Windows
+ * console's Consolas has no `✓`, `✗`, `◉` or `◆`). One cell for one cell, so the layout is the
+ * same. Plain stdout when there is nothing to swap.
+ */
+export function glyphSafeStdout(
+  out: NodeJS.WriteStream,
+  swaps: Readonly<Record<string, string>>,
+): NodeJS.WriteStream {
+  if (Object.keys(swaps).length === 0) return out;
+  return new Proxy(out, {
+    get(target, prop) {
+      if (prop === "write") {
+        return (chunk: unknown, ...rest: unknown[]) =>
+          (target.write as (...a: unknown[]) => boolean)(
+            typeof chunk === "string" ? swapGlyphs(chunk, swaps) : chunk,
+            ...rest,
+          );
+      }
+      const v = Reflect.get(target, prop, target);
+      return typeof v === "function" ? v.bind(target) : v;
+    },
+  });
+}
 
 /** `start: "setup"` opens the onboarding at the tool list; otherwise it picks onboarding or home. */
 export async function runTui(ctx: Ctx, opts: { start?: "setup" } = {}): Promise<number> {
@@ -33,7 +59,7 @@ export async function runTui(ctx: Ctx, opts: { start?: "setup" } = {}): Promise<
   let used = false;
   const store = await createStore(ctx, {
     connect: () => {
-      if (used) return ctx.connect(connectOpts(ctx, true));
+      if (used) return ctx.connect({ ...connectOpts(ctx, true), keepStopped: true });
       used = true;
       return Promise.resolve(first);
     },
@@ -42,6 +68,7 @@ export async function runTui(ctx: Ctx, opts: { start?: "setup" } = {}): Promise<
   // back the plain stdin and a hub that is off.
   const input = createMouseInput(ctx);
   let farewell: string | undefined;
+  let stopped = false;
   try {
     const start = await chooseStart(ctx, opts);
     const app = render(
@@ -51,12 +78,14 @@ export async function runTui(ctx: Ctx, opts: { start?: "setup" } = {}): Promise<
         start={start}
         theme={uiThemeFrom(ctx.theme)}
         mouse={input.hub}
-        onQuit={(line) => {
+        onQuit={(line, midSetup) => {
           farewell = line;
+          stopped = midSetup === true;
         }}
       />,
       {
         stdin: input.stdin,
+        stdout: glyphSafeStdout(process.stdout, ctx.theme.swaps ?? {}),
         alternateScreen: true,
         exitOnCtrlC: false,
         patchConsole: true,
@@ -78,5 +107,11 @@ export async function runTui(ctx: Ctx, opts: { start?: "setup" } = {}): Promise<
     // The screen is gone by now, so this stays in the terminal.
     if (farewell) ctx.out(`${farewell}\n`);
     if (restarted) ctx.out(`${restarted}\n`);
+    // Stopped in the middle of the setup: leave now, whatever a tool that does not answer is
+    // still doing. What was written is already safe on disk.
+    if (stopped) {
+      await new Promise<void>((resolve) => process.stdout.write("", () => resolve()));
+      process.exit(130);
+    }
   }
 }

@@ -6,6 +6,7 @@ import {
   lstatSync,
   mkdirSync,
   openSync,
+  realpathSync,
   statSync,
 } from "node:fs";
 import { join } from "node:path";
@@ -63,6 +64,7 @@ export function realSpawnDeps(opts: {
     sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
     isAlive: pidAlive,
     isDir: isDirectory,
+    realpath: (p: string) => realpathSync.native(p),
     which: (name) =>
       findOnPath(name, env, platform, platform === "win32" ? entryExists : undefined),
     acpNpxConsent: () =>

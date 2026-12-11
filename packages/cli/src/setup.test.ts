@@ -26,7 +26,7 @@ const execClaude = async (_cmd: string, args: string[]) =>
   args[0] === "--version" ? { code: 0, stdout: "2.1.4\n" } : { code: 1, stdout: "" };
 
 describe("help", () => {
-  it("lists only the visible commands", async () => {
+  it("groups the commands: app, everyday, then technical", async () => {
     const c = await make();
     const text = helpText(c);
     for (const shown of [
@@ -40,24 +40,27 @@ describe("help", () => {
     ]) {
       expect(text).toContain(shown);
     }
-    for (const hidden of [
-      "init",
-      "doctor",
-      "lead",
+    for (const technical of [
       "rename",
       "spawn",
       "stop",
       "devices",
       "relay",
+      "doctor",
       "login",
       "logout",
       "account",
       "daemon",
-      "mcp",
-      "hook",
     ]) {
-      expect(text, hidden).not.toMatch(new RegExp(`^  ${hidden}\\b`, "m"));
+      expect(text, technical).toMatch(
+        new RegExp(`For scripts and technical users[\\s\\S]*\\n  ${technical}\\b`),
+      );
     }
+    for (const internal of ["init", "mcp", "hook"]) {
+      expect(text, internal).not.toMatch(new RegExp(`^  ${internal}\\b`, "m"));
+    }
+    expect(text.indexOf("The app")).toBeLessThan(text.indexOf("Everyday commands"));
+    expect(text.indexOf("Everyday commands")).toBeLessThan(text.indexOf("For scripts"));
   });
 
   it("still answers --help for a hidden command", async () => {
@@ -80,19 +83,15 @@ describe("conveno setup", () => {
     expect(runTui).toHaveBeenCalledWith(c, { start: "setup" });
   });
 
-  it("does the same as init --yes without a terminal, and saves --lead", async () => {
+  it("does the same as init --yes without a terminal", async () => {
     const viaInit = await make({ exec: execClaude });
     expect(await main(["init", "--yes"], viaInit)).toBe(0);
     const viaSetup = await make({ exec: execClaude });
-    expect(await main(["setup", "--yes", "--lead", "claude"], viaSetup)).toBe(0);
+    expect(await main(["setup", "--yes"], viaSetup)).toBe(0);
     expect(runTui).not.toHaveBeenCalled();
     expect(await readFile(join(viaSetup.home, ".claude.json"), "utf8")).toBe(
       await readFile(join(viaInit.home, ".claude.json"), "utf8"),
     );
-    expect(readSettings(dataPaths(viaSetup.platform, viaSetup.dataDir).settings).leadCli).toBe(
-      "claude",
-    );
-    expect(viaSetup.outText()).toContain("Claude Code will lead");
     expect(viaSetup.outText()).toContain("Looking for AI tools");
   });
 
@@ -102,33 +101,36 @@ describe("conveno setup", () => {
     expect(c.errText()).toContain("conveno setup --yes");
   });
 
-  it("rejects an unknown --lead before changing anything", async () => {
+  it("no longer takes --lead", async () => {
     const c = await make({ exec: execClaude });
-    expect(await main(["setup", "--yes", "--lead", "vim"], c)).toBe(2);
-    expect(c.errText()).toContain('Unknown AI tool "vim"');
-    expect(readSettings(dataPaths(c.platform, c.dataDir).settings).leadCli).toBeUndefined();
-  });
-
-  it("does not save --lead on a dry run", async () => {
-    const c = await make({ exec: execClaude });
-    expect(await main(["setup", "--dry-run", "--lead", "claude"], c)).toBe(0);
-    expect(readSettings(dataPaths(c.platform, c.dataDir).settings).leadCli).toBeUndefined();
+    expect(await main(["setup", "--yes", "--lead", "claude"], c)).toBe(2);
+    expect(c.errText()).toContain("--lead");
   });
 });
 
-describe("conveno setup --worker-access", () => {
+describe("conveno setup --helper-access", () => {
   const settings = (c: TestCtx) => readSettings(dataPaths(c.platform, c.dataDir).settings);
 
   it("saves the level for scripts", async () => {
     const c = await make({ exec: execClaude });
-    expect(await main(["setup", "--yes", "--worker-access", "read"], c)).toBe(0);
+    expect(await main(["setup", "--yes", "--helper-access", "read"], c)).toBe(0);
     expect(settings(c).workerAccess).toBe("read");
-    expect(c.outText()).toContain("Workers get read access.");
+    expect(c.outText()).toContain("Helpers get read access.");
+  });
+
+  it("still takes the old name --worker-access, and keeps it out of the help", async () => {
+    const c = await make({ exec: execClaude });
+    expect(await main(["setup", "--yes", "--worker-access", "edit"], c)).toBe(0);
+    expect(settings(c).workerAccess).toBe("edit");
+    const h = await make({ exec: execClaude });
+    expect(await main(["setup", "--help"], h)).toBe(0);
+    expect(h.outText()).toContain("--helper-access");
+    expect(h.outText()).not.toContain("worker-access");
   });
 
   it("keeps the saved level with --yes and does not write the default", async () => {
     const kept = await make({ exec: execClaude });
-    expect(await main(["setup", "--yes", "--worker-access", "full"], kept)).toBe(0);
+    expect(await main(["setup", "--yes", "--helper-access", "full"], kept)).toBe(0);
     expect(await main(["setup", "--yes"], kept)).toBe(0);
     expect(settings(kept).workerAccess).toBe("full");
     const fresh = await make({ exec: execClaude });
@@ -138,20 +140,20 @@ describe("conveno setup --worker-access", () => {
 
   it("rejects an unknown level before changing anything", async () => {
     const c = await make({ exec: execClaude });
-    expect(await main(["setup", "--yes", "--worker-access", "root"], c)).toBe(2);
-    expect(c.errText()).toContain('Unknown worker access "root"');
+    expect(await main(["setup", "--yes", "--helper-access", "root"], c)).toBe(2);
+    expect(c.errText()).toContain('Unknown helper access "root"');
     expect(settings(c).workerAccess).toBeUndefined();
   });
 
   it("does not save on a dry run", async () => {
     const c = await make({ exec: execClaude });
-    expect(await main(["setup", "--dry-run", "--worker-access", "read"], c)).toBe(0);
+    expect(await main(["setup", "--dry-run", "--helper-access", "read"], c)).toBe(0);
     expect(settings(c).workerAccess).toBeUndefined();
   });
 
   it("is saved before the walk-through so it starts on that level", async () => {
     const c = await make({ interactive: true });
-    expect(await main(["setup", "--worker-access", "full"], c)).toBe(0);
+    expect(await main(["setup", "--helper-access", "full"], c)).toBe(0);
     expect(settings(c).workerAccess).toBe("full");
     expect(runTui).toHaveBeenCalled();
   });

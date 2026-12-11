@@ -4,10 +4,10 @@
 
 | Version | Supported |
 |---|---|
-| 0.1.x | Yes |
+| 0.2.x | Yes |
 | Earlier | No |
 
-Fixes land in the latest 0.1.x release.
+Fixes land in the latest 0.2.x release.
 
 ## Reporting a vulnerability
 
@@ -25,8 +25,7 @@ advisory if you want.
 
 ## Scope
 
-In scope (the relay and its cryptography are unreleased, so reports about them describe the code
-on `main`, not a shipped version):
+In scope:
 
 - **Cryptography.** Device keys, pairing, sealed envelopes, signatures and the device list
   (`packages/crypto`).
@@ -38,101 +37,64 @@ on `main`, not a shipped version):
   instruction from the user, or to trigger spawn or an approval without the owner's consent.
 - **Local IPC.** The daemon socket or named pipe, its permissions and the auth token. The token is
   created once, with mode 0600, and kept until the user deletes it.
-- **The account server** (api.conveno.dev, a hosted service). Sign-in, sessions, passkeys,
-  the device login, the access-token signing keys, the Stripe webhook and anything that lets one
-  user read or change another user's account, plan or devices.
-- **Installers.** `conveno init` and `uninstall` changing files they should not, or failing to
+- **The account service** (api.conveno.dev, Conveno's hosted service). Sign-in, the device login,
+  access tokens, billing and anything that lets one user read or change another user's account,
+  plan or devices.
+- **Installers.** `conveno setup` and `uninstall` changing files they should not, or failing to
   restore them.
 
 Out of scope: vulnerabilities in the AI CLIs themselves or in their providers (report those to the
 vendor), social engineering, and denial of service against a self-hosted relay you run yourself.
 
-## Permission relay (removed)
+## Update check
 
-Conveno no longer relays a CLI's own permission prompt to another agent, and `conveno init` no
-longer installs a `PermissionRequest` hook. `conveno uninstall` still removes one an older version
-installed. A background worker's calls outside its access preset go to the session that spawned it as
-a "wants to run" notice, answered with `answer_permission`; with no spawner, or no answer in time, the
-call is denied unless `workerUnanswered` is `"allow"`.
+Conveno looks for a newer `@conveno/cli` at most once a day, with one plain GET of the public package
+page on registry.npmjs.org. The request carries no identifier, account or setting, and the answer is
+cached in the data folder. Turn it off with `CONVENO_NO_UPDATE_CHECK=1` or `"updateCheck": false` in
+`settings.json`. It is not telemetry: nothing about you is sent.
 
-## What the account server stores
+## Permission prompts
 
-The local mesh never contacts it. The account server exists only for Conveno Pro, and it holds
-the least it needs to sign people in and bill them. It runs on Cloudflare Workers with a D1
-database.
+Conveno never relays a CLI's own permission prompt to another agent. For Claude Code, `conveno setup`
+installs a `PermissionRequest` hook that shows the prompt (or Claude's question) on Conveno's screen
+while Claude Code's own dialog stays open in the window. Only the person answers it: the daemon
+takes the answer only from Conveno's interactive screen (`needs.answer` from a `cli` connection), no
+MCP tool or agent can, and an answer in the window always works. With no answer the hook steps aside
+and the window decides.
 
-Stored per user:
+"Only the person answers" holds at Conveno's own tools: nothing Conveno gives an AI can answer a
+helper's question or permission. It is not a sandbox. An AI that can run shell commands on your
+computer runs them as you, so it could act as you outside Conveno, for example by driving Conveno's
+screen or a helper's window. How much a session may run on its own is your choice in each tool
+(full-access modes and Conveno's "everything" helper access let it run commands without asking).
 
-- **Sign-in.** The user id, the name and email GitHub returns, the GitHub account id, and the avatar
-  URL. The GitHub access and refresh tokens are not stored: a Better Auth hook blanks them before
-  the account row is written (migration `0003` cleared older ones). Passkeys keep the
-  public key, credential id, counter and device type, never a private key. For each browser
-  session, whether it signed in with GitHub or with a passkey, and which one.
-- **Sessions.** One row per sign-in, with the session token, expiry, IP address and user agent. The
-  CLI's refresh token is such a session token. Deleting a session (`conveno logout`, sign out)
-  ends it at once.
-- **Access-token signing keys.** An Ed25519 key pair. The private key is encrypted with
-  `BETTER_AUTH_SECRET`. Access tokens carry only the user id, the plan and, once the CLI has bound
-its login to a relay device, that device id.
-- **Billing.** The Stripe customer id, subscription id, status, trial end, period end, price lookup
-  key and the time of the last failed payment. No card data ever reaches Conveno: it stays with
-  Stripe. Conveno gives Stripe the email address so receipts reach the user.
-- **Devices.** The name, platform and last-seen time of each paired device. The relay agent owns
-  this table; message content and device keys are not stored here.
-- **Relay device bindings.** Which session (login) belongs to which relay device id, deleted with
-  that session, and the device ids the relay reported revoked from the device list, kept while the
-  account exists (or until the owner resets the devices) so a revoked device cannot sign in again
-  under the same id.
-- **Webhook ledger.** Stripe event ids and types, to ignore a repeated delivery.
-- **Email queue and last sign-in.** Emails the account server sends (the subscription
-  confirmation, the yearly renewal reminder, notices of price or terms changes, the warning before
-  an inactive account is deleted) go through Resend. The queue holds the user id, the kind, a few
-  dates and, for a change notice, its text; never the address, which is read from the user row when
-  the email is sent. Sent and failed rows are deleted after 90 days. A separate row keeps the time
-  of the last sign-in, so an account with no sign-in for 24 months can be warned at 23 months and
-  deleted. Resend receives the address and the email text.
+A background helper's calls outside its access preset go to the person, on Conveno's screen or in a
+question box in the window of the session that started the helper. No session can answer them, not
+even the one that started the helper. With no answer in time, the call is denied unless
+`workerUnanswered` is `"allow"`.
 
-The Worker's logs hold event ids and error names. They never hold a token, an email address, or a
-request or webhook body.
+## Claude Code's inbox
 
-Deleting the account on `/account` deletes the sign-in, sessions, passkeys, devices, relay device
-bindings and revoked ids, queued emails, the last-sign-in row and billing rows, and deletes the user's Stripe customer, which ends the subscription. Stripe keeps the
-invoice records it must keep by law. The steps run in this order, each safe to repeat: delete the
-Stripe customer (one Stripe no longer has counts as deleted), so an account that survives a later
-failure is not billed; have the relay delete everything it holds for the account (device list,
-queued envelopes, key bindings), over the same service binding as reset devices; delete our rows;
-delete the user; then have the relay delete the account once more. A failure stops it, and the
-page says exactly which steps were done; the next try finishes it. Without the relay binding
-nothing is done. The relay keeps only a marker for the account id that refuses every later
-connection, since an access token issued before the deletion stays valid for up to 15 minutes. If
-a deletion stops after the relay step, the account still exists and its devices are refused; a
-reset devices (below) lifts the marker, so the owner can always recover. A reset that ran during
-the deletion cannot leave the marker lifted: the deletion's last step puts it back, and a reset
-checks after it reached the relay that the account still exists, and puts the marker back if not.
-Deleting the account needs a GitHub sign-in in the browser from the last 5 minutes (below). The
-inactive-account rule deletes an account with the same code.
+Conveno's MCP server inside a Claude Code session wakes that session through Claude Code's own inbox
+socket (`CLAUDE_CODE_MESSAGING_SOCKET`). The inbox key Claude Code gives it
+(`CLAUDE_CODE_MESSAGING_TOKEN`) stays in that process's memory and is only written to that socket:
+it is never stored, logged or sent anywhere else. On macOS and Linux the server first checks that the
+socket and its folder belong to you and that nobody else can write to the folder, again before every
+message; on Windows it uses only a local pipe. Conveno never reads another session's key and never
+claims a permission mode it does not have.
 
-### GitHub is the account's root of trust
+## What the account service stores
 
-The account's sensitive actions (reset devices, adding or deleting a passkey, deleting the
-account) need a browser session that signed in with GitHub in the last 5 minutes. A passkey is a
-convenience sign-in: it signs the owner in, but never counts for these, so a thief who added a
-passkey to a stolen session cannot use it to reset the devices, remove the owner's passkeys or add
-more. A device's CLI login (a Bearer token) never counts either. How each session signed in is
-recorded when the session is created (`session_signin`); a session without a record counts as
-neither.
+The local mesh never contacts the account service. It exists only for Conveno Pro. What it stores
+and for how long is in the [privacy policy](https://conveno.dev/privacy/).
 
-The Worker serves only the Better Auth endpoints its pages and the CLI call: the GitHub callback,
-passkey sign-in and registration, the device code flow, `/token`, `/jwks` and sign-out. Every
-other endpoint Better Auth defines (listing, renaming and deleting passkeys, listing and revoking
-sessions, linking accounts, updating the user) answers 404, so a session token alone, such as a
-stolen CLI login, reaches none of them. A test walks Better Auth's endpoint list and checks this.
-Passkeys are deleted only through the account page, which applies the rules below.
+Access tokens carry only the user id, the plan, the relay device id the login is bound to and the
+relay epoch.
 
 ## Relay threat model
 
 The relay (Conveno Pro) connects the sessions of one person's machines. The parties are the owner's
-devices (each a daemon with its own keys), the relay (a Cloudflare Worker and Durable Object at
+devices (each a daemon with its own keys), the relay (`packages/relay`, hosted at
 `relay.conveno.dev`), and the account service (`api.conveno.dev`), which signs in the owner and
 issues the access tokens the relay checks. The construction is in `packages/protocol/PROTOCOL.md`
 section 6.
@@ -147,14 +109,13 @@ device to your list: a new device is only added after you type each device's 8-d
 other one (an attacker in the middle has one chance in 10^8 per attempt), and every entry of the
 list is signed by a device already in it.
 
-What the relay sees: the account id; each device's id, public keys and name (the device list is
-stored at the relay, signed, so the relay can check it); which device sends to which and when;
-envelope ids, sizes and timestamps and the list head each envelope was sent under; when devices
-connect; IP addresses as any web server does (not stored). During pairing it sees both devices'
-public keys and nonces.
+What the relay sees: ciphertext and routing metadata only. That is the account id; each device's
+id, name and public keys (the device list is stored at the relay, signed, so the relay can check
+it); which device sends to which and when; envelope ids, sizes and timestamps and the list head each
+envelope was sent under; when devices connect; and IP addresses, as any web server sees them (not
+stored). During pairing it sees both devices' public keys and nonces.
 
-What the relay cannot see: session names, CLIs, repositories, paths, status texts, message kinds or
-text, or which session talks to which. All of that is inside the sealed envelopes.
+What the relay cannot see: message content, session names, CLIs, repositories, paths, status texts, message kinds, or which session talks to which. All of that is inside the sealed envelopes.
 
 ### Revocation depends on the services being up and honest
 
@@ -176,14 +137,9 @@ it nothing but the head and pairing messages.
 Revoking a device (`conveno devices revoke <name>`) appends a signed revocation and publishes it.
 Once the relay accepts it, the relay closes the revoked device's connection, drops what it queued
 and what waits for it, and refuses its id from then on, whatever key or token it presents. The
-relay then tells the account service, which deletes every session bound to that device id and
-refuses to bind the id again. That call is server to server, over a Cloudflare service binding to
-a named entrypoint of the account Worker (`RelayHooks`), which is not reachable from the internet
-([service bindings](https://developers.cloudflare.com/workers/runtime-apis/bindings/service-bindings/),
-[RPC entrypoints](https://developers.cloudflare.com/workers/runtime-apis/bindings/service-bindings/rpc/)).
-The relay keeps the revoked ids until the call succeeds and retries every minute. There is no
-revoke a user or a device can call on the account service: a revocation exists only as a signed
-entry in the device list. Access tokens carry the device id (`did`) they were bound to at login,
+relay then tells the account service, server to server, which ends every login bound to that
+device id and refuses to bind the id again. There is no revoke a user or a device can call on the
+account service: a revocation exists only as a signed entry in the device list. Access tokens carry the device id (`did`) they were bound to at login,
 and the relay accepts a connection only for that id.
 
 How fast this takes effect depends on both services being up and honest. An honest relay enforces
@@ -209,48 +165,27 @@ an envelope, which they do when either connects or its sessions change.
 
 ### Reset devices: the owner's way back
 
-If no device the owner trusts is left in the list, the owner resets the devices on `/account`. It
-needs a GitHub sign-in in the browser from the last 5 minutes (above); a passkey sign-in or a
-device's CLI login cannot do it. In one database batch the account service deletes every other session of the
-account, bound to a device or not (so a stolen laptop's browser or CLI login ends too), deletes
-every pending or approved `conveno login` code (an approved one would otherwise still become a
-session when its terminal polls), unbinds the session that ran the reset from any device (it gets
-no relay token until it binds a new one), forgets the revoked ids, and adds one to the account's
-relay epoch. Every access token carries the epoch it was issued under (claim `rep`). The account
-service then calls the relay over a second service binding (`AccountAdmin`, also not reachable
-from the internet) with the new epoch; if that call fails, the page says the sign-ins ended but
-the relay was not reset, and another reset repeats both steps with a higher epoch. The relay forgets the device list, the queues and the key
-bindings, disconnects every device, and from then on refuses every token with an older epoch,
-however its request was timed against the reset; no clock is involved. It also refuses a token
-whose `iat` is not later than the second of the reset, so signing in again takes at least a
-second, which a real sign-in always does. The relay answers with the time of the reset by its own
-clock; the account service records it and ignores any revocation report for a list the relay
-stored before it, including one already on its way while the reset ran, so a thief's revocation
-cannot keep the owner's device ids refused afterwards.
+If no device the owner trusts is left in the list, the owner resets the devices on the account
+page. It needs a recent GitHub sign-in in the browser; a passkey sign-in or a device's CLI login
+cannot do it. The account service ends every other login of the account, bound to a device or not,
+and every pending `conveno login` code, lets the owner delete passkeys in the same step, and adds
+one to the account's relay epoch. Every access token carries the epoch it was issued under (claim
+`rep`).
 
-A thief who used a stolen session to add a passkey could sign in with it right after the reset,
-before the owner deletes it, so the reset form lists every passkey to tick. The ticked passkeys
-are deleted in the same batch as the sessions and login codes, before the epoch is counted, so
-none can open a session the reset misses. A passkey sign-in that Better Auth was verifying while
-the batch ran fails closed: when the sign-in creates its session, one statement records it only
-if both the passkey and the new session still exist (the batch deletes every session created
-before it, and the passkey for any after it); otherwise the session is deleted and the sign-in
-refused. A `conveno login` exchanging its code while the batch ran is held to the same rule:
-Better Auth consumes the code before it creates the session, so the account service reads the
-code's account and relay epoch first, and keeps the new session only if it still exists and the
-epoch has not moved; otherwise it deletes it and refuses the login. Deleting a passkey later, from the passkey list, is a smaller reset: with a fresh GitHub
-sign-in, one batch deletes the passkey, every other session and every login code and adds one to
-the relay epoch; then the account service tells the relay (`AccountAdmin.raiseEpoch`; the relay
-closes the connections opened with an older token and refuses those tokens from then on). If the
-relay cannot be told, the page says so and offers to tell it again; until then a connection
-already open with an older token can last until the token expires, at most 15 minutes. A session
-the passkey opened ends, and so do its relay connections; the device list stays, so the owner's
-devices sign in again and reconnect without pairing. The page says so before and after. Every device then sees that the relay's list no longer holds it and
-raises the conflict; the owner signs each device in again (`conveno login`, approved in the
-browser), runs `conveno devices reset` on it, and pairs it again with the 8-digit codes. Someone
-who takes over the account can do the same, so a stolen account becomes a loud outage of every
-device, never quiet access to messages: a reset adds no device, and pairing still needs the codes
-on two devices.
+The relay then forgets the device list, the queues and the key bindings, disconnects every device,
+and refuses every token with an older epoch, or issued no later than the second of the reset. No
+clock comparison is needed for the epoch. Revocation reports for a list the relay stored before the
+reset are ignored, so a thief's revocation cannot keep the owner's device ids refused afterwards.
+
+Deleting a passkey is a smaller reset: it ends every other login and raises the epoch, and the relay
+closes connections opened with an older token, but keeps the device list, so the owner's devices
+sign in again without pairing.
+
+After a full reset, every device sees that the relay's list no longer holds it and raises a
+conflict; the owner signs each device in again (`conveno login`), runs `conveno devices reset` on
+it, and pairs it again with the 8-digit codes. Someone who takes over the account can do the same,
+so a stolen account becomes a loud outage of every device, never quiet access to messages: a reset
+adds no device, and pairing still needs the codes on two devices.
 
 ### What a stolen device gives
 

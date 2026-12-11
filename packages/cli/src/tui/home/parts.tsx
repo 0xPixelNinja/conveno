@@ -12,8 +12,10 @@ import {
   useDialog,
   useDialogRoom,
   useKeys,
+  wrapRows,
   wrapWords,
 } from "../kit/index.js";
+import { useLive } from "../kit/live.js";
 import { strong, tint, useKit } from "../kit/util.js";
 import { useViewport } from "../kit/viewport.js";
 import { cut, ScrollList } from "../ui.js";
@@ -37,6 +39,8 @@ export interface ListRow {
   hint?: string;
   /** Quiet text at the right end of the row. */
   note?: string;
+  /** Greyed: it can be looked at but does nothing. */
+  muted?: boolean;
 }
 
 export interface PickListProps {
@@ -53,10 +57,43 @@ export interface PickListProps {
   isActive?: boolean;
 }
 
+/** Cells the label of `r` gets in a list `width` wide whose lined-up labels are `labelW`. */
+function labelRoom(r: ListRow, labelW: number, width: number): number {
+  // A row without a hint has no column to line up with, so its label may take the room the
+  // hint would have used. Otherwise long lines, such as Check setup's, are cut early.
+  return r.hint
+    ? labelW
+    : Math.max(
+        labelW,
+        Math.min(cellWidth(r.label), width - 2 - (r.note ? cellWidth(r.note) + 2 : 0)),
+      );
+}
+
+/**
+ * The selected row in full, as rows, when any of its label, hint or note is cut in the list;
+ * otherwise nothing.
+ */
+function wholeOf(r: ListRow, labelW: number, width: number): string[] {
+  const lw = labelRoom(r, labelW, width);
+  const room = Math.max(0, width - 2 - lw);
+  const noteW = r.note ? cellWidth(r.note) + 2 : 0;
+  const noteCut = noteW > room;
+  const cut =
+    cellWidth(r.label) > lw ||
+    noteCut ||
+    (r.hint !== undefined && cellWidth(r.hint) + 2 > room - noteW);
+  if (!cut) return [];
+  // A short note such as "fix" is not repeated unless it was cut too.
+  const text = [r.label.trim(), r.hint, noteCut ? r.note : undefined].filter(Boolean).join(" · ");
+  return wrapRows(text, Math.max(1, width - 2));
+}
+
 /**
  * A list in the dialog style: `›` and the entry colour on the selected row, labels lined up, the
  * hint and the note quiet. `↑↓` (and `j k`) move, enter activates; a click selects a row, a click
- * on the selected row activates it, the wheel moves the selection.
+ * on the selected row activates it, the wheel moves the selection. A label too long for its row
+ * is cut there, and the selected one shows whole under the list (a path or a reason in Check
+ * setup must be readable).
  */
 export function PickList({
   rows,
@@ -71,12 +108,19 @@ export function PickList({
   const k = useKit();
   const last = rows.length - 1;
   const at = Math.max(0, Math.min(selected, last));
+  // Several keys can arrive before a render: step from where the last key left the selection.
+  const live = useLive(at);
+  const go = (to: number): void => {
+    live.set(to);
+    onSelect(to);
+  };
   useKeys(
     (input, key) => {
       if (rows.length === 0) return;
-      if (key.downArrow || (vim && input === "j")) onSelect(Math.min(last, at + 1));
-      else if (key.upArrow || (vim && input === "k")) onSelect(Math.max(0, at - 1));
-      else if (key.return) onActivate?.(at);
+      const now = live.get();
+      if (key.downArrow || (vim && input === "j")) go(Math.min(last, now + 1));
+      else if (key.upArrow || (vim && input === "k")) go(Math.max(0, now - 1));
+      else if (key.return) onActivate?.(now);
     },
     { isActive },
   );
@@ -85,39 +129,55 @@ export function PickList({
     Math.max(8, Math.floor((width - 2) * 0.6)),
     Math.max(0, ...rows.map((r) => cellWidth(r.label))),
   );
+  const current = rows[at];
+  const whole = current ? wholeOf(current, labelW, width) : [];
+  // The whole label takes rows from the list, but the list keeps at least one.
+  const wholeRows = whole.slice(0, Math.max(0, height - 2));
+  const listH = Math.max(1, height - (wholeRows.length > 0 ? wholeRows.length + 1 : 0));
   return (
-    <ScrollList
-      items={rows}
-      selected={at}
-      height={height}
-      keyOf={(r) => `:${r.id}`}
-      onSelect={onSelect}
-      {...(onActivate ? { onActivate } : {})}
-      isActive={isActive}
-      renderItem={(r, on) => {
-        const room = Math.max(0, width - 2 - labelW);
-        const note = r.note ? cut(r.note, Math.max(0, room - 2), k.ascii) : "";
-        const noteW = note ? cellWidth(note) + 2 : 0;
-        const hint = r.hint ? cut(`  ${r.hint}`, Math.max(0, room - noteW), k.ascii) : "";
-        const gap = Math.max(0, room - cellWidth(hint) - cellWidth(note));
-        return (
-          <Box width={width} {...(on && k.c.select ? { backgroundColor: k.c.select } : {})}>
-            <Text wrap="truncate">
-              <Text {...tint(k.c.entry)}>{on ? `${pointer} ` : "  "}</Text>
-              <Text {...(on ? { ...tint(k.c.entry), ...strong(k) } : k.ink)}>
-                {padCells(r.label, labelW, { ascii: k.ascii })}
+    <Box flexDirection="column">
+      <ScrollList
+        items={rows}
+        selected={at}
+        height={listH}
+        keyOf={(r) => `:${r.id}`}
+        onSelect={onSelect}
+        {...(onActivate ? { onActivate } : {})}
+        isActive={isActive}
+        renderItem={(r, on) => {
+          const lw = labelRoom(r, labelW, width);
+          const room = Math.max(0, width - 2 - lw);
+          const note = r.note ? cut(r.note, Math.max(0, room - 2), k.ascii) : "";
+          const noteW = note ? cellWidth(note) + 2 : 0;
+          const hint = r.hint ? cut(`  ${r.hint}`, Math.max(0, room - noteW), k.ascii) : "";
+          const gap = Math.max(0, room - cellWidth(hint) - cellWidth(note));
+          return (
+            <Box width={width} {...(on && k.c.select ? { backgroundColor: k.c.select } : {})}>
+              <Text wrap="truncate">
+                <Text {...tint(k.c.entry)}>{on ? `${pointer} ` : "  "}</Text>
+                <Text {...(r.muted ? k.quiet : on ? { ...tint(k.c.entry), ...strong(k) } : k.ink)}>
+                  {padCells(r.label, lw, { ascii: k.ascii })}
+                </Text>
+                <Text {...k.quiet}>{`${hint}${" ".repeat(gap)}${note}`}</Text>
               </Text>
-              <Text {...k.quiet}>{`${hint}${" ".repeat(gap)}${note}`}</Text>
-            </Text>
-          </Box>
-        );
-      }}
-    />
+            </Box>
+          );
+        }}
+      />
+      {wholeRows.length > 0 ? (
+        <Box flexDirection="column" marginTop={1}>
+          {wholeRows.map((row, n) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: rows of one label
+            <Text key={n} {...k.ink}>{`  ${row}`}</Text>
+          ))}
+        </Box>
+      ) : null}
+    </Box>
   );
 }
 
 /** The bold line a step opens with: the question it asks or what it is doing. */
-export function Lead({ children }: { children: ReactNode }) {
+export function Lede({ children }: { children: ReactNode }) {
   const k = useKit();
   const room = useDialogRoom();
   return (
@@ -127,7 +187,7 @@ export function Lead({ children }: { children: ReactNode }) {
   );
 }
 
-/** A quiet line or two under the lead. */
+/** A quiet line or two under the lede. */
 export function Quiet({ children }: { children: ReactNode }) {
   const k = useKit();
   const room = useDialogRoom();

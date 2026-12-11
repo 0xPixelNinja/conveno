@@ -1,4 +1,4 @@
-// Access presets for a worker Conveno drives over ACP: what it may do without asking. Kinds that a
+// Access presets for a helper Conveno drives over ACP: what it may do without asking. Kinds that a
 // preset does not cover (execute, delete, switch_mode, other) are not "allowed" here; the host
 // turns that into a question for the spawner.
 import { type AllowRule, isAllowed } from "./allow.js";
@@ -9,16 +9,20 @@ export const DEFAULT_WORKER_ACCESS: WorkerAccess = "full";
 
 export function parseWorkerAccess(s: string): WorkerAccess | undefined {
   const v = s.trim().toLowerCase();
+  // "research" was a fourth level, almost the same as read: old settings and calls get read.
+  if (v === "research") return "read";
   return (WORKER_ACCESS as readonly string[]).includes(v) ? (v as WorkerAccess) : undefined;
 }
 
-const READ_KINDS = ["read", "search", "think"] as const;
-const EDIT_KINDS = [...READ_KINDS, "edit", "move", "fetch"] as const;
+// Read: look, search and fetch web pages, plus the plain read-only commands (`accessAllows`). No
+// edits. A lookup on the web changes nothing here.
+const READ_KINDS = ["read", "search", "think", "fetch"] as const;
+const EDIT_KINDS = [...READ_KINDS, "edit", "move"] as const;
 
 /** The allow rules a preset stands for. */
 export function accessRules(access: WorkerAccess): AllowRule[] {
   if (access === "full") return [{ kind: "*" }];
-  return (access === "read" ? READ_KINDS : EDIT_KINDS).map((kind) => ({ kind }));
+  return (access === "edit" ? EDIT_KINDS : READ_KINDS).map((kind) => ({ kind }));
 }
 
 const SAFE_READ_COMMANDS = new Set(
@@ -73,7 +77,7 @@ export function isSafeReadCommand(title: string): boolean {
   return SAFE_READ_COMMANDS.has(first.toLowerCase());
 }
 
-/** May a worker with this access, make this tool call without asking? */
+/** May a helper with this access, make this tool call without asking? */
 export function accessAllows(
   access: WorkerAccess,
   call: { kind?: string | null | undefined; title?: string | null | undefined },
@@ -83,4 +87,55 @@ export function accessAllows(
     isAllowed(accessRules(access), call) ||
     (call.kind === "execute" && isSafeReadCommand(call.title ?? ""))
   );
+}
+
+const isPlainObject = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+
+function mergeJson(
+  base: Record<string, unknown>,
+  over: Record<string, unknown>,
+): Record<string, unknown> {
+  const out = { ...base };
+  for (const [k, v] of Object.entries(over)) {
+    const b = out[k];
+    // Lists (OpenCode's ordered rules) are joined, theirs first: the last matching rule wins.
+    out[k] =
+      isPlainObject(b) && isPlainObject(v)
+        ? mergeJson(b, v)
+        : Array.isArray(b) && Array.isArray(v)
+          ? [...b, ...v]
+          : v;
+  }
+  return out;
+}
+
+/**
+ * The variables a CLI's ACP server gets for an access preset (`AcpCliSpec.accessEnv`). When the
+ * user already set the same variable to a JSON object, ours is merged into it (lists are joined, ours last, so ours wins), so their
+ * other settings stay.
+ */
+export function accessEnvFor(
+  accessEnv: Partial<Record<WorkerAccess, Readonly<Record<string, string>>>> | undefined,
+  access: WorkerAccess,
+  userEnv: Readonly<Record<string, string | undefined>>,
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [name, value] of Object.entries(accessEnv?.[access] ?? {})) {
+    out[name] = value;
+    const mine = safeParse(value);
+    const theirs = safeParse(userEnv[name]);
+    if (isPlainObject(mine) && isPlainObject(theirs))
+      out[name] = JSON.stringify(mergeJson(theirs, mine));
+  }
+  return out;
+}
+
+function safeParse(s: string | undefined): unknown {
+  if (s === undefined) return undefined;
+  try {
+    return JSON.parse(s);
+  } catch {
+    return undefined;
+  }
 }

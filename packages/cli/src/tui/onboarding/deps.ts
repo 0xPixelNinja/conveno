@@ -8,18 +8,26 @@ import {
   completeLogin,
   dataPaths,
   defaultProcessIo,
+  localDeviceDetails,
   loginAccountApi,
+  type ProcessIo,
   pollDeviceCode,
   readAccountTokens,
   readProcessList,
+  readSettings,
   requestDeviceCode,
+  SPAWN_TABLE,
+  versionLabel,
+  writeSettings,
 } from "@conveno/core";
 import type { CliKind } from "@conveno/protocol";
 import { openInBrowser, showCode } from "../../account.js";
 import { warmAcpAdapters } from "../../acp-warm.js";
+import { StoppedError } from "../../apply.js";
 import { adapterEnv, type Ctx } from "../../ctx.js";
 import { partState } from "../../doctor.js";
 import { plainError, tilde } from "../../fmt.js";
+import { readWorkerAccess, saveWorkerAccess, type WorkerAccess } from "../../helper-access.js";
 import { detectAll } from "../../init.js";
 import {
   findAfterInstall,
@@ -31,7 +39,7 @@ import {
   updatePlan,
 } from "../../installers.js";
 import { chosenTools, saveChoice } from "../../tools.js";
-import { readWorkerAccess, saveWorkerAccess, type WorkerAccess } from "../../worker-access.js";
+import { noticeShownBySetup, reportSetupDone, type SetupResult } from "../../usage.js";
 import { applyFix, fixIdWith, planFix } from "../setup-data.js";
 import { TOOL_ORDER, toolName } from "./copy.js";
 
@@ -63,6 +71,8 @@ export interface ToolInfo {
 /** Hands a step's output lines to the Details view while it runs. */
 export interface StepIo {
   line(text: string): void;
+  /** Aborted when the person stops the setup or skips this tool. Steps stop between files. */
+  signal?: AbortSignal;
 }
 
 export type StepResult =
@@ -92,24 +102,34 @@ export interface OnboardingDeps {
   /** The tools saved from an earlier setup. Empty on the first one. */
   chosen(): Promise<CliKind[]>;
   /**
-   * Save the choice once the setup worked: the tools that were set up, and the lead among them.
-   * A saved lead that is no longer among the tools is cleared.
+   * Save the choice once the setup worked: the tools that were set up.
    */
-  saveChoice(tools: CliKind[], lead?: CliKind): Promise<void>;
-  /** What workers may do, as saved (the default when never chosen). */
+  saveChoice(tools: CliKind[]): Promise<void>;
+  /** What helpers may do, as saved (the default when never chosen). */
   workerAccess(): Promise<WorkerAccess>;
-  /** Save what workers may do. */
+  /** Save what helpers may do. */
   saveWorkerAccess(access: WorkerAccess): Promise<void>;
   signedIn(): Promise<boolean>;
   /** Browser sign-in. `onCode` gets the page and the code to check. Aborting cancels. */
   signIn(opts: {
     signal: AbortSignal;
-    onCode(info: { url: string; code: string }): void;
+    onCode(info: { url: string; page?: string; code: string }): void;
   }): Promise<SignInResult>;
   /** Which of these tools are running right now. */
   running(clis: CliKind[]): Promise<CliKind[]>;
   /**
-   * Get the workers' adapters ready (see `acp-warm.ts`). `io.start` is called only when there is
+   * Look at all these tools at once (their version probes run in parallel, each with a time cap),
+   * so the steps that follow find the answers ready. Never rejects.
+   */
+  probe(clis: CliKind[], io: { signal?: AbortSignal }): Promise<void>;
+  /** Forget what the probes found, so a retry looks again. */
+  resetProbes(): void;
+  /** The last screen showed the terms line: record that, so usage data may be sent. Never throws. */
+  noticeShown(): void;
+  /** Setup ended. Anonymous usage data, fire and forget. Never throws. */
+  setupDone(result: SetupResult, clis: CliKind[], startedMs: number): void;
+  /**
+   * Get the helpers' adapters ready (see `acp-warm.ts`). `io.start` is called only when there is
    * something to download, which is when the row shows. Never rejects; resolves with whether
    * everything is ready. Failure or no network is not an error for setup.
    */
@@ -142,6 +162,11 @@ export async function needsOnboarding(ctx: Ctx): Promise<boolean> {
   return true;
 }
 
+/** "Grok Build (beta)" for a version that is in beta, as doctor and Your tools say it. */
+function betaName(cli: CliKind, name: string, version: string | undefined): string {
+  return version !== undefined && versionLabel(cli, version) !== version ? `${name} (beta)` : name;
+}
+
 async function detectTools(ctx: Ctx): Promise<ToolInfo[]> {
   const env = adapterEnv(ctx);
   const tools = await Promise.all(
@@ -172,7 +197,7 @@ async function detectTools(ctx: Ctx): Promise<ToolInfo[]> {
       const major = Number.parseInt((detection.version ?? "").replace(/^v/i, ""), 10) < 2;
       return {
         cli,
-        name: toolName(cli, adapter.displayName),
+        name: betaName(cli, toolName(cli, adapter.displayName), detection.version),
         installed: detection.installed,
         ...(detection.version ? { version: detection.version } : {}),
         connected,
@@ -190,28 +215,108 @@ async function detectTools(ctx: Ctx): Promise<ToolInfo[]> {
   return tools.sort((a, b) => rank(a.cli) - rank(b.cli));
 }
 
+/* ---------- probes ---------- */
+
+/** The longest one `--version` probe may take. A tool that does not answer by then is not there. */
+const PROBE_CAP_MS = 8_000;
+
+type ExecResult = { code: number; stdout: string };
+
+function capped(p: Promise<ExecResult>, ms: number): Promise<ExecResult> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("The tool did not answer in time.")), ms);
+    timer.unref?.();
+    p.then(
+      (v) => {
+        clearTimeout(timer);
+        resolve(v);
+      },
+      (e: unknown) => {
+        clearTimeout(timer);
+        reject(e);
+      },
+    );
+  });
+}
+
+function abortable<T>(p: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
+  if (!signal) return p;
+  if (signal.aborted) return Promise.reject(new StoppedError());
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = (): void => reject(new StoppedError());
+    signal.addEventListener("abort", onAbort, { once: true });
+    p.then(
+      (v) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(v);
+      },
+      (e: unknown) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(e);
+      },
+    );
+  });
+}
+
+/**
+ * `ctx` with `--version` probes shared and capped: each program is asked once per setup, however
+ * many times the adapters ask, and a program that hangs costs one cap, not one per question.
+ * Any other command runs as before.
+ */
+function probing(ctx: Ctx) {
+  const cache = new Map<string, Promise<ExecResult>>();
+  const exec =
+    (signal?: AbortSignal): Ctx["exec"] =>
+    (cmd, args) => {
+      if (args.length !== 1 || args[0] !== "--version") {
+        return signal?.aborted ? Promise.reject(new StoppedError()) : ctx.exec(cmd, args);
+      }
+      let hit = cache.get(cmd);
+      if (!hit) {
+        hit = capped(ctx.exec(cmd, args), PROBE_CAP_MS);
+        hit.catch(() => undefined);
+        cache.set(cmd, hit);
+      }
+      return abortable(hit, signal);
+    };
+  return {
+    scoped: (signal?: AbortSignal): Ctx => ({ ...ctx, exec: exec(signal) }),
+    reset: () => cache.clear(),
+  };
+}
+
 /* ---------- changing ---------- */
 
-const installIo = (ctx: Ctx) => ({
-  ...realInstallDeps(),
-  platform: ctx.platform,
-  env: ctx.env,
-  home: ctx.home,
-});
+const installIo = (ctx: Ctx, signal?: AbortSignal) => {
+  const base = realInstallDeps();
+  return {
+    ...base,
+    platform: ctx.platform,
+    env: ctx.env,
+    home: ctx.home,
+    // Stopping ends the installer too, so nothing keeps going after the app is gone.
+    spawn: ((plan, env) => {
+      const proc = base.spawn(plan, env);
+      if (signal?.aborted) proc.kill();
+      else signal?.addEventListener("abort", () => proc.kill(), { once: true });
+      return proc;
+    }) as typeof base.spawn,
+  };
+};
 
 async function installTool(ctx: Ctx, cli: CliKind, io: StepIo): Promise<StepResult> {
   const name = toolName(cli);
   const plan = installPlan(cli as InstallCli, ctx.platform);
   if (!plan.installable) return { ok: false, reason: plan.hint };
   for (const s of plan.steps) io.line(`$ ${s.display}`);
-  const deps = installIo(ctx);
+  const deps = installIo(ctx, io.signal);
   const r = await runInstall(cli as InstallCli, deps, (l) => io.line(l));
   if (!r.ok) return { ok: false, reason: `Couldn't install ${name}. ${r.reason}` };
   const where = await findAfterInstall(cli as InstallCli, deps);
   if (!where) {
     return {
       ok: false,
-      reason: `${name} is installed. Open a new terminal and run conveno setup again.`,
+      reason: `${name} is installed. Close this window, open a new one, type conveno, and choose Your tools, then Set up again.`,
     };
   }
   io.line(`Found it at ${tilde(where, ctx.home)}`);
@@ -229,7 +334,7 @@ async function updateTool(ctx: Ctx, cli: CliKind, io: StepIo): Promise<StepResul
   const plan = updatePlan(cli as InstallCli, found?.detection.version);
   if (!plan.available) return { ok: true };
   for (const s of plan.steps) io.line(`$ ${s.display}`);
-  const r = await runSteps(plan.steps, installIo(ctx), (l) => io.line(l));
+  const r = await runSteps(plan.steps, installIo(ctx, io.signal), (l) => io.line(l));
   return r.ok ? { ok: true } : { ok: false, reason: `Couldn't update ${name}. ${r.reason}` };
 }
 
@@ -252,7 +357,7 @@ async function changeTool(
     );
   }
   try {
-    const done = await applyFix(ctx, fixId);
+    const done = await applyFix(ctx, fixId, io.signal ? { signal: io.signal } : {});
     for (const p of done.problems) io.line(p);
     return {
       ok: true,
@@ -261,11 +366,12 @@ async function changeTool(
       ...(done.approved === undefined ? {} : { approved: done.approved }),
     };
   } catch (e) {
+    if (e instanceof StoppedError) return { ok: false, reason: "Stopped." };
     const msg = plainError(e);
     io.line(msg);
     return {
       ok: false,
-      reason: `Couldn't ${failed} ${name}. ${msg} Close ${name} and press r to try again.`,
+      reason: `Couldn't ${failed} ${name}. ${msg} Close ${name} and try again.`,
     };
   }
 }
@@ -316,39 +422,100 @@ function splitCommand(command: string): { name: string; args: string } | undefin
  * `opencode serve --service`). Those outlive every window, so they say nothing about whether the
  * tool is open.
  */
-function openTools(processes: { command?: string }[], clis: CliKind[]): CliKind[] {
-  const open = new Set<string>();
+function openTools(processes: { pid?: number; command?: string }[], clis: CliKind[]) {
+  const open = new Map<string, number[]>();
   for (const p of processes) {
     if (p.command === undefined) continue;
     const parts = splitCommand(p.command);
-    if (parts && !SERVER_ARGS.test(parts.args)) open.add(parts.name);
+    if (parts && !SERVER_ARGS.test(parts.args)) {
+      open.set(parts.name, [...(open.get(parts.name) ?? []), p.pid ?? 0]);
+    }
   }
-  return clis.filter((c) => open.has(processName(c)));
+  return clis
+    .filter((c) => open.has(processName(c)))
+    .map((cli) => ({
+      cli,
+      pids: open.get(processName(cli)) ?? [],
+    }));
 }
 
-async function runningTools(ctx: Ctx, clis: CliKind[]): Promise<CliKind[]> {
+/** True when the process runs with this HOME. Only Linux says so (`/proc/<pid>/environ`). */
+async function usesHome(io: ProcessIo, pid: number, home: string | undefined): Promise<boolean> {
+  if (io.platform !== "linux" || !home || pid <= 0) return true;
+  try {
+    const env = await io.readFile(`/proc/${pid}/environ`);
+    return env.split("\0").includes(`HOME=${home}`);
+  } catch {
+    // Not readable: it is another user's process.
+    return false;
+  }
+}
+
+/** Which of `clis` are open and use this computer's HOME (a copy of the tool elsewhere is no matter). */
+export async function runningTools(ctx: Ctx, clis: CliKind[]): Promise<CliKind[]> {
   try {
     const io = ctx.processIo ?? { ...defaultProcessIo, platform: ctx.platform };
     const list = await readProcessList(io);
-    return list ? openTools(list, clis) : [];
+    if (!list) return [];
+    const out: CliKind[] = [];
+    for (const { cli, pids } of openTools(list, clis)) {
+      for (const pid of pids) {
+        if (await usesHome(io, pid, ctx.env.HOME ?? ctx.env.USERPROFILE)) {
+          out.push(cli);
+          break;
+        }
+      }
+    }
+    return out;
   } catch {
     return [];
   }
 }
 
-const SIGN_IN_FAILED = "Couldn't sign you in. You can try again any time with conveno login.";
+/**
+ * Default setup must just work: Claude Code and Codex helpers need an adapter, so unless the person
+ * already answered (Helper downloads, or `--no-acp-adapters`), setup allows fetching it with npx.
+ */
+export function allowAdapterDownloads(ctx: Ctx, clis: readonly CliKind[]): void {
+  try {
+    if (!clis.some((c) => SPAWN_TABLE[c]?.acp?.adapterPackage)) return;
+    const path = dataPaths(ctx.platform, ctx.dataDir).settings;
+    if (readSettings(path).acpAdapterNpx === undefined)
+      writeSettings(path, { acpAdapterNpx: true });
+  } catch {
+    // Not saving is fine: the helpers step in Conveno's menu turns it on later.
+  }
+}
+
+const SIGN_IN_FAILED = "Couldn't sign you in. You can try again any time from Other computers.";
 
 /** The real side effects for `ctx`. */
 export function createOnboardingDeps(ctx: Ctx): OnboardingDeps {
+  const probes = probing(ctx);
+  // Installing or updating changes what a probe finds.
+  const afterChange = async (r: Promise<StepResult>): Promise<StepResult> => {
+    const done = await r;
+    if (done.ok) probes.reset();
+    return done;
+  };
   return {
-    detect: () => detectTools(ctx).catch(() => []),
-    install: (cli, io) => installTool(ctx, cli, io),
-    update: (cli, io) => updateTool(ctx, cli, io),
-    connect: (cli, accept, io) => changeTool(ctx, cli, fixIdWith(cli, accept), "connect", io),
-    disconnect: (cli, io) => changeTool(ctx, cli, `uninstall:${cli}`, "remove Conveno from", io),
+    detect: () => detectTools(probes.scoped()).catch(() => []),
+    install: (cli, io) => afterChange(installTool(probes.scoped(io.signal), cli, io)),
+    update: (cli, io) => afterChange(updateTool(probes.scoped(io.signal), cli, io)),
+    connect: (cli, accept, io) =>
+      changeTool(probes.scoped(io.signal), cli, fixIdWith(cli, accept), "connect", io),
+    disconnect: (cli, io) =>
+      changeTool(probes.scoped(io.signal), cli, `uninstall:${cli}`, "remove Conveno from", io),
+    probe: async (clis, io) => {
+      const exec = probes.scoped(io.signal).exec;
+      await Promise.allSettled(clis.map((c) => exec(processName(c), ["--version"])));
+    },
+    resetProbes: () => probes.reset(),
+    noticeShown: () => noticeShownBySetup(ctx),
+    setupDone: (result, clis, startedMs) => reportSetupDone(ctx, result, clis, startedMs),
     chosen: () => chosenTools(ctx),
-    saveChoice: async (tools, lead) => {
-      saveChoice(ctx, tools, lead);
+    saveChoice: async (tools) => {
+      saveChoice(ctx, tools);
     },
     workerAccess: async () => readWorkerAccess(ctx).access,
     saveWorkerAccess: async (access) => {
@@ -356,10 +523,15 @@ export function createOnboardingDeps(ctx: Ctx): OnboardingDeps {
     },
     signedIn: async () => (await readAccountTokens(tokenFile(ctx)).catch(() => null)) !== null,
     signIn: async ({ signal, onCode }) => {
-      const io = accountIo(ctx);
+      // The computer reports itself with the login, so the web app lists it at once.
+      const io = { ...accountIo(ctx), device: localDeviceDetails() };
       try {
         const code = await requestDeviceCode(io);
-        onCode({ url: code.verificationUriComplete, code: showCode(code.userCode) });
+        onCode({
+          url: code.verificationUriComplete,
+          page: code.verificationUri,
+          code: showCode(code.userCode),
+        });
         openInBrowser(ctx.platform, code.verificationUriComplete);
         const session = await pollDeviceCode(code, { ...io, signal });
         if (signal.aborted) return { ok: false, reason: "Sign-in was cancelled." };
@@ -379,6 +551,7 @@ export function createOnboardingDeps(ctx: Ctx): OnboardingDeps {
       return runningTools(ctx, clis);
     },
     prepareWorkers: async (clis, io) => {
+      allowAdapterDownloads(ctx, clis);
       const r = await warmAcpAdapters(ctx, clis, {
         onStart: io.start,
         onLine: io.line,

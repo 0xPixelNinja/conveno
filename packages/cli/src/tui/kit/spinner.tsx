@@ -1,10 +1,11 @@
 /**
- * The mark at work, `c ─●`, `c ──●`, `c ───●`: the point travelling on a short line out of the c.
- * In ASCII it is `|/-\`. With motion off it shows one still frame. Always 6 cells wide, so a label
- * after it never shifts.
+ * The point at work, `●──`, `─●─`, `──●`: the point travelling along a short line. In ASCII it is
+ * `|/-\`. With motion off it shows one still frame. Always 3 cells wide, so a label after it never
+ * shifts. No `c` in front: beside a label a lone letter reads as a typo, not as the mark.
  */
 
 import { Text } from "ink";
+import { plain } from "../ui.js";
 import { useMotion, useTick } from "./ticker.js";
 import { useKit } from "./util.js";
 
@@ -12,23 +13,23 @@ import { useKit } from "./util.js";
 const PER_FRAME = 2;
 const ASCII_FRAMES = ["|", "/", "-", "\\"];
 
-/** The frame at a tick: the line before the point, the point, and the blank after it. */
+/** The frame at a tick: the line before the point, the point, and the line after it. */
 function spinnerFrame(tick: number, ascii: boolean): { line: string; point: string; rest: string } {
   if (ascii) {
     return {
       line: "",
       point: ASCII_FRAMES[Math.floor(tick / PER_FRAME) % 4] as string,
-      rest: "     ",
+      rest: "  ",
     };
   }
   const i = Math.floor(tick / PER_FRAME) % 3;
-  return { line: `c ${"─".repeat(i + 1)}`, point: "●", rest: " ".repeat(2 - i) };
+  return { line: "─".repeat(i), point: "●", rest: "─".repeat(2 - i) };
 }
 
 /** The still frame shown without motion. */
 const STILL = {
-  unicode: { line: "c ───", point: "●", rest: "" },
-  ascii: { line: "", point: "-", rest: "     " },
+  unicode: { line: "──", point: "●", rest: "" },
+  ascii: { line: "", point: "-", rest: "  " },
 };
 
 export function Spinner({ label }: { label?: string }) {
@@ -40,8 +41,8 @@ export function Spinner({ label }: { label?: string }) {
     <Text>
       {f.line ? <Text {...k.quiet}>{f.line}</Text> : null}
       <Text {...(k.ascii ? k.quiet : k.c.entry ? { color: k.c.entry } : {})}>{f.point}</Text>
-      <Text>{f.rest}</Text>
-      {label ? <Text {...k.ink}>{` ${label}`}</Text> : null}
+      {f.rest ? <Text {...k.quiet}>{f.rest}</Text> : null}
+      {label ? <Text {...k.ink}>{` ${plain(label, k.ascii)}`}</Text> : null}
     </Text>
   );
 }

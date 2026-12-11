@@ -7,10 +7,10 @@ import { useEffect, useRef, useState } from "react";
 import { type StepRow, Steps, useKeys } from "../kit/index.js";
 import { useKit } from "../kit/util.js";
 import type { HomeDeps } from "./deps.js";
-import { Keys, Lead, useRoom } from "./parts.js";
+import { Keys, Lede, useRoom } from "./parts.js";
 import { reasonOf } from "./util.js";
 
-const GOODBYE = "Conveno is removed. Restart any open tools to finish. Bye!";
+const GOODBYE = "Conveno is removed. Restart any open tools to finish.";
 const EXIT_MS = 900;
 
 export interface UninstallProps {
@@ -73,7 +73,7 @@ export function UninstallScreen({ deps, beforeRun, onFinish }: UninstallProps) {
   }, [phase]);
 
   const close = (): void =>
-    finish.current(`${failure} Run conveno uninstall in a terminal to finish.`);
+    finish.current(`${failure} Open Conveno again and choose Uninstall Conveno to try once more.`);
   useKeys((_input, key) => {
     if (phase === "done") finish.current(GOODBYE);
     else if (phase === "failed" && (key.return || key.escape)) close();
@@ -81,7 +81,7 @@ export function UninstallScreen({ deps, beforeRun, onFinish }: UninstallProps) {
 
   return (
     <Box flexDirection="column" width={room.width}>
-      <Lead>{phase === "failed" ? "That did not finish" : "Removing Conveno"}</Lead>
+      <Lede>{phase === "failed" ? "That did not finish" : "Removing Conveno"}</Lede>
       <Box marginTop={1}>
         <Steps rows={rows} width={room.width} />
       </Box>

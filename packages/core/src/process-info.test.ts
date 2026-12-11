@@ -1,5 +1,9 @@
+import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  cleanStaleWmiScripts,
   defaultProcessIo,
   isAntigravityApp,
   isConvenoLauncher,
@@ -12,6 +16,7 @@ import {
   readCommandLine,
   WINDOWS_TABLE_JSCRIPT,
   WINDOWS_TABLE_SCRIPT,
+  wmiScriptFile,
 } from "./process-info.js";
 
 /** A process table: pid -> [ppid, command line]. */
@@ -180,6 +185,60 @@ describe("pickHostPid", () => {
     expect(pickHostPid([{ pid: 9 }, { pid: 8, command: "claude" }])).toBe(9);
     expect(pickHostPid([{ pid: 4, command: "sh -c conveno hook x" }])).toBeUndefined();
     expect(pickHostPid([])).toBeUndefined();
+  });
+
+  const SUPERVISOR =
+    "/bin/sh -c exec node host.cjs grok-agent-host-supervisor /tmp/grok-0/daemon-ab12-300.sock";
+  const NODE =
+    "/root/.grok/runtime/ab12/node/bin/node --use-system-ca /root/.grok/runtime/ab12/host-dist/bin/xai-grok-agent-host.cjs --listen unix:///tmp/grok-0/daemon-ab12-300.sock --stop-on-stdin-close";
+
+  it("skips the Grok agent host and its supervisor in a hook chain", () => {
+    expect(
+      pickHostPid([
+        { pid: 6, command: "conveno hook grok Stop" },
+        { pid: 5, command: "sh -c conveno hook grok Stop" },
+        { pid: 4, command: NODE },
+        { pid: 3, command: SUPERVISOR },
+        { pid: 2, command: "grok" },
+        { pid: 1, command: "-bash" },
+      ]),
+    ).toBe(2);
+  });
+
+  it("skips the Grok agent host in an MCP chain, and a Windows path", () => {
+    expect(
+      pickHostPid([
+        { pid: 5, command: "conveno mcp --cli grok" },
+        { pid: 4, command: NODE },
+        { pid: 3, command: SUPERVISOR },
+        { pid: 2, command: "/root/.grok/bin/grok" },
+      ]),
+    ).toBe(2);
+    expect(
+      pickHostPid([
+        {
+          pid: 4,
+          command:
+            '"C:\\Users\\me\\.grok\\runtime\\ab\\node\\node.exe" --use-system-ca C:\\Users\\me\\.grok\\runtime\\ab\\host-dist\\bin\\xai-grok-agent-host.cjs --listen x',
+        },
+        { pid: 3, command: "grok.exe" },
+      ]),
+    ).toBe(3);
+  });
+
+  it("still takes a plain node script or shell as host", () => {
+    expect(
+      pickHostPid([
+        { pid: 4, command: "node foo.cjs" },
+        { pid: 3, command: "grok" },
+      ]),
+    ).toBe(4);
+    expect(
+      pickHostPid([
+        { pid: 4, command: "/bin/sh -c ls" },
+        { pid: 3, command: "grok" },
+      ]),
+    ).toBe(4);
   });
 });
 
@@ -505,5 +564,39 @@ describe("readCommandLine", () => {
     expect(await readCommandLine(77, gone)).toBeNull();
     expect(await readCommandLine(0, gone)).toBeNull();
     expect(await readCommandLine(Number.NaN, gone)).toBeNull();
+  });
+});
+
+describe("Windows query script file", () => {
+  it("reuses one file per script content and leaves nothing else behind", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "wmi-script-"));
+    try {
+      const a = await Promise.all([
+        wmiScriptFile("WScript.Echo(1);", dir),
+        wmiScriptFile("WScript.Echo(1);", dir),
+      ]);
+      const b = await wmiScriptFile("WScript.Echo(1);", dir);
+      expect(new Set([...a, b]).size).toBe(1);
+      const c = await wmiScriptFile("WScript.Echo(2);", dir);
+      expect(c).not.toBe(b);
+      expect((await readdir(dir)).sort()).toHaveLength(2);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("cleans the per-call scripts older versions left, and keeps the current ones", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "wmi-clean-"));
+    try {
+      const keep = await wmiScriptFile("WScript.Echo(1);", dir);
+      await writeFile(join(dir, "conveno-wmi-1234-abcd1234.js"), "x");
+      await writeFile(join(dir, "conveno-wmi-99-00ff00ff.js"), "x");
+      await writeFile(join(dir, "other.js"), "x");
+      expect(await cleanStaleWmiScripts(dir)).toBe(2);
+      expect((await readdir(dir)).sort()).toEqual([keep.split(/[\\/]/).pop(), "other.js"].sort());
+      expect(await cleanStaleWmiScripts(join(dir, "missing"))).toBe(0);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });

@@ -26,6 +26,7 @@ import {
   AccountError,
   bindAccountDevice,
   DEVICE_CLIENT_ID,
+  type DeviceDetails,
   fetchAccountStatus,
   jwtClaim,
   pollDeviceCode,
@@ -38,7 +39,7 @@ import {
 /**
  * Replays every case of packages/protocol/fixtures/account-api through the client, with a fake
  * fetch that checks the request the client sends against the fixture and answers with the
- * fixture's response. The account server's own tests check that the real Worker gives the same
+ * fixture's response. The account server's own tests check that the real Helper gives the same
  * answers, so the two sides cannot drift apart. A case with no entry in `behaviour` fails.
  */
 
@@ -76,6 +77,10 @@ function serve(...cases: FixtureCase[]): { fetch: typeof fetch; seen: string[] }
     if (!c) throw new Error(`unexpected request ${url}`);
     seen.push(`${init?.method ?? "GET"} ${new URL(url).pathname}`);
     expect(new URL(url).pathname).toBe(c.request.path);
+    // The client sends exactly the fixture's query, and none when the fixture has none.
+    expect(Object.fromEntries(new URL(url).searchParams), `${c.name}: query`).toEqual(
+      c.request.query ?? {},
+    );
     expect(init?.method ?? "GET").toBe(c.request.method);
     const sent = new Headers(init?.headers);
     for (const [k, v] of Object.entries(c.request.headers ?? {})) {
@@ -105,7 +110,20 @@ beforeEach(async () => {
 });
 afterEach(() => rm(dir, { recursive: true, force: true }));
 
-const io = (f: typeof fetch) => ({ fetch: f, apiBase: API, now: () => NOW });
+const io = (f: typeof fetch, device?: DeviceDetails) => ({
+  fetch: f,
+  apiBase: API,
+  now: () => NOW,
+  ...(device ? { device } : {}),
+});
+/** The details a fixture's query or body carries, as the client takes them. */
+const detailsOf = (v: unknown): DeviceDetails => {
+  const d = (v ?? {}) as DeviceDetails;
+  return {
+    ...(d.name !== undefined ? { name: d.name } : {}),
+    ...(d.platform !== undefined ? { platform: d.platform } : {}),
+  };
+};
 const rejectsWith = async (p: Promise<unknown>, code: string) =>
   expect(
     await p.then(
@@ -149,6 +167,16 @@ const behaviour: Record<string, Behaviour> = {
     expect(jwtClaim(got.accessToken, "plan")).toBe("free");
     expect(jwtClaim(got.accessToken, "did")).toBeUndefined();
   },
+  "auth-token/free_unbound_with_details": async () => {
+    const c = byName("auth-token", "free_unbound_with_details");
+    const got = await requestAccessToken(REFRESH, io(serve(c).fetch, detailsOf(c.request.query)));
+    expect(jwtClaim(got.accessToken, "did")).toBeUndefined();
+  },
+  "auth-token/pro_bound_with_details": async () => {
+    const c = byName("auth-token", "pro_bound_with_details");
+    const got = await requestAccessToken(REFRESH, io(serve(c).fetch, detailsOf(c.request.query)));
+    expect(jwtClaim(got.accessToken, "did")).toBe("01KB0000000000000000000001");
+  },
   "auth-token/pro_bound": async () => {
     const c = byName("auth-token", "pro_bound");
     const got = await requestAccessToken(REFRESH, io(serve(c).fetch));
@@ -182,9 +210,14 @@ const behaviour: Record<string, Behaviour> = {
   },
 
   "device-bind/bound": () => bound("bound"),
+  "device-bind/bound_with_details": () => bound("bound_with_details", "pro_bound_with_details"),
+  // The client never sends a name or platform the schema refuses: it drops them. The case pins
+  // the server's 400 for a client that does, and the client's side is that nothing invalid goes out.
+  "device-bind/bad_name": () => neverSendsInvalid("bad_name"),
+  "device-bind/bad_platform": () => neverSendsInvalid("bad_platform"),
   "device-bind/bound_again": () => bound("bound_again"),
   "device-bind/malformed_id": () => bindFails("malformed_id", "server"),
-  "device-bind/revoked_device": () => bindFails("revoked_device", "session_expired"),
+  "device-bind/revoked_device": () => bindFails("revoked_device", "device_revoked"),
   "device-bind/bound_to_another": () => bindFails("bound_to_another", "session_expired"),
   "device-bind/unknown_session": () => bindFails("unknown_session", "session_expired"),
   // A 401 for a request with no Authorization header: the client always sends one.
@@ -211,7 +244,8 @@ const behaviour: Record<string, Behaviour> = {
 
   "device-code/issued": async () => {
     const c = byName("device-code", "issued");
-    const got = await requestDeviceCode(io(serve(c).fetch));
+    // The default sends this machine's platform; the fixture is a client that sends none.
+    const got = await requestDeviceCode(io(serve(c).fetch, {}));
     expect(got).toEqual({
       deviceCode: "fixture-device-code",
       userCode: "ABCD1234",
@@ -220,6 +254,10 @@ const behaviour: Record<string, Behaviour> = {
       interval: 5,
       expiresIn: 900,
     });
+  },
+  "device-code/issued_with_platform": async () => {
+    const c = byName("device-code", "issued_with_platform");
+    await requestDeviceCode(io(serve(c).fetch, detailsOf(c.request.body)));
   },
   "device-code/other_client": () => foreignClient("device-code", "other_client"),
 
@@ -273,19 +311,46 @@ const tokens = () => ({
   expiresAt: NOW - 1,
 });
 
-async function bound(name: string) {
+async function bound(name: string, renewal = "pro_bound") {
   await writeAccountTokens(file, tokens());
   const bind = byName("device-bind", name);
-  const renewed = byName("auth-token", "pro_bound");
+  const renewed = byName("auth-token", renewal);
   const { fetch: f, seen } = serve(bind, renewed);
   const token = await bindAccountDevice(
     file,
     (bind.request.body as { deviceId: string }).deviceId,
-    io(f),
+    io(f, detailsOf(bind.request.body)),
   );
   expect(jwtClaim(token, "did")).toBe((bind.request.body as { deviceId: string }).deviceId);
   expect(seen).toEqual(["POST /api/device/bind", "GET /api/auth/token"]);
   expect((await readAccountTokens(file))?.accessToken).toBe(token);
+}
+
+/** The case is a bad name or platform: the client drops it, so the body has only the valid rest. */
+async function neverSendsInvalid(name: string) {
+  await writeAccountTokens(file, tokens());
+  const bind = byName("device-bind", name);
+  expect(bind.response.status).toBe(400);
+  const sent: unknown[] = [];
+  const f = (async (url: string, init?: RequestInit) => {
+    if (new URL(url).pathname === "/api/device/bind") sent.push(JSON.parse(String(init?.body)));
+    return new Response(JSON.stringify(byName("auth-token", "pro_bound").response.body), {
+      status: 200,
+    });
+  }) as unknown as typeof fetch;
+  await bindAccountDevice(
+    file,
+    (bind.request.body as { deviceId: string }).deviceId,
+    io(f, detailsOf(bind.request.body)),
+  ).catch(() => undefined);
+  const body = bind.request.body as { name?: string; platform?: string };
+  const want: Record<string, string> = {
+    deviceId: (bind.request.body as { deviceId: string }).deviceId,
+  };
+  if (body.name && body.name !== "") want.name = body.name;
+  if (body.platform === "macos" || body.platform === "linux" || body.platform === "windows")
+    want.platform = body.platform;
+  expect(sent).toEqual([want]);
 }
 
 async function bindFails(name: string, code: string) {

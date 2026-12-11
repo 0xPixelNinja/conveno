@@ -12,12 +12,25 @@ import {
   RpcErrorCode,
   type RpcId,
 } from "@conveno/protocol";
-import { bind, byHost, hostOf, setCwd, setNative } from "./binding.js";
+import { bind, byHost, hostOf, setCwd, setNative, window } from "./binding.js";
 import { type Conn, DAEMON_VERSION, type Daemon } from "./context.js";
+import { report, status } from "./delivery.js";
+import { helperNote, notifyWhenDone } from "./done.js";
 import { subscribe } from "./events.js";
-import { claim, clearLead } from "./lead.js";
+import { helperLastAnswer, helperStop } from "./helpers.js";
+import { hostWake } from "./hosted.js";
 import { ack, deliver, inbox, ownerSend, recent, sendMessage } from "./messaging.js";
-import { permissionAnswer, permissionAsk } from "./permissions.js";
+import {
+  needsAnswer,
+  needsClear,
+  needsPresent,
+  needsRelease,
+  needsSet,
+  needsWait,
+  releaseConn,
+  setForms,
+} from "./needs.js";
+import { permissionAsk } from "./permissions.js";
 import { relayCall } from "./relay.js";
 import {
   heartbeat,
@@ -49,6 +62,7 @@ export function attach(daemon: Daemon, socket: Socket): void {
     clearTimeout(authTimer);
     daemon.conns.delete(conn);
     listenerGone(daemon, conn);
+    releaseConn(daemon, conn);
   });
   socket.on("error", () => socket.destroy());
 }
@@ -74,7 +88,7 @@ export function send(conn: Conn, obj: unknown, flushed?: () => void): void {
   }
 }
 
-export async function onFrame(
+async function onFrame(
   daemon: Daemon,
   conn: Conn,
   frame: ReturnType<ReturnType<typeof createLineDecoder>["push"]>[number],
@@ -114,9 +128,9 @@ export async function onFrame(
     send(conn, makeError(req.id, RpcErrorCode.Unauthorized, unauthorizedMessage));
     return;
   }
-  if (req.method === "permission.ask") {
+  if (req.method === "permission.ask" || req.method === "needs.wait") {
     // An ask stays open until answered, so it must not hold the connection's queue: the
-    // worker's heartbeats travel on the same connection and would stall behind it.
+    // helper's heartbeats travel on the same connection and would stall behind it.
     const started = (async () => dispatch(daemon, conn, req))();
     started.then(
       (result) => send(conn, makeResult(req.id, result)),
@@ -135,9 +149,9 @@ export async function onFrame(
   }
 }
 
-export function sendError(daemon: Daemon, conn: Conn, id: RpcId, method: string, e: unknown): void {
+function sendError(daemon: Daemon, conn: Conn, id: RpcId, method: string, e: unknown): void {
   if (e instanceof ConvenoError) {
-    send(conn, makeError(id, e.code, e.message));
+    send(conn, makeError(id, e.code, e.message, e.reason ? { reason: e.reason } : undefined));
   } else {
     daemon.log.error(`internal error in ${method}`, e);
     send(
@@ -151,22 +165,24 @@ export function sendError(daemon: Daemon, conn: Conn, id: RpcId, method: string,
   }
 }
 
-export function dispatch(
-  daemon: Daemon,
-  conn: Conn,
-  req: ParsedIpcRequest,
-): unknown | Promise<unknown> {
+function dispatch(daemon: Daemon, conn: Conn, req: ParsedIpcRequest): unknown | Promise<unknown> {
   switch (req.method) {
     case "hello":
       return hello(daemon, conn, req.params);
     case "auth":
       return auth(daemon, conn, req.params);
-    case "session.register":
-      return registerAsync(daemon, req.params);
+    case "session.register": {
+      const p = req.params;
+      return registerAsync(daemon, p).then((r) => {
+        if (p.forms !== undefined) setForms(daemon, r.session.id, p.forms);
+        return r;
+      });
+    }
     case "session.heartbeat": {
       const beat = heartbeat(daemon, req.params.sessionId, req.params.pid);
       if (req.params.model !== undefined)
         setModelLabel(daemon, req.params.sessionId, req.params.model);
+      if (req.params.forms !== undefined) setForms(daemon, req.params.sessionId, req.params.forms);
       return beat;
     }
     case "session.unregister":
@@ -187,24 +203,31 @@ export function dispatch(
       return setNative(daemon, req.params);
     case "session.bind":
       return bind(daemon, req.params);
+    case "session.window":
+      return window(daemon, req.params);
     case "session.setCwd":
       return setCwd(daemon, req.params);
     case "turn.start":
-      return turnStart(daemon, req.params.sessionId);
+      return turnStart(
+        daemon,
+        req.params.sessionId,
+        req.params.typed === true,
+        req.params.continuation === true,
+      );
     case "turn.end":
       return turnEnd(daemon, req.params);
     case "turn.wake":
       return turnWake(daemon, conn, req.params);
+    case "wake.host":
+      return hostWake(daemon, req.params);
     case "daemon.shutdown":
       return { ok: true as const };
-    case "orchestrator.claim":
-      return claim(daemon, req.params.sessionId, req.params.via ?? "unknown");
-    case "orchestrator.clear":
-      return clearLead(daemon, conn);
     case "permission.ask":
       return permissionAsk(daemon, req.params);
-    case "permission.answer":
-      return permissionAnswer(daemon, req.params);
+    case "helper.stop":
+      return helperStop(daemon, conn, req.params);
+    case "helper.lastAnswer":
+      return helperLastAnswer(daemon, conn, req.params);
     case "message.send":
       return sendMessage(daemon, req.params);
     case "owner.send":
@@ -219,6 +242,26 @@ export function dispatch(
       return ack(daemon, req.params);
     case "message.requeue":
       return requeue(daemon, req.params);
+    case "message.report":
+      return report(daemon, req.params);
+    case "message.status":
+      return status(daemon, conn, req.params);
+    case "needs.set":
+      return needsSet(daemon, req.params);
+    case "needs.clear":
+      return needsClear(daemon, req.params);
+    case "needs.answer":
+      return needsAnswer(daemon, conn, req.params);
+    case "needs.wait":
+      return needsWait(daemon, req.params);
+    case "needs.present":
+      return needsPresent(daemon, conn, req.params);
+    case "needs.release":
+      return needsRelease(daemon, conn, req.params);
+    case "session.notifyWhenDone":
+      return notifyWhenDone(daemon, req.params);
+    case "session.note":
+      return helperNote(daemon, req.params);
     case "events.subscribe":
       return subscribe(daemon, conn, req.params);
     case "relay.status":
@@ -239,7 +282,7 @@ export function dispatch(
   }
 }
 
-export function hello(daemon: Daemon, conn: Conn, p: IpcParams<"hello">) {
+function hello(daemon: Daemon, conn: Conn, p: IpcParams<"hello">) {
   if (conn.challenge !== undefined) {
     throw new ConvenoError(
       RpcErrorCode.Conflict,
@@ -252,18 +295,19 @@ export function hello(daemon: Daemon, conn: Conn, p: IpcParams<"hello">) {
       `Protocol version "${p.protocolVersion}" is not supported. This daemon speaks "${PROTOCOL_VERSION}". Update the client or the daemon so the versions match.`,
     );
   }
-  conn.kind = p.client;
   conn.challenge = newAuthNonce();
   conn.client = p.client;
+  if (p.usageOff === true) daemon.usage?.optOut();
   return {
     protocolVersion: PROTOCOL_VERSION,
     daemonVersion: DAEMON_VERSION,
+    instance: daemon.instance,
     proof: daemonProof(daemon.token, p.nonce),
     challenge: conn.challenge,
   };
 }
 
-export function auth(daemon: Daemon, conn: Conn, p: IpcParams<"auth">) {
+function auth(daemon: Daemon, conn: Conn, p: IpcParams<"auth">) {
   if (conn.challenge === undefined) {
     throw new ConvenoError(RpcErrorCode.Unauthorized, unauthorizedMessage);
   }
@@ -283,6 +327,12 @@ export function requireCli(conn: Conn, what: string): void {
       RpcErrorCode.Unauthorized,
       `Only the conveno command and app can ${what}. A session cannot act as the owner.`,
     );
+  }
+}
+
+export function requireMcp(conn: Conn, what: string): void {
+  if (conn.client !== "mcp") {
+    throw new ConvenoError(RpcErrorCode.Unauthorized, `Only Conveno's MCP server can ${what}.`);
   }
 }
 

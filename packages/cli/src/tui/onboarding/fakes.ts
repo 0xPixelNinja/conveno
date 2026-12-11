@@ -1,7 +1,7 @@
 // Fake side effects for the onboarding's tests and its preview script. Nothing here touches the
 // machine. Every call is recorded in `calls`.
 import type { CliKind } from "@conveno/protocol";
-import type { WorkerAccess } from "../../worker-access.js";
+import type { WorkerAccess } from "../../helper-access.js";
 import { toolName } from "./copy.js";
 import type { OnboardingDeps, SignInResult, StepIo, StepResult, ToolInfo } from "./deps.js";
 import { type Action, initialState, reduce, type State } from "./state.js";
@@ -22,16 +22,20 @@ export function tool(cli: CliKind, over: Partial<ToolInfo> = {}): ToolInfo {
 
 export interface FakeOptions {
   tools?: ToolInfo[];
+  /** Replaces `detect`, to hold the tools back (the "Checking your tools…" case). */
+  detect?: () => Promise<ToolInfo[]>;
   /** The tools saved from an earlier setup. Default none: the first setup. */
   chosen?: CliKind[];
   signedIn?: boolean;
-  /** What workers may do, as saved. Default edit. */
+  /** What helpers may do, as saved. Default edit. */
   workerAccess?: WorkerAccess;
   running?: CliKind[];
   /** Adapters to get ready, as `prepareWorkers` finds them. Default none: no row. */
   workers?: { ready: boolean; lines?: string[] };
   /** Results by `install:<cli>`, `update:<cli>`, `connect:<cli>`, `disconnect:<cli>`. Default ok. */
   results?: Record<string, StepResult | (() => StepResult | Promise<StepResult>)>;
+  /** Runs when the working step looks at all the tools at once. Hold it back to fake a slow tool. */
+  probe?: (clis: CliKind[]) => Promise<void>;
   /** Lines each step reports while it runs. */
   lines?: Record<string, string[]>;
   signIn?: (opts: {
@@ -43,13 +47,19 @@ export interface FakeOptions {
 export interface FakeDeps extends OnboardingDeps {
   /** `install:codex`, `connect:claude:some-option`, `saveChoice:claude,codex:claude`, ... in call order. */
   calls: string[];
-  /** What was saved for worker access, in order. */
+  /** What was saved for helper access, in order. */
   access: WorkerAccess[];
+  /** `notice`, `done:<result>:<clis>` as the setup reported them. */
+  usage: string[];
+  /** How many times the probes were reset (a retry looks again). */
+  resets: { count: number };
 }
 
 export function fakeDeps(opts: FakeOptions = {}): FakeDeps {
   const calls: string[] = [];
   const access: WorkerAccess[] = [];
+  const resets = { count: 0 };
+  const usage: string[] = [];
   const run = async (key: string, io: StepIo): Promise<StepResult> => {
     for (const l of opts.lines?.[key] ?? []) io.line(l);
     const r = opts.results?.[key];
@@ -59,7 +69,9 @@ export function fakeDeps(opts: FakeOptions = {}): FakeDeps {
   return {
     calls,
     access,
-    detect: async () => opts.tools ?? [tool("claude")],
+    resets,
+    usage,
+    detect: async () => (opts.detect ? opts.detect() : (opts.tools ?? [tool("claude")])),
     install: async (cli, io) => {
       calls.push(`install:${cli}`);
       return run(`install:${cli}`, io);
@@ -77,8 +89,8 @@ export function fakeDeps(opts: FakeOptions = {}): FakeDeps {
       return run(`disconnect:${cli}`, io);
     },
     chosen: async () => opts.chosen ?? [],
-    saveChoice: async (tools, lead) => {
-      calls.push(`saveChoice:${tools.join(",")}${lead ? `:${lead}` : ""}`);
+    saveChoice: async (tools) => {
+      calls.push(`saveChoice:${tools.join(",")}`);
     },
     workerAccess: async () => opts.workerAccess ?? "edit",
     saveWorkerAccess: async (a) => {
@@ -90,9 +102,22 @@ export function fakeDeps(opts: FakeOptions = {}): FakeDeps {
       return opts.signIn ? opts.signIn(o) : { ok: true };
     },
     running: async (clis) => clis.filter((c) => opts.running?.includes(c)),
+    probe: async (clis) => {
+      if (opts.probe) calls.push(`probe:${clis.join(",")}`);
+      await opts.probe?.(clis);
+    },
+    resetProbes: () => {
+      resets.count++;
+    },
+    noticeShown: () => {
+      usage.push("notice");
+    },
+    setupDone: (result, clis) => {
+      usage.push(`done:${result}:${clis.join(",")}`);
+    },
     prepareWorkers: async (clis, io) => {
       if (!opts.workers) return true;
-      calls.push(`workers:${clis.join(",")}`);
+      calls.push(`helpers:${clis.join(",")}`);
       io.start();
       for (const l of opts.workers.lines ?? []) io.line(l);
       return opts.workers.ready;
@@ -118,7 +143,14 @@ export function scenes(): Scene[] {
     tool("claude"),
     tool("codex", { update: { major: false } }),
     tool("antigravity", {
-      options: [{ id: "antigravity-allow-relay", question: "Let the relay run Conveno's helper?" }],
+      options: [
+        {
+          id: "antigravity-allow-relay",
+          question:
+            "Allow Conveno's helper in Antigravity now, so it doesn't ask you the first time?",
+          defaultYes: true,
+        },
+      ],
     }),
     tool("opencode", { installed: false }),
     tool("grok", { installed: false }),
@@ -136,15 +168,41 @@ export function scenes(): Scene[] {
   add("2-tools", "2. Your tools", pickList);
 
   const picked = play(pickList, { type: "pick", ids: ["claude", "codex", "opencode"] });
-  const lead = play(picked, { type: "submitTools" });
-  add("3-lead", "3. Who's in charge", lead);
-
-  const asked = play(lead, { type: "chooseLead", cli: "claude" });
+  const asked = play(picked, { type: "submitTools" });
   add("4-question-install", "4. A question (install)", asked);
   add(
     "4-question-option",
     "4. A question (optional setup)",
     play(loaded("welcome"), { type: "pick", ids: ["antigravity"] }, { type: "submitTools" }),
+  );
+  const noInstaller = [
+    tool("claude"),
+    tool("grok", {
+      installed: false,
+      installable: false,
+      installHint:
+        "Install Grok Build from its website, then open Conveno again and choose Your tools, then Set up again.",
+    }),
+  ];
+  add(
+    "4-question-missing",
+    "4. A tool that cannot be installed",
+    play(
+      loaded("tools", noInstaller),
+      { type: "pick", ids: ["claude", "grok"] },
+      { type: "submitTools" },
+    ),
+  );
+  add(
+    "2-tools-checking",
+    "2. Your tools (still checking)",
+    play(initialState("tools"), { type: "pick", ids: ["claude"] }, { type: "submitTools" }),
+    3,
+  );
+  add(
+    "2-tools-empty",
+    "2. Your tools (nothing picked)",
+    play(loaded("welcome"), { type: "begin" }, { type: "submitTools" }),
   );
   const connectedList = [
     tool("claude", { connected: true }),
@@ -162,7 +220,7 @@ export function scenes(): Scene[] {
   );
 
   const access = play(asked, { type: "answer", yes: true }, { type: "answer", yes: true });
-  add("4-access", "4. What workers may do", access);
+  add("4-access", "4. What helpers may do", access);
 
   const running = play(
     access,
@@ -179,7 +237,7 @@ export function scenes(): Scene[] {
     {
       type: "rowDone",
       cli: "codex",
-      result: { ok: false, reason: "Codex's settings file is locked. Close Codex and press r." },
+      result: { ok: false, reason: "Codex's settings file is locked. Close Codex and try again." },
     },
     { type: "rowStart", cli: "opencode" },
     { type: "rowLine", cli: "opencode", line: "$ npm install -g @opencode/cli" },
@@ -192,6 +250,24 @@ export function scenes(): Scene[] {
     2,
   );
 
+  add(
+    "5-working-failed-short",
+    "5. Setting things up (a failure, with buttons)",
+    play(
+      loaded("tools", [tool("claude"), tool("codex")]),
+      { type: "pick", ids: ["claude", "codex"] },
+      { type: "submitTools" },
+      { type: "chooseAccess", access: "edit" },
+      { type: "rowStart", cli: "claude" },
+      { type: "rowDone", cli: "claude", result: { ok: true } },
+      { type: "rowStart", cli: "codex" },
+      {
+        type: "rowDone",
+        cli: "codex",
+        result: { ok: false, reason: "Couldn't connect Codex. Close Codex and try again." },
+      },
+    ),
+  );
   const settled = play(
     failed,
     { type: "skip" },
@@ -208,7 +284,14 @@ export function scenes(): Scene[] {
     play(
       account,
       { type: "signInStart" },
-      { type: "signInCode", info: { url: "https://example.test", code: "ABCD-1234" } },
+      {
+        type: "signInCode",
+        info: {
+          url: "https://app.conveno.dev/device?user_code=ABCD1234",
+          page: "https://app.conveno.dev/device",
+          code: "ABCD-1234",
+        },
+      },
     ),
     2,
   );
@@ -217,5 +300,36 @@ export function scenes(): Scene[] {
     "7. Finish",
     play(account, { type: "later" }, { type: "running", clis: ["claude"] }),
   );
+  const approvals = play(
+    loaded("tools", [tool("claude"), tool("codex"), tool("antigravity")]),
+    { type: "pick", ids: ["claude", "codex", "antigravity"] },
+    { type: "submitTools" },
+    { type: "chooseAccess", access: "edit" },
+    ...(["claude", "codex", "antigravity"] as const).flatMap((cli): Action[] => [
+      { type: "rowStart", cli },
+      { type: "rowDone", cli, result: { ok: true } },
+    ]),
+    { type: "continue" },
+    { type: "later" },
+    { type: "running", clis: ["claude", "codex"] },
+  );
+  add("7-finish-approvals", "7. Finish (first-run notes, tools open)", approvals);
+  const nothing = play(
+    loaded("tools", [tool("claude"), tool("codex")]),
+    { type: "pick", ids: ["claude", "codex"] },
+    { type: "submitTools" },
+    { type: "chooseAccess", access: "edit" },
+    { type: "rowStart", cli: "claude" },
+    {
+      type: "rowDone",
+      cli: "claude",
+      result: { ok: false, reason: "Couldn't connect Claude Code." },
+    },
+    { type: "rowStart", cli: "codex" },
+    { type: "rowDone", cli: "codex", result: { ok: false, reason: "Couldn't connect Codex." } },
+    { type: "skip" },
+    { type: "continue" },
+  );
+  add("7-finish-nothing", "7. Nothing was set up", nothing);
   return out;
 }

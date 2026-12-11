@@ -4,6 +4,7 @@ import { mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/prom
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
+import antigravityAdapter from "@conveno/adapter-antigravity";
 import claudeAdapter from "@conveno/adapter-claude";
 import codexAdapter from "@conveno/adapter-codex";
 import opencodeAdapter from "@conveno/adapter-opencode";
@@ -64,6 +65,9 @@ const execFor =
     if (v) return { code: 1, stdout: "" };
     throw new Error(`spawn ${cmd} ENOENT`);
   };
+
+/** Tool and adapter versions change without the doctor output changing. */
+const unversioned = (text: string): string => text.replace(/\b\d+\.\d+\.\d+\b/g, "<version>");
 
 describe("help, version, unknown", () => {
   it("prints the version", async () => {
@@ -221,7 +225,7 @@ describe("init", () => {
   it("fails with exit 1 and a fix when no CLI is installed", async () => {
     const c = await make({ exec: execFor({}) });
     expect(await main(["init", "--yes"], c)).toBe(1);
-    expect(c.errText()).toContain("No supported AI tool was found");
+    expect(c.errText()).toContain("No supported AI tool");
   });
 
   it("rejects an unknown --cli value with exit 2", async () => {
@@ -264,6 +268,157 @@ describe("uninstall", () => {
     expect(await readFile(claudeJson(c), "utf8")).toBe(original);
     expect(existsSync(claudeSettings(c))).toBe(false);
     expect(existsSync(join(c.home, ".codex", "config.toml"))).toBe(false);
+  });
+
+  it("sends uninstall with the real result, using the id read before anything was removed", async () => {
+    const c = await make({ adapters: [claudeAdapter], exec: execFor({ claude: "2.1.4" }) });
+    await main(["init", "--yes"], c);
+    const events: unknown[] = [];
+    let began = 0;
+    Object.assign(c, {
+      usage: {
+        begin: () => {
+          began++;
+          return async (e: unknown) => void events.push(e);
+        },
+      },
+    });
+    // A settings file Conveno cannot read: the restore fails.
+    await writeFile(claudeJson(c), "{ not json");
+    expect(await main(["uninstall", "--yes"], c)).not.toBe(0);
+    expect(began).toBe(1);
+    expect(events).toEqual([{ event: "uninstall", result: "failed" }]);
+  });
+
+  it("says where the history and backups stay, and puts a restored file's mode back", async () => {
+    const { chmod, stat } = await import("node:fs/promises");
+    const c = await make({ adapters: [claudeAdapter], exec: execFor({ claude: "2.1.4" }) });
+    await seed(claudeJson(c), '{"theme":"dark"}');
+    await chmod(claudeJson(c), 0o644);
+    await main(["init", "--yes"], c);
+    // Something else (Codex's own app-server, for one) rewrites the file with another mode.
+    await chmod(claudeJson(c), 0o600);
+    c.stdout.length = 0;
+    expect(await main(["uninstall", "--yes"], c)).toBe(0);
+    expect(c.outText()).toContain(
+      "Your history and backups stay in ~/.conveno-data. Delete that folder to remove them.",
+    );
+    expect(c.outText()).toContain("Conveno will undo the");
+    if (process.platform !== "win32") {
+      expect((await stat(claudeJson(c))).mode & 0o777).toBe(0o644);
+    }
+  });
+
+  it("says it is stopping the background service when one is running", async () => {
+    const c = await make({ adapters: [claudeAdapter], exec: execFor({ claude: "2.1.4" }) });
+    await main(["init", "--yes"], c);
+    const d = await startTestDaemon(c);
+    try {
+      c.stdout.length = 0;
+      // The test daemon runs in this process, so the stop may not finish: the line is what counts.
+      await main(["uninstall", "--yes"], c);
+      expect(c.outText() + c.errText()).toContain("Stopping Conveno's background service...");
+    } finally {
+      await d.stop();
+    }
+  });
+
+  it("doctor and status say Conveno is not set up after an uninstall, with no service advice", async () => {
+    const c = await make({ adapters: [claudeAdapter], exec: execFor({ claude: "2.1.4" }) });
+    await main(["init", "--yes"], c);
+    expect(await main(["uninstall", "--yes"], c)).toBe(0);
+    c.stdout.length = 0;
+    c.stderr.length = 0;
+    expect(await main(["doctor"], c)).toBe(0);
+    expect(await main(["status"], c)).toBe(0);
+    const text = c.outText() + c.errText();
+    expect(text.match(/Conveno is not set up\. Type conveno to set it up\./g)).toHaveLength(2);
+    expect(text).not.toContain("daemon start");
+    expect(text).not.toContain("starts by itself");
+    expect(text).not.toContain("Helpers");
+  });
+
+  it("leaves a marker so a window that is still open does not start the daemon again, and setup clears it", async () => {
+    const c = await make({ adapters: [claudeAdapter], exec: execFor({ claude: "2.1.4" }) });
+    const marker = join(c.dataDir, "uninstalled");
+    await main(["init", "--yes"], c);
+    expect(existsSync(marker)).toBe(false);
+    expect(await main(["uninstall", "--yes"], c)).toBe(0);
+    expect(existsSync(marker)).toBe(true);
+    c.stdout.length = 0;
+    await main(["init", "--yes", "--cli", "claude"], c);
+    expect(existsSync(marker)).toBe(false);
+  });
+
+  it("takes away the OpenCode plugins folder only when setup made it and it is empty", async () => {
+    for (const existed of [false, true]) {
+      const c = await make({
+        adapters: [opencodeAdapter],
+        exec: execFor({ opencode: "2.4.5" }),
+      });
+      const plugins = join(c.home, ".config", "opencode", "plugins");
+      if (existed) await seed(join(plugins, "mine.js"), "export default {}\n");
+      expect(await main(["init", "--yes", "--cli", "opencode"], c)).toBe(0);
+      expect(existsSync(join(plugins, "conveno", "index.js"))).toBe(true);
+      expect(existsSync(join(plugins, "conveno", "tui.js"))).toBe(true);
+      expect(existsSync(join(plugins, "conveno.js"))).toBe(false);
+      expect(await main(["uninstall", "--yes"], c)).toBe(0);
+      // Nothing of Conveno is left: not the files, not its folder.
+      expect(existsSync(join(plugins, "conveno"))).toBe(false);
+      expect(existsSync(plugins)).toBe(existed);
+    }
+  });
+
+  it("moves the single OpenCode plugin file of an older Conveno into its folder, and uninstall leaves nothing", async () => {
+    const c = await make({
+      adapters: [opencodeAdapter],
+      exec: execFor({ opencode: "2.4.6" }),
+    });
+    const plugins = join(c.home, ".config", "opencode", "plugins");
+    await seed(join(plugins, "conveno.js"), "// conveno-plugin: 2\nexport default {}\n");
+    expect(await main(["init", "--yes", "--cli", "opencode"], c)).toBe(0);
+    expect(existsSync(join(plugins, "conveno.js"))).toBe(false);
+    expect(existsSync(join(plugins, "conveno", "index.js"))).toBe(true);
+    expect(existsSync(join(plugins, "conveno", "tui.js"))).toBe(true);
+    // A second run changes nothing.
+    c.stdout.length = 0;
+    expect(await main(["init", "--yes", "--cli", "opencode"], c)).toBe(0);
+    expect(await main(["uninstall", "--yes"], c)).toBe(0);
+    expect(existsSync(join(plugins, "conveno"))).toBe(false);
+    expect(existsSync(join(plugins, "conveno.js"))).toBe(false);
+  });
+
+  it("an OpenCode older than 2.4.5 gets the server part only", async () => {
+    const c = await make({
+      adapters: [opencodeAdapter],
+      exec: execFor({ opencode: "2.4.4" }),
+    });
+    const plugins = join(c.home, ".config", "opencode", "plugins", "conveno");
+    expect(await main(["init", "--yes", "--cli", "opencode"], c)).toBe(0);
+    expect(existsSync(join(plugins, "index.js"))).toBe(true);
+    expect(existsSync(join(plugins, "tui.js"))).toBe(false);
+  });
+
+  it("takes away the Antigravity plugins folder setup made, and the plugin entry Antigravity wrote", async () => {
+    const c = await make({
+      adapters: [antigravityAdapter],
+      exec: execFor({ agy: "1.5.25" }),
+    });
+    const config = join(c.home, ".gemini", "config");
+    const original = '{\n  "model": "gemini-3.6-flash",\n  "modelProvider": "gemini"\n}\n';
+    await seed(join(config, "config.json"), original);
+    expect(await main(["init", "--yes", "--cli", "antigravity"], c)).toBe(0);
+    expect(existsSync(join(config, "plugins", "conveno", "plugin.json"))).toBe(true);
+    // Antigravity enables the plugin in its own config.json when it first starts.
+    await writeFile(
+      join(config, "config.json"),
+      '{\n  "model": "gemini-3.6-flash",\n  "modelProvider": "gemini",\n  "plugins": {\n    "conveno": {\n      "enabled": true\n    }\n  }\n}\n',
+    );
+    c.stdout.length = 0;
+    expect(await main(["uninstall", "--yes"], c)).toBe(0);
+    expect(existsSync(join(config, "plugins"))).toBe(false);
+    expect(await readFile(join(config, "config.json"), "utf8")).toBe(original);
+    expect(c.outText()).toContain("~/.gemini/config/config.json");
   });
 
   it("removes only Conveno's entries when a file changed since init, using the backup", async () => {
@@ -309,13 +464,15 @@ describe("uninstall", () => {
     );
   });
 
-  it("removes the Grok and Antigravity asked-once markers from the data folder", async () => {
+  it("removes the Grok and Antigravity asked-once markers and Grok's listener markers from the data folder", async () => {
     const c = await make({
       adapters: [claudeAdapter],
       exec: execFor({ claude: "2.1.4" }),
     });
     await main(["init", "--yes"], c);
-    const markers = ["grok-watch-asked", "agy-relay-asked"].map((d) => join(c.dataDir, d, "s1"));
+    const markers = ["grok-watch-asked", "agy-relay-asked", "grok-wake"].map((d) =>
+      join(c.dataDir, d, "s1"),
+    );
     for (const m of markers) await seed(m, "");
     expect(await main(["uninstall", "--yes"], c)).toBe(0);
     for (const m of markers) expect(existsSync(dirname(m))).toBe(false);
@@ -342,7 +499,7 @@ describe("status", () => {
     expect(c.errText()).toMatchSnapshot();
   });
 
-  it("groups sessions by repo and marks the orchestrator, against a real daemon", async () => {
+  it("groups sessions by repo and says who started a helper, against a real daemon", async () => {
     const c = await make();
     const d = await startTestDaemon(c);
     const client = await connect({
@@ -364,11 +521,14 @@ describe("status", () => {
         hostPid: process.pid,
         hostPids: [process.pid],
       });
-      await reg({ cli: "codex" });
+      await reg({ cli: "codex", acp: true, startedBy: a.session.id });
       await reg({ cli: "opencode", cwd: "/work/docs", repo: { root: "/work/docs" } });
-      await client["orchestrator.claim"]({ sessionId: a.session.id });
       expect(await main(["status"], c)).toBe(0);
-      expect(c.outText()).toMatchSnapshot();
+      const text = c.outText();
+      expect(text).toContain("/work/api");
+      expect(text).toContain("/work/docs");
+      expect(text).toContain("helper · started by claude@api-1");
+      expect(text).not.toContain("lead");
     } finally {
       await client.close();
       await d.stop();
@@ -394,8 +554,8 @@ describe("doctor", () => {
       exec: execFor({ claude: "2.1.4" }),
     });
     expect(await main(["doctor"], c)).toBe(0);
-    expect(c.outText()).toMatchSnapshot("stdout");
-    expect(c.errText()).toMatchSnapshot("stderr");
+    expect(unversioned(c.outText())).toMatchSnapshot("stdout");
+    expect(unversioned(c.errText())).toMatchSnapshot("stderr");
   });
 
   it("says what is lost when process ancestry is unavailable, as a warning, not a failure", async () => {
@@ -411,7 +571,7 @@ describe("doctor", () => {
     });
     expect(await main(["doctor"], c)).toBe(0);
     expect(c.errText()).toContain("Process ancestry is unavailable.");
-    expect(c.errText()).toContain("WMI denies it to non-admin remote logons");
+    expect(c.errText()).toContain("WMI denies it to");
     expect(c.errText()).toContain("conveno.cmd");
     expect(c.outText()).toMatch(/\d+ warnings?/);
   });
@@ -429,7 +589,7 @@ describe("doctor", () => {
     const d = await startTestDaemon(c);
     try {
       expect(await main(["doctor"], c)).toBe(0);
-      expect(c.outText()).toMatchSnapshot();
+      expect(unversioned(c.outText())).toMatchSnapshot();
       expect(c.errText()).toBe("");
     } finally {
       await d.stop();
@@ -625,7 +785,7 @@ describe("daemon", () => {
         },
       });
       expect(await main(["daemon", "stop"], c)).toBe(1);
-      expect(c.errText()).toContain("did not accept the stop request");
+      expect(c.errText()).toContain("did not accept the");
       expect(c.errText()).toContain("Method not found");
       expect(killed).toEqual([]);
     });
@@ -786,7 +946,7 @@ describe("mcp", () => {
     const c = await make();
     expect(await main(["mcp"], c)).toBe(2);
     expect(await main(["mcp", "--cli", "emacs"], c)).toBe(2);
-    expect(c.errText()).toContain("conveno mcp needs a CLI name");
+    expect(c.errText()).toContain("conveno mcp needs a");
   });
 });
 

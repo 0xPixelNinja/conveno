@@ -1,6 +1,6 @@
 import type { CliKind, DeliveryTier } from "@conveno/protocol";
+import type { WorkerModelChoice } from "./helper-models.js";
 import type { WorkerAccess } from "./spawn/access.js";
-import type { WorkerModelChoice } from "./worker-models.js";
 
 // Everything Conveno knows about one CLI outside its adapter: names, binaries, install route,
 // spawn flags. One descriptor per CLI lives in `clis/<cli>.ts`; `clis/index.ts` lists them, and the
@@ -27,7 +27,7 @@ export interface SpawnCliSpec {
   /** Where each flag above is documented. */
   docs: readonly string[];
   /**
-   * The CLI's Agent Client Protocol server on stdio, when it has one. Conveno drives a worker
+   * The CLI's Agent Client Protocol server on stdio, when it has one. Conveno drives a helper
    * through it for every background spawn; a window spawn runs the CLI itself.
    */
   acp?: AcpCliSpec;
@@ -44,6 +44,17 @@ export interface AcpCliSpec {
    * lists it in `session/new`. Absent: the CLI's mode is left alone.
    */
   modes?: Partial<Record<WorkerAccess, string>>;
+  /**
+   * Environment variables added to the server for an access preset. OpenCode's build agent runs
+   * shell commands without asking, so edit access sets a permission config that makes it ask.
+   * A value that is a JSON object is merged into one the user already set; ours wins.
+   */
+  accessEnv?: Partial<Record<WorkerAccess, Readonly<Record<string, string>>>>;
+  /**
+   * `_meta` for `session/new`. Grok uses it to turn off its own always-approve for the helper's
+   * session, so every call it would ask about reaches Conveno, which applies the access preset.
+   */
+  sessionMeta?: Readonly<Record<string, boolean | string>>;
   /** What to know: an adapter package to install, how sign-in works. */
   note: string;
   /**
@@ -52,6 +63,12 @@ export interface AcpCliSpec {
    * through `npx -y`; doctor and spawn name it.
    */
   adapterPackage?: string;
+  /**
+   * The environment variable through which the adapter runs the user's own CLI, and the program
+   * names to look for on PATH. Without it an adapter package runs the CLI copy it bundles, which
+   * can be older or newer than the one the user signed in with. A value the user set is kept.
+   */
+  cliPath?: { env: string; binaries: readonly string[] };
   /** Where the command is documented. */
   docs: readonly string[];
 }
@@ -89,6 +106,8 @@ export interface CliDescriptor {
   name: string;
   /** Lowercase, as a person would say it in a sentence. */
   shortName: string;
+  /** Support is in beta from this version up. Versions shown from here on carry "(beta)" (`versionLabel`). */
+  betaFrom?: string;
   /**
    * Program names to look for on PATH, preferred first. The first is also the name of the window
    * process onboarding looks for.
@@ -109,7 +128,7 @@ export interface CliDescriptor {
   oneWindowPerHost: boolean;
   /**
    * How a message reaches an idle session of this CLI: `next_turn` when its hooks can hand text to
-   * the agent at the next turn, `inbox` when the agent has to pull it. Background (ACP) workers
+   * the agent at the next turn, `inbox` when the agent has to pull it. Background (ACP) helpers
    * are always `acp`; the daemon sets that itself.
    */
   deliveryTier: Extract<DeliveryTier, "next_turn" | "inbox">;

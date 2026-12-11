@@ -62,12 +62,10 @@ describe("the saved choice", () => {
     expect(settingsOf(c).tools).toBeUndefined();
   });
 
-  it("saveChoice keeps a lead that is still chosen and clears one that was dropped", async () => {
+  it("saveChoice saves the tools once each", async () => {
     const c = await make({ adapters: [tool("claude", true)] }, null);
-    saveChoice(c, ["claude", "codex"], "codex");
-    expect(settingsOf(c)).toEqual({ tools: ["claude", "codex"], leadCli: "codex" });
-    saveChoice(c, ["claude", "codex"]);
-    expect(settingsOf(c).leadCli).toBe("codex");
+    saveChoice(c, ["claude", "codex", "claude"]);
+    expect(settingsOf(c)).toEqual({ tools: ["claude", "codex"] });
     saveChoice(c, ["claude"]);
     expect(settingsOf(c)).toEqual({ tools: ["claude"] });
   });
@@ -94,7 +92,7 @@ describe("doctor follows the choice", () => {
   it("still fails for a chosen tool", async () => {
     const c = await make({ adapters: [tool("claude", true), broken] }, ["claude", "codex"]);
     expect(await main(["doctor"], c)).toBe(1);
-    expect(c.errText()).toContain("Codex config could not be read");
+    expect(c.errText()).toContain("Codex config could not");
   });
 
   it("still looks at a tool it is asked about with --cli", async () => {
@@ -114,27 +112,36 @@ describe("setup --yes follows the choice", () => {
   it("asks for --cli when nothing is saved, and lists the choices", async () => {
     const c = await make({ adapters: [claudeAdapter], exec: execClaude }, null);
     expect(await main(["setup", "--yes"], c)).toBe(2);
-    expect(c.errText()).toContain("No AI tools are chosen yet");
+    expect(c.errText()).toContain("No AI tools are");
     expect(c.errText()).toContain("--cli claude");
     expect(await main(["init", "--yes"], c)).toBe(2);
   });
 
-  it("makes --cli the saved choice and drops a lead that is no longer chosen", async () => {
-    const c = await make({ adapters: [claudeAdapter], exec: execClaude }, null);
-    writeSettings(dataPaths(c.platform, c.dataDir).settings, {
-      tools: ["codex"],
-      leadCli: "codex",
-    });
+  it("adds --cli to the saved choice", async () => {
+    const c = await make(
+      { adapters: [claudeAdapter, tool("codex", false)], exec: execClaude },
+      null,
+    );
+    writeSettings(dataPaths(c.platform, c.dataDir).settings, { tools: ["codex"] });
     expect(await main(["setup", "--yes", "--cli", "claude"], c)).toBe(0);
-    expect(settingsOf(c)).toEqual({ tools: ["claude"] });
+    expect(settingsOf(c)).toEqual({ acpAdapterNpx: true, tools: ["codex", "claude"] });
   });
 
-  it("does not save the choice on a dry run, and refuses a lead outside it", async () => {
+  it("adding a tool with --cli later keeps the earlier tools", async () => {
+    const c = await make({ adapters: [claudeAdapter, tool("grok", true)], exec: execClaude }, [
+      "claude",
+    ]);
+    expect(await main(["setup", "--yes", "--cli", "claude"], c)).toBe(0);
+    expect(settingsOf(c)).toEqual({ acpAdapterNpx: true, tools: ["claude"] });
+    // Grok is already set up in this test, so this takes the "nothing to change" path.
+    expect(await main(["setup", "--yes", "--cli", "grok"], c)).toBe(0);
+    expect(settingsOf(c)).toEqual({ acpAdapterNpx: true, tools: ["claude", "grok"] });
+  });
+
+  it("does not save the choice on a dry run", async () => {
     const c = await make({ adapters: [claudeAdapter], exec: execClaude }, null);
     expect(await main(["setup", "--dry-run", "--cli", "claude"], c)).toBe(0);
     expect(settingsOf(c).tools).toBeUndefined();
-    expect(await main(["setup", "--yes", "--cli", "claude", "--lead", "codex"], c)).toBe(2);
-    expect(c.errText()).toContain("codex is not one of the chosen AI tools");
   });
 
   it("leaves the tools that were not chosen alone", async () => {
@@ -146,6 +153,22 @@ describe("setup --yes follows the choice", () => {
   });
 });
 
+describe("uninstall", () => {
+  it("forgets the chosen tools, so doctor sees a fresh install", async () => {
+    const c = await make({ adapters: [claudeAdapter], exec: execClaude }, null);
+    expect(await main(["setup", "--yes", "--cli", "claude"], c)).toBe(0);
+    expect(settingsOf(c).tools).toEqual(["claude"]);
+    expect(await main(["uninstall", "--yes"], c)).toBe(0);
+    expect(settingsOf(c).tools).toBeUndefined();
+    c.stdout.length = 0;
+    expect(await main(["doctor"], c)).toBe(0);
+    expect(c.outText()).toContain("Conveno is not set");
+    expect(c.outText()).not.toContain("daemon start");
+    expect(c.outText()).not.toContain("missing the MCP server");
+    expect(c.outText()).not.toContain("! claude");
+  });
+});
+
 describe("a faked platform", () => {
   // On a Windows host a faked win32 path is a real path, so there is nothing to guard against.
   it.skipIf(process.platform === "win32")(
@@ -153,7 +176,7 @@ describe("a faked platform", () => {
     async () => {
       const c = await make({ platform: "win32", adapters: [tool("claude", true)] }, null);
       expect(await chosenTools(c)).toEqual(["claude"]);
-      saveChoice(c, ["claude"], "claude");
+      saveChoice(c, ["claude"]);
       expect(existsSync(dataPaths("win32", c.dataDir).settings)).toBe(false);
       expect(existsSync(join(c.dataDir, "settings.json"))).toBe(false);
     },

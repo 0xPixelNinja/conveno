@@ -1,9 +1,10 @@
 /**
- * The home screen: a header bar, your sessions in one table (needs-you first, workers under the
+ * The home screen: a header bar, your sessions in one table (needs-you first, helpers under the
  * session that started them), the activity under it, and the detail of the selected session
  * docked on the right in wide windows (space opens it as a dialog otherwise). Menus,
  * questions and the other screens open as dialogs over it.
  */
+import { SPAWN_TABLE } from "@conveno/core";
 import { SESSION_NAME_PATTERN } from "@conveno/protocol";
 import { Box, Text, useInput } from "ink";
 import { type ReactNode, useEffect, useRef, useState } from "react";
@@ -27,27 +28,45 @@ import {
   TOO_SHORT,
   Toast,
   type ToastTone,
+  toastRows,
   useDialog,
   useKeys,
   useViewport,
+  wrapRows,
 } from "../kit/index.js";
+import { useLive } from "../kit/live.js";
 import { strong, tint, useKit } from "../kit/util.js";
 import { sessionLabel, sessionTitle, shortName } from "../names.js";
 import { cut } from "../ui.js";
 import { WorkerAccessScreen } from "./access.js";
 import { AccountScreen } from "./account.js";
 import { ActivityDialog } from "./activity-dialog.js";
+import { AnswerDialog } from "./answer-dialog.js";
+import { CheckupScreen } from "./checkup.js";
 import { ComputersScreen } from "./computers.js";
 import type { HomeDeps } from "./deps.js";
 import { FixScreen } from "./fix.js";
-import { useStoreState } from "./hooks.js";
+import { HelperDownloadsScreen } from "./helpers.js";
+import { useHelperAnswer, useStoreState } from "./hooks.js";
 import { layoutHome, minHomeRows, sessionRows } from "./layout.js";
-import { KEY_ITEMS, MENU_ITEMS } from "./menu.js";
+import { LimitsScreen } from "./limits.js";
+import { HELPER_SETTINGS, KEY_ITEMS, menuItems } from "./menu.js";
 import { WorkerModelsScreen } from "./models.js";
+import { NeedDialog } from "./need-dialog.js";
 import { PeekDialog } from "./peek-dialog.js";
 import { ActivityList, DetailBody, FLASH_MS, type Flash, sessionColumns } from "./sessions.js";
+import { type HelperTool, StartHelperScreen } from "./start.js";
 import { UninstallScreen } from "./uninstall.js";
-import { clock, needsYou, problemLine, problemsOf, reasonOf, wasDenied } from "./util.js";
+import { UpdateScreen } from "./update.js";
+import {
+  clock,
+  limitBannerText,
+  needsYou,
+  problemLine,
+  problemsOf,
+  reasonOf,
+  wasDenied,
+} from "./util.js";
 
 export interface HomeProps {
   store: Store;
@@ -91,12 +110,13 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
   }, [message]);
 
   const all = state.sessions;
+  const nowMs = store.now?.() ?? Date.now();
   const tableRows = sessionRows(all);
   const ordered = tableRows.flatMap((r) => (r.kind === "session" ? [r.session] : []));
   const sel = ordered.find((s) => s.id === selId) ?? ordered[0];
-  const selIdx = sel ? ordered.indexOf(sel) : -1;
+  const liveSel = useLive(sel?.id);
+  const answer = useHelperAnswer(store, sel);
   const problems = problemsOf(state.setup);
-  const lead = all.find((s) => s.isOrchestrator);
 
   /* ---------- dialogs ---------- */
 
@@ -147,31 +167,47 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
     return true;
   };
 
-  const startLead = (back = false): boolean => {
+  /** Answer the oldest thing the selected session waits on you for. */
+  const startAnswer = (back = false): boolean => {
     const who = target();
     if (!who) return false;
     const label = sessionLabel(who, all);
-    if (who.isOrchestrator) {
-      say(`${label} is already in charge.`, "info");
+    const needs = who.needsYou ?? [];
+    const first = needs[0];
+    if (!first && who.waitingForYou) {
+      say(
+        `${label} is waiting for you on ${who.deviceName ?? "that computer"}. Answer it there.`,
+        "info",
+      );
       return false;
     }
-    if (who.remote) {
-      say("That one's on another computer. Pick one here.", "warn");
+    if (!first) {
+      say(`${label} isn't waiting on you.`, "info");
       return false;
     }
     dialog.push(
-      <DialogConfirm
-        message={`Make ${sessionTitle(who)} the lead?`}
-        detail="The lead hands out the work to the others."
-        defaultNo
-        onYes={() => {
-          actions.setLead(who.id).then(
-            () => say(`${label} is in charge now.`),
-            (e: unknown) => say(reasonOf(e), "error"),
-          );
+      <NeedDialog
+        who={sessionTitle(who)}
+        need={first}
+        more={needs.length - 1}
+        live={{ store, sessionId: who.id }}
+        onGone={(why) =>
+          say(
+            why === "expired" ? `${label} stopped waiting.` : `${label} isn't waiting on you now.`,
+            "info",
+          )
+        }
+        {...(who.remote ? { elsewhere: who.deviceName ?? "that computer" } : {})}
+        onAnswer={async (answer) => {
+          try {
+            await actions.answerNeed(who.id, first.id, answer);
+          } catch (e) {
+            return reasonOf(e, "That did not send. Try again.");
+          }
+          say(`Answered ${label}.`);
         }}
       />,
-      { title: "Put in charge", size: "small", back },
+      { title: "Needs you", size: "medium", back },
     );
     return true;
   };
@@ -193,7 +229,7 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
           const now = still(who.id, label);
           if (!now || name === now.name) return;
           if (!SESSION_NAME_PATTERN.test(name)) {
-            return "Use lowercase letters, numbers, dots or dashes.";
+            return "Use lowercase letters, numbers, dots, dashes or @.";
           }
           try {
             await actions.rename(now.id, name);
@@ -217,7 +253,11 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
     }
     dialog.push(
       <DialogConfirm
-        message={`Remove ${who.name} from the list?`}
+        message={
+          who.status === "offline"
+            ? `Remove ${who.name} from the list?`
+            : `${who.name} is still running. It will come back when it next checks in. Remove it anyway?`
+        }
         detail="Its unread messages go too."
         yes="Remove"
         no="Keep"
@@ -234,9 +274,146 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
     return true;
   };
 
+  const openDownloads = (): void =>
+    open(
+      <HelperDownloadsScreen
+        actions={actions}
+        onBack={goBack}
+        onSaved={(on) => {
+          done();
+          void actions.refreshSetup();
+          say(
+            on ? "Conveno will download helper add-ons when needed." : "Helper downloads are off.",
+          );
+        }}
+        onFailed={(e) => {
+          done();
+          say(reasonOf(e, "That did not save."), "error");
+        }}
+      />,
+      "Helper downloads",
+      "medium",
+    );
+
+  /** Tools that are set up here and can run in the background. */
+  const helperTools = (): HelperTool[] =>
+    (state.setup?.clis ?? []).flatMap((c) =>
+      c.chosen !== false && c.status === "ready" && SPAWN_TABLE[c.cli]?.acp
+        ? [{ cli: c.cli, name: c.label, ...(c.helperBlock ? { blocked: c.helperBlock } : {}) }]
+        : [],
+    );
+
+  const startHelper = (back = false): boolean => {
+    const tools = helperTools();
+    if (tools.length === 0) {
+      say("No tool is ready to run a helper yet. Try Your tools (press c).", "warn");
+      return false;
+    }
+    dialog.push(
+      <StartHelperScreen
+        actions={actions}
+        tools={tools}
+        windows={actions.canOpenWindow()}
+        onOpenDownloads={openDownloads}
+        onBack={goBack}
+        onStarted={(label, name) => {
+          done();
+          say(`Started ${name ?? label}. It shows up on the list soon.`);
+        }}
+      />,
+      { title: "Start a helper", size: "large", dismissable: false, label: "esc back", back },
+    );
+    return true;
+  };
+
+  const startUpdate = (back = false): boolean => {
+    dialog.push(<UpdateScreen actions={actions} update={state.update} onBack={goBack} />, {
+      title: "Update Conveno",
+      size: "medium",
+      dismissable: false,
+      label: "esc back",
+      back,
+    });
+    return true;
+  };
+
+  const startStop = (back = false): boolean => {
+    const who = target();
+    if (!who) return false;
+    if (who.remote) {
+      say("That one's on another computer. Stop it there.", "warn");
+      return false;
+    }
+    if (!who.helper) {
+      say(
+        "That one runs in its own window. Close the window to stop it, or use x to remove it.",
+        "warn",
+      );
+      return false;
+    }
+    dialog.push(
+      <DialogConfirm
+        message={`Stop ${who.name}?`}
+        detail="It ends what it is doing and goes offline. You can start another one any time."
+        yes="Stop it"
+        no="Keep it"
+        defaultNo
+        onYes={() => {
+          say(`Stopping ${who.name}…`, "info");
+          actions.stop(who.id).then(
+            () => say(`Stopped ${who.name}.`),
+            (e: unknown) => say(reasonOf(e, "That did not stop."), "error"),
+          );
+        }}
+      />,
+      { title: "Stop", size: "small", back },
+    );
+    return true;
+  };
+
+  // Helper access, Helper models and Helper downloads. Each opens over this; Esc comes back here.
+  const openHelperSettings = (back = false): void => {
+    dialog.push(
+      <DialogSelect
+        items={HELPER_SETTINGS}
+        filter={false}
+        closeOnSelect={false}
+        onSelect={(id) => pick(id)}
+      />,
+      { title: "Helper settings", size: "small", back },
+    );
+  };
+
+  const startCheck = (back = false): void => {
+    dialog.push(
+      <CheckupScreen
+        actions={actions}
+        onBack={goBack}
+        onSetUp={() => {
+          dialog.clear();
+          onSetup();
+        }}
+        onFix={(list, after) =>
+          open(
+            <FixScreen
+              problems={list}
+              actions={actions}
+              onBack={() => {
+                goBack();
+                after();
+              }}
+            />,
+            "Fix",
+          )
+        }
+      />,
+      { title: "Your tools", size: "large", dismissable: false, label: "esc back", back },
+    );
+  };
+
   const startFix = (): void => {
     if (problems.length === 0) {
-      say("Everything is in order.", "info");
+      say("Nothing here needs a fix. Press c to check your setup.", "info");
       return;
     }
     open(<FixScreen problems={problems} actions={actions} onBack={goBack} />, "Fix");
@@ -259,16 +436,20 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
           say(reasonOf(e, "That did not save."), "error");
         }}
       />,
-      "Worker models",
+      "Helper models",
     );
   };
 
   /** Does what a menu or key list row says. True when that opened a dialog. */
   const pick = (id: string, back = false): boolean => {
+    if (id === "answer") return startAnswer(back);
     if (id === "send") return startMessage(target(), back);
-    if (id === "lead") return startLead(back);
+    if (id === "enter") return openEnter(target());
     if (id === "rename") return startRename(back);
     if (id === "remove") return startRemove(back);
+    if (id === "start") return startHelper(back);
+    if (id === "stop") return startStop(back);
+    if (id === "update") return startUpdate(back);
     if (id === "activity") return openActivity(back);
     if (id === "peek") return openPeek(back);
     if (id === "computers")
@@ -282,16 +463,39 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
           onBack={goBack}
           onSaved={(c) => {
             done();
-            say(`Workers now get ${c.access} access.`);
+            say(`Helpers now get ${c.access} access.`);
           }}
           onFailed={(e) => {
             done();
             say(reasonOf(e, "That did not save."), "error");
           }}
         />,
-        "Worker access",
+        "Helper access",
+      );
+    else if (id === "limits")
+      open(
+        <LimitsScreen
+          actions={actions}
+          onBack={goBack}
+          onSaved={(c) => {
+            done();
+            say(
+              c.turns === 0 && c.hops === 0
+                ? "Limits saved. Sessions are not paused by a limit."
+                : "Limits saved.",
+            );
+          }}
+          onFailed={(e) => {
+            done();
+            say(reasonOf(e, "That did not save."), "error");
+          }}
+        />,
+        "Limits",
       );
     else if (id === "models") models();
+    else if (id === "check") startCheck(back);
+    else if (id === "helpers") openHelperSettings(back);
+    else if (id === "downloads") openDownloads();
     else if (id === "uninstall")
       dialog.push(
         <DialogConfirm
@@ -317,7 +521,6 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
       if (id === "fix") startFix();
       else if (id === "menu") openMenu();
       else if (id === "keys") openKeys();
-      else if (id === "setup") onSetup();
       else if (id === "quit") onQuit();
       return false;
     }
@@ -327,14 +530,19 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
   // A dialog picked from the menu opens over it, so Esc and Back come back to the menu (with its
   // filter). Anything else closes the menu first.
   const OVER_MENU = new Set([
+    "answer",
     "send",
+    "enter",
     "peek",
-    "lead",
     "rename",
     "remove",
+    "start",
+    "stop",
+    "update",
+    "check",
+    "helpers",
+    "limits",
     "activity",
-    "workers",
-    "models",
     "computers",
     "account",
     "uninstall",
@@ -349,17 +557,24 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
   function openMenu(): void {
     dialog.push(
       <DialogSelect
-        // With the detail docked on the right, "Show details" has nothing to open.
-        items={MENU_ITEMS.filter((m) => !(docked && m.id === "peek")).map((m) => ({
-          id: m.id,
-          label: m.label,
-          ...(m.hint ? { hint: m.hint } : {}),
-        }))}
+        items={menuItems({
+          ...(sel
+            ? {
+                session: {
+                  remote: !!sel.remote,
+                  helper: !!sel.helper,
+                  needs: (sel.needsYou?.length ?? 0) > 0,
+                },
+              }
+            : {}),
+          docked,
+          update: !!state.update && !state.update.installed,
+        })}
         onSelect={fromMenu}
         closeOnSelect={false}
         placeholder="Type to narrow the list"
       />,
-      { title: "What would you like to do?", size: "medium" },
+      { title: "What would you like to do?", size: "large" },
     );
   }
 
@@ -375,14 +590,32 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
           const now = sessionRows(store.getState().sessions).flatMap((r) =>
             r.kind === "session" ? [r.session] : [],
           );
-          const next = now[now.findIndex((s) => s.id === from.id) + by];
+          // From the selection as the last key left it: several keys can arrive before a render.
+          const at = now.findIndex((s) => s.id === (liveSel.get() ?? from.id));
+          const next = now[at + by];
           if (!next) return;
+          liveSel.set(next.id);
           setSelId(next.id);
           openPeek(back, next, dialog.replace);
         }}
         onMessage={() => startMessage(still(from.id, sessionLabel(from, all)))}
       />,
-      { title: sessionLabel(from, store.getState().sessions), size: "medium", back },
+      { title: sessionLabel(from, store.getState().sessions), size: "medium", back, keepRows: 2 },
+    );
+    return true;
+  }
+
+  /** Enter: a helper shows its whole last answer, any other session takes a message. */
+  function openEnter(who: typeof sel): boolean {
+    if (!who) return startMessage(target());
+    if (!who.helper || who.remote) return startMessage(who);
+    dialog.push(
+      <AnswerDialog
+        store={store}
+        id={who.id}
+        onMessage={() => startMessage(still(who.id, sessionLabel(who, all)))}
+      />,
+      { title: sessionLabel(who, store.getState().sessions), size: "large" },
     );
     return true;
   }
@@ -396,14 +629,20 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
     dialog.push(<DialogSelect items={KEY_ITEMS} filter={false} onSelect={(id) => pick(id)} />, {
       title: "All the keys",
       size: "medium",
+      keepRows: 2,
     });
   }
 
   /* ---------- keys ---------- */
 
-  const move = (to: number): void => {
-    const next = ordered[Math.max(0, Math.min(ordered.length - 1, to))];
-    if (next) setSelId(next.id);
+  // Several keys can arrive before a render, so step from the selection the last key left.
+  const move = (by: number): void => {
+    const from = ordered.findIndex((s) => s.id === liveSel.get());
+    const next = ordered[Math.max(0, Math.min(ordered.length - 1, Math.max(from, 0) + by))];
+    if (next) {
+      liveSel.set(next.id);
+      setSelId(next.id);
+    }
   };
 
   useInput((input, key) => {
@@ -414,14 +653,19 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
   useKeys((input, key) => {
     if (key.ctrl && input === "p") return openMenu();
     if (key.ctrl) return;
-    if (key.upArrow) return move(selIdx - 1);
-    if (key.downArrow) return move(selIdx + 1);
-    if (key.return || input === "m") return startMessage(target());
+    if (key.upArrow) return move(-1);
+    if (key.downArrow) return move(1);
+    if (key.return) return openEnter(target());
+    if (input === "m") return startMessage(target());
     if (input === " ") return openPeek();
+    if (input === "y") return void startAnswer();
     if (input === "a") return openActivity();
-    if (input === "l") return startLead();
     if (input === "r") return startRename();
     if (input === "x") return startRemove();
+    if (input === "n") return startHelper();
+    if (input === "s") return startStop();
+    if (input === "u") return startUpdate();
+    if (input === "c") return startCheck();
     if (input === "f") return startFix();
     if (input === "/") return openMenu();
     if (input === "?") return openKeys();
@@ -443,7 +687,18 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
   const width = columns - 2;
   const heads = breakpoint !== "narrow";
   const empty = all.length === 0;
-  const lay = layoutHome(width, rows, breakpoint, empty ? 2 : tableRows.length + (heads ? 1 : 0));
+  // A limit stopped a session: the person hears it plainly, whoever is looking.
+  const limited = all.find((x) => x.wakeStopped && x.wakeStopped.reason !== "quick_wakes");
+  const limitText = limited ? `${k.ascii ? "!" : "▲"} ${limitBannerText(limited, all)}` : "";
+  const bannerLines = limited ? wrapRows(limitText, width) : [];
+  const bannerRows = bannerLines.length;
+  const lay = layoutHome(
+    width,
+    rows,
+    breakpoint,
+    empty ? 2 : tableRows.length + (heads ? 1 : 0),
+    (toast ? toastRows(toast.text, width) : 1) + bannerRows,
+  );
   const showActivity = lay.activityH > 0;
   const sessIn = boxInner(lay.mainW, lay.sessionsH, lay.boxed);
   const actIn = boxInner(lay.mainW, lay.activityH, lay.boxed);
@@ -461,34 +716,52 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
   const middle =
     state.connection === "daemon-down"
       ? "reconnecting…"
-      : state.connection === "connecting"
-        ? "connecting…"
-        : state.connection === "error"
-          ? "can't reach Conveno"
-          : relay === "connected"
-            ? "running · other computers connected"
-            : relay === "connecting" || relay === "disconnected"
-              ? "running · reaching other computers…"
-              : relay === "upgrade_required"
-                ? "running · update Conveno to reach other computers"
-                : "running";
+      : state.connection === "stopped"
+        ? "stopped · run conveno setup to start it"
+        : state.connection === "connecting"
+          ? "connecting…"
+          : state.connection === "error"
+            ? "can't reach Conveno"
+            : relay === "connected"
+              ? "running · other computers connected"
+              : relay === "connecting" || relay === "disconnected"
+                ? "running · reaching other computers…"
+                : relay === "upgrade_required"
+                  ? "running · update Conveno to reach other computers"
+                  : relay === "device_limit"
+                    ? "running · computer limit reached"
+                    : "running";
 
+  // At 80 columns the list fits down to "n new helper"; lower priorities go first (see DESIGN.md).
+  const update = state.update && !state.update.installed ? state.update : undefined;
+  const updateKey: KeyHint[] = update ? [{ k: "u", label: "update", send: "u", priority: 11 }] : [];
   const keys: KeyHint[] = empty
     ? [
         { k: "a", label: "activity", send: "a", priority: 4 },
-        { k: "/", label: "menu", send: "/", priority: 5 },
+        { k: "n", label: "new helper", send: "n", priority: 8 },
+        ...updateKey,
+        { k: "/", label: "menu", send: "/", priority: 10 },
         { k: "?", label: "keys", send: "?" },
         { k: "q", label: "quit", send: "q", priority: 1 },
       ]
     : [
         { k: "↑↓", label: "move", priority: 6 },
-        { k: "enter", label: "message", send: "\r", priority: 9 },
+        sel?.helper && !sel.remote
+          ? { k: "enter", label: "last answer", send: "\r", priority: 9 }
+          : { k: "enter", label: "message", send: "\r", priority: 9 },
+        ...(sel?.helper && !sel.remote
+          ? [{ k: "m", label: "message", send: "m", priority: 4 }]
+          : []),
+        ...((sel?.needsYou?.length ?? 0) > 0
+          ? [{ k: "y", label: "answer", send: "y", priority: 10 }]
+          : []),
         { k: "a", label: "activity", send: "a", priority: showActivity ? 5 : 7 },
         ...(docked ? [] : [{ k: "space", label: "peek", send: " ", priority: 7 }]),
-        { k: "l", label: "lead", send: "l", priority: 4 },
         { k: "r", label: "rename", send: "r", priority: 3 },
+        { k: "n", label: "new helper", send: "n", priority: 8 },
         { k: "x", label: "remove", send: "x", priority: 2 },
         ...(problems.length > 0 ? [{ k: "f", label: "fix", send: "f", priority: 8 }] : []),
+        ...updateKey,
         { k: "/", label: "menu", send: "/", priority: 10 },
         { k: "?", label: "keys", send: "?" },
         { k: "q", label: "quit", send: "q", priority: 1 },
@@ -502,13 +775,23 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
       <Text wrap="truncate" {...strong(k)} {...k.ink}>
         {cut("No AI tools open yet.", sessIn.width, k.ascii)}
       </Text>
-      <Text wrap="truncate" {...k.quiet}>
-        {cut("Open any connected tool and it shows up here.", sessIn.width, k.ascii)}
-      </Text>
+      {wrapRows("Open any connected tool and it shows up here.", sessIn.width)
+        .slice(0, Math.max(1, sessIn.height - 1))
+        .map((row) => (
+          <Text key={row} wrap="truncate" {...k.quiet}>
+            {row}
+          </Text>
+        ))}
     </Box>
   ) : (
     <Table
-      columns={sessionColumns({ ascii: k.ascii, compact: width < 80, flash, rows: tableRows })}
+      columns={sessionColumns({
+        ascii: k.ascii,
+        compact: width < 80,
+        flash,
+        rows: tableRows,
+        now: nowMs,
+      })}
       rows={tableRows}
       width={sessIn.width}
       height={sessIn.height}
@@ -524,7 +807,7 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
         const r = tableRows[i];
         if (r?.kind === "session") {
           setSelId(r.session.id);
-          startMessage(r.session);
+          openEnter(r.session);
         }
       }}
     />
@@ -548,10 +831,17 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
         {cut(`${k.ascii ? "!" : "▲"} ${problemLine(problems)}`, width, k.ascii)}
       </Text>
     );
-  } else if (!lead && !empty) {
+  } else if (state.update) {
+    const u = state.update;
     status = (
-      <Text wrap="truncate" {...k.quiet}>
-        {cut("No one's in charge. Press l to pick one.", width, k.ascii)}
+      <Text wrap="truncate" {...tint(k.c.entry)}>
+        {cut(
+          u.installed
+            ? `Conveno ${u.latest} is installed. Restart Conveno to use it.`
+            : `Conveno ${u.latest} is out. Press u to update.`,
+          width,
+          k.ascii,
+        )}
       </Text>
     );
   } else if (!showActivity && state.activity.length > 0) {
@@ -570,7 +860,18 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
 
   return (
     <Box width={columns} height={rows} flexDirection="column" paddingX={1}>
-      <HeaderBar width={width} middle={middle} counts={counts} />
+      {/* Stopped by an uninstall: the counts are old news, and the way back has to show. */}
+      <HeaderBar
+        width={width}
+        middle={middle}
+        counts={state.connection === "stopped" ? [] : counts}
+      />
+      {bannerLines.map((row, i) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: wrapped lines of two notices
+        <Text key={`${i}:${row}`} wrap="truncate" {...tint(k.c.warn)}>
+          {row}
+        </Text>
+      ))}
       <Box height={bodyH} width={width}>
         <Box flexDirection="column" width={lay.mainW} flexShrink={0}>
           <TitledBox
@@ -600,8 +901,10 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
               {sel ? (
                 <DetailBody
                   session={sel}
+                  answer={answer}
                   all={all}
                   activity={state.activity}
+                  now={nowMs}
                   width={boxInner(lay.detailW, bodyH).width}
                   height={boxInner(lay.detailW, bodyH).height}
                 />

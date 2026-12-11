@@ -1,7 +1,10 @@
+import { existsSync } from "node:fs";
+import { dirname } from "node:path";
 import type { CliKind } from "@conveno/protocol";
 import type { ConvenoClient } from "./client.js";
 import { CLIS, cliDescriptor } from "./clis/index.js";
 import type { Launcher } from "./launcher.js";
+import type { TurnEndNote } from "./turn-spool.js";
 import type { DaemonWake } from "./waker.js";
 
 /**
@@ -52,8 +55,22 @@ export interface ConfigChange {
    * many folders, stopping at the first one that is not empty.
    */
   pruneEmptyDir?: true | number;
+  /**
+   * Uninstall only: apply this change even when no setup wrote the file, because the CLI itself
+   * wrote Conveno's entry there (Antigravity enables our plugin in its config.json on first start).
+   */
+  strayEntry?: true;
   /** POSIX file mode for the written file (such as 0o755 for a script). Absent: keep the file's mode, or 0o644. */
   mode?: number;
+}
+
+/**
+ * `pruneEmptyDir` for a file Conveno writes into a folder that is not there yet, so uninstall
+ * takes the folder away again once it is empty. A folder that already exists is not Conveno's:
+ * nothing is set for it. Call it while planning, before anything is written.
+ */
+export function pruneIfNew(file: string): { pruneEmptyDir: true } | Record<string, never> {
+  return existsSync(dirname(file)) ? {} : { pruneEmptyDir: true };
 }
 
 export interface Detection {
@@ -115,6 +132,17 @@ export interface HookContext {
    */
   turnStart?: boolean;
   /**
+   * Re-arm only: a hook that keeps a conversation armed binds only a session that already holds
+   * `nativeId`, and never moves a window (an idle window on its home screen) to it.
+   */
+  holderOnly?: boolean;
+  /**
+   * The process id of the window the hook speaks for (OpenCode's terminal app). With it the hook
+   * finds the window's own session (`session.window`) instead of going by the host pid and folder,
+   * so two windows in one folder stay apart. Unset elsewhere.
+   */
+  windowPid?: number;
+  /**
    * The CLI whose hook this is (`conveno hook <cli> ...`). A CLI can load another CLI's hook file:
    * Grok reads `~/.claude/settings.json`, so Claude's hooks run inside Grok sessions. When the
    * session that owns `hostPid` is of another CLI, the hook delivers nothing and leaves its
@@ -129,6 +157,12 @@ export interface HookContext {
    * listeners, which have no such limit.
    */
   deadline?: number;
+  /**
+   * Starts `conveno <args>` as a background process that outlives this hook (its own session, no
+   * terminal). For a hook that must leave something running, such as Grok's window listener. Unset
+   * when the runner cannot (tests).
+   */
+  startBackground?: (args: string[]) => void;
 }
 
 /**
@@ -181,6 +215,13 @@ export interface OptionalSetup {
   applyWrites?(env: AdapterEnv): { paths: string[]; note: string };
 }
 
+/** One `conveno doctor` warning: what is wrong, how to fix it, and optionally why it matters. */
+export interface DoctorWarning {
+  what: string;
+  fix: string;
+  why?: string;
+}
+
 export interface Adapter {
   cli: CliKind;
   displayName: string;
@@ -192,6 +233,10 @@ export interface Adapter {
   optional?: readonly OptionalSetup[];
   /** Plain lines `conveno doctor` prints under this CLI, such as a one-time approval it asks for. */
   doctorNotes?(env: AdapterEnv): Promise<string[]>;
+  /** `conveno doctor`'s table note for a CLI that wakes idle sessions: how it does it. */
+  wakeNote?(env: AdapterEnv, detection: Detection): Promise<string | undefined>;
+  /** Warnings `conveno doctor` prints and counts for this CLI: something keeps a part from working. */
+  doctorWarnings?(env: AdapterEnv): Promise<DoctorWarning[]>;
   /**
    * `baseline` is the files as they were before the install, when `conveno uninstall` still has
    * the backup. Without it an emptied list or object is taken to be Conveno's and goes.
@@ -199,15 +244,44 @@ export interface Adapter {
   uninstallPlan(env: AdapterEnv, baseline?: Baseline): Promise<ConfigChange[]>;
   hook(event: string, input: unknown, ctx: HookContext): Promise<HookOutput>;
   /**
+   * What an end-of-turn event reports (the conversation, how it ended, the final answer), read off
+   * the hook's input alone. `conveno hook` keeps it on disk until the daemon has taken the turn
+   * end, so a daemon that is frozen, restarting or too slow does not lose the result and leave the
+   * session "working". Undefined: this event is not a turn end, or the input names no conversation.
+   */
+  turnEnd?(event: string, input: unknown): TurnEndNote | undefined;
+  /**
    * Called instead of `hook` when no session of this CLI is online (its MCP server may not have
    * registered yet). Prints nothing; best effort, it must not throw or take long.
    */
   hookWithoutSession?(event: string, input: unknown): Promise<void>;
   /**
+   * Called instead of `hook` when the daemon cannot be reached (a first window after boot starts
+   * before the daemon: it starts with the CLI's MCP server). A hook never starts the daemon. Only
+   * for what must not wait for it, such as starting a background listener. Prints nothing; best
+   * effort, it must not throw or take long.
+   */
+  hookWithoutDaemon?(
+    event: string,
+    input: unknown,
+    ctx: Pick<HookContext, "startBackground">,
+  ): Promise<void>;
+  /**
    * Hook events that are long-lived listeners, run by `conveno hook` without the 2 s budget
    * (they wait for a message, then exit). Empty or absent: none.
    */
   listenEvents?: readonly string[];
+  /**
+   * Hook events that may wait for the person (Claude Code's PermissionRequest): `conveno hook` gives
+   * them no 2 s budget and prints what they return on stdout, exit 0.
+   */
+  waitEvents?: readonly string[];
+  /**
+   * How long `conveno hook` lets this event run, in ms, when it is more than the usual 2 s (an
+   * Antigravity `PreToolUse` that waits for an answer from Conveno's screen). Absent or
+   * `undefined`: the usual budget. It must stay under the timeout the CLI's hook file sets.
+   */
+  hookBudgetMs?(event: string): number | undefined;
   /**
    * What delivery this adapter sets up for the detected CLI once `plan` is empty. Absent: only
    * what `deliveryTier` says.

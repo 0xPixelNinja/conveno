@@ -9,6 +9,7 @@ import { Box, type DOMElement, Text } from "ink";
 import { useRef } from "react";
 import { useClick } from "../ui.js";
 import { useKeys } from "./layer.js";
+import { useLive } from "./live.js";
 import { strong, tint, useKit } from "./util.js";
 
 interface ButtonItem {
@@ -30,7 +31,7 @@ function Button({ label, on, onClick }: { label: string; on: boolean; onClick: (
   const ref = useRef<DOMElement>(null);
   useClick(ref, onClick);
   return (
-    <Box ref={ref}>
+    <Box ref={ref} flexShrink={0}>
       <Text {...(on ? { ...tint(k.c.entry), ...strong(k) } : k.ink)}>
         {on ? `[ ${label} ]` : `  ${label}  `}
       </Text>
@@ -40,22 +41,29 @@ function Button({ label, on, onClick }: { label: string; on: boolean; onClick: (
 
 export function Buttons({ items, value, onChange, onSubmit, isActive = true }: ButtonsProps) {
   const index = items.findIndex((i) => i.id === value);
+  const live = useLive(index);
   const go = (to: number): void => {
     const n = items.length;
-    const next = items[((to % n) + n) % n];
-    if (next) onChange(next.id);
+    const i = ((to % n) + n) % n;
+    const next = items[i];
+    if (next) {
+      live.set(i);
+      onChange(next.id);
+    }
   };
   useKeys(
     (_input, key) => {
       if (items.length === 0) return;
-      if (key.rightArrow || (key.tab && !key.shift)) go(index + 1);
-      else if (key.leftArrow || (key.tab && key.shift)) go(index - 1);
-      else if (key.return && index >= 0) onSubmit(items[index]?.id ?? value);
+      const at = live.get();
+      if (key.rightArrow || (key.tab && !key.shift)) go(at + 1);
+      else if (key.leftArrow || (key.tab && key.shift)) go(at - 1);
+      else if (key.return && at >= 0) onSubmit(items[at]?.id ?? value);
     },
     { isActive },
   );
+  // In a narrow window the buttons go onto more rows, each one whole.
   return (
-    <Box>
+    <Box flexWrap="wrap">
       {items.map((item, i) => (
         <Button
           key={item.id}

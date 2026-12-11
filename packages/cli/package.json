@@ -1,6 +1,6 @@
 {
   "name": "@conveno/cli",
-  "version": "0.2.0",
+  "version": "0.2.6-rc.7",
   "description": "Connect AI coding CLI sessions so they can message each other.",
   "license": "Apache-2.0",
   "repository": {
@@ -20,7 +20,11 @@
     "mcp",
     "claude-code",
     "codex",
-    "opencode"
+    "opencode",
+    "antigravity",
+    "grok",
+    "multi-agent",
+    "model-context-protocol"
   ],
   "type": "module",
   "bin": {
@@ -44,12 +48,14 @@
     "test": "vitest run",
     "kit-preview": "tsdown -c false scripts/kit-preview.tsx -d node_modules/.kit-preview --platform node --target node24 --no-dts --clean && node node_modules/.kit-preview/kit-preview.js",
     "onboarding-preview": "tsdown -c false scripts/onboarding-preview.tsx -d node_modules/.onboarding-preview --platform node --target node24 --no-dts --clean && node node_modules/.onboarding-preview/onboarding-preview.js",
+    "computers-preview": "tsdown -c false scripts/computers-preview.tsx -d node_modules/.computers-preview --platform node --target node24 --no-dts --clean && node node_modules/.computers-preview/computers-preview.js",
     "home-preview": "tsdown -c false scripts/home-preview.tsx -d node_modules/.home-preview --platform node --target node24 --no-dts --clean && node node_modules/.home-preview/home-preview.js",
+    "fit-audit": "tsdown --no-config scripts/fit-audit.tsx -d node_modules/.fit-audit --platform node --target node24 --no-dts --clean && node node_modules/.fit-audit/fit-audit.mjs",
     "prepack": "node ../../scripts/copy-legal.mjs"
   },
   "dependencies": {
     "@agentclientprotocol/sdk": "2.12.0",
-    "@decimalturn/toml-patch": "3.3.3",
+    "@decimalturn/toml-patch": "3.3.5",
     "@modelcontextprotocol/sdk": "1.32.2",
     "@noble/ciphers": "2.4.0",
     "@noble/curves": "2.4.0",
@@ -74,7 +80,7 @@
     "@conveno/daemon": "workspace:*",
     "@conveno/mcp": "workspace:*",
     "@conveno/protocol": "workspace:*",
-    "@types/react": "19.3.0",
+    "@types/react": "19.3.3",
     "ink-testing-library": "4.0.0"
   }
 }

@@ -1,6 +1,6 @@
 import { claudeAdapter } from "@conveno/adapter-claude";
 import { codexAdapter } from "@conveno/adapter-codex";
-import { type ConvenoClient, NOT_FROM_USER_NOTICE } from "@conveno/core";
+import { type ConvenoClient, peerNotice } from "@conveno/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   cliClient,
@@ -59,7 +59,7 @@ describe("hook path with real host pids", () => {
     expect(json.hookSpecificOutput.hookEventName).toBe("UserPromptSubmit");
     const ctx = json.hookSpecificOutput.additionalContext;
     expect(ctx).toContain("[conveno] 2 new messages from other sessions");
-    expect(ctx).toContain(NOT_FROM_USER_NOTICE);
+    expect(ctx).toContain(peerNotice(nameOf((await sender.call("whoami")).text)));
     expect(ctx).toContain("hook me, first");
     expect(ctx.indexOf("hook me, second")).toBeLessThan(ctx.indexOf("hook me, first"));
 
@@ -95,7 +95,9 @@ describe("hook path with real host pids", () => {
     const json = JSON.parse(out.stdout) as HookJson;
     expect(json.hookSpecificOutput.hookEventName).toBe("SessionStart");
     expect(json.hookSpecificOutput.additionalContext).toContain("hello codex");
-    expect(json.hookSpecificOutput.additionalContext).toContain(NOT_FROM_USER_NOTICE);
+    expect(json.hookSpecificOutput.additionalContext).toContain(
+      peerNotice(nameOf((await sender.call("whoami")).text)),
+    );
 
     const again = await codexAdapter.hook(
       "UserPromptSubmit",

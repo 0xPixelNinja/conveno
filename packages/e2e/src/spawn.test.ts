@@ -49,7 +49,7 @@ describe("conveno spawn against the real daemon", () => {
   let bin: string;
   let work: string;
   let env: Record<string, string>;
-  let orchestrator: FakeSession | undefined;
+  let starter: FakeSession | undefined;
   const hostPids: number[] = [];
 
   /** Run the built `conveno` with the fake `claude` first on PATH. Stdin is not a terminal. */
@@ -94,21 +94,21 @@ describe("conveno spawn against the real daemon", () => {
         // Already gone.
       }
     }
-    await orchestrator?.close();
+    await starter?.close();
     await daemon?.stop();
     if (t) await removeEnv(t);
   });
 
   it("refuses a spawn_session folder outside the home folder", async () => {
-    orchestrator = await startFakeSession(t, "codex", work, { PATH: env.PATH ?? "" });
-    const outside = await orchestrator.call("spawn_session", {
+    starter = await startFakeSession(t, "codex", work, { PATH: env.PATH ?? "" });
+    const outside = await starter.call("spawn_session", {
       cli: "claude",
       cwd: t.root,
       task: "x",
     });
     expect(outside.isError).toBe(true);
     expect(outside.text).toContain("outside your home folder");
-    expect(nameOf((await orchestrator.call("whoami")).text)).not.toBe("");
+    expect(nameOf((await starter.call("whoami")).text)).not.toBe("");
   });
 
   const hasTmux = ((): boolean => {
@@ -141,22 +141,22 @@ describe("conveno spawn against the real daemon", () => {
         "--cwd",
         work,
         "--name",
-        "tmux-worker",
+        "tmux-helper",
         "--task",
         "do the thing",
         "--yes",
       );
       expect(ran.code, ran.err).toBe(0);
-      expect(ran.out).toContain("Started tmux-worker");
+      expect(ran.out).toContain("Started tmux-helper");
       expect(ran.out).toContain("tmux");
-      const s = (await sessions()).find((x) => x.name === "tmux-worker");
+      const s = (await sessions()).find((x) => x.name === "tmux-helper");
       expect(s).toBeDefined();
       if (s?.hostPid) hostPids.push(s.hostPid);
       // Interactive form: the task is the positional prompt, and the launch file is gone.
       const got = JSON.parse(readFileSync(argsOut, "utf8")) as { args: string[]; cwd: string };
       expect(got.args).toEqual(["do the thing"]);
-      expect(tmux("list-windows", "-F", "#{window_name}")).toContain("tmux-worker");
-      expect(existsSync(join(t.dataDir, "spawn", "launch", "tmux-worker.json"))).toBe(false);
+      expect(tmux("list-windows", "-F", "#{window_name}")).toContain("tmux-helper");
+      expect(existsSync(join(t.dataDir, "spawn", "launch", "tmux-helper.json"))).toBe(false);
     } finally {
       try {
         tmux("kill-server");
@@ -184,7 +184,7 @@ describe("conveno spawn against the real daemon", () => {
       "--yes",
     );
     expect(missing.code).toBe(1);
-    expect(missing.err).toContain("Grok is not installed");
+    expect(missing.err).toContain("Grok Build is not installed");
 
     const unknown = await conveno({}, "spawn", "bash", "--yes");
     expect(unknown.code).toBe(2);

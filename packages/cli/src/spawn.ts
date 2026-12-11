@@ -10,6 +10,7 @@ import {
   SpawnError,
   spawnSession,
   WORKER_ACCESS,
+  windowBlock,
 } from "@conveno/core";
 import { COMMANDS, parseFlags } from "./args.js";
 import { adapterEnv, type Ctx, connectOpts } from "./ctx.js";
@@ -33,7 +34,7 @@ function readTaskFile(ctx: Ctx, path: string): string | number {
 }
 
 /**
- * `conveno spawn <cli> ...`: start a worker session of any CLI with a first task, and print the
+ * `conveno spawn <cli> ...`: start a helper session of any CLI with a first task, and print the
  * name it registers under.
  */
 export async function runSpawn(ctx: Ctx, argv: string[]): Promise<number> {
@@ -134,6 +135,18 @@ export async function runSpawn(ctx: Ctx, argv: string[]): Promise<number> {
     });
   }
 
+  // A window nobody can see would look like success, so say so before asking anything.
+  const noWindow = window ? windowBlock(ctx.platform, ctx.env) : undefined;
+  if (noWindow) {
+    return fail(ctx, {
+      what: "Could not start the session",
+      detail: [noWindow],
+      fix: `Run it in the background: drop ${cmd(t, "--window")}.`,
+      exit: 1,
+      ref: "e_spawn",
+    });
+  }
+
   if (!yes) {
     if (!ctx.interactive) {
       return fail(ctx, {
@@ -197,7 +210,6 @@ export async function runSpawn(ctx: Ctx, argv: string[]): Promise<number> {
     }
     if (!res.window) {
       ctx.out(`  End it with ${cmd(t, `conveno stop ${res.name}`)}.\n`);
-      if (res.adapter) ctx.out(`  ${t.paint("quiet", `Adapter: ${res.adapter}`)}\n`);
     }
     if (res.logPath) ctx.out(`  Output: ${tilde(res.logPath, ctx.home)}\n`);
     ctx.out(

@@ -10,8 +10,8 @@ The code asks for a role, never a colour. Every role has a truecolor value for d
 
 | Role | Meaning | Truecolor dark | Truecolor light | 256 dark / light | 16-colour |
 |---|---|---|---|---|---|
-| `entry` | The accent. Orchestrator dot, live tier, links, the spinner's point | `#8CA6FF` | `#2346D9` | 111 / 26 | `34` blue |
-| `stamp` | Needs the owner: waiting on a question | `#FFB547` | `#9A5700` | 215 / 130 | `33` yellow |
+| `entry` | The accent. Live tier, links, the spinner's point | `#8CA6FF` | `#2346D9` | 111 / 26 | `34` blue |
+| `stamp` | Needs the person: waiting on a question | `#FFB547` | `#9A5700` | 215 / 130 | `33` yellow |
 | `ok` | Healthy, done, answered | `#7BD88F` | `#1E7B3A` | 114 / 28 | `32` green |
 | `warn` | Works, but will bite later. Always followed by a fix | `#FFB547` | `#8A5200` | 215 / 94 | `33` yellow |
 | `error` | Failed. Always says what happened and how to fix it | `#F2777A` | `#B3202A` | 210 / 124 | `31` red |
@@ -26,8 +26,8 @@ Rules:
 - Dim (SGR 2) is not used. `quiet` is a real colour, because dim renders inconsistently.
 - Underline (SGR 4) is for URLs only.
 - `stamp` and `warn` share a hue on purpose. Context separates them: `stamp` is for waiting, `warn` is always paired with `!` and a fix line.
-- `entry` is for the orchestrator, the live tier, links, and the spinner's point (the mark's point) only; it is never used for decoration, headings, commands or the prompt. Commands are bold ink; the prompt `›` is `quiet`. Section titles are plain bold or quiet.
-- Colour is never the only carrier of meaning. Every colour sits beside a glyph or a word (`!`, `x`, `waiting`, `orchestrator`).
+- `entry` is for the live tier, links, and the spinner's point (the mark's point) only; it is never used for decoration, headings, commands or the prompt. Commands are bold ink; the prompt `›` is `quiet`. Section titles are plain bold or quiet.
+- Colour is never the only carrier of meaning. Every colour sits beside a glyph or a word (`!`, `x`, `waiting`, `helper`).
 - The version is shown in `info` (`conveno 0.1.1` in `--help`). `conveno --version` alone prints the bare version, no colour.
 - Reset (SGR 0) at the end of every coloured span and every line, so a crash never leaves the terminal tinted.
 - Background colours are never set in plain output. The full-screen app sets one: the selected-row highlight.
@@ -64,7 +64,6 @@ Glyphs come from `tokens.terminal.glyphs`; their colours from `tokens.terminal.g
 | info | `i` | `i` | `info` |
 | prompt, quoted reply | `›` | `>` | `quiet` |
 | bullet, separator | `·` | `.` | `quiet` |
-| orchestrator | `●` | `*` | `entry` |
 | busy | `●` | `*` | `ink` |
 | waiting | `◉` | `@` | `stamp` |
 | idle | `○` | `o` | `quiet` |
@@ -72,7 +71,7 @@ Glyphs come from `tokens.terminal.glyphs`; their colours from `tokens.terminal.g
 | arrow, routed to | `→` | `->` | `quiet` |
 | rule | `─` | `-` | `quiet` |
 
-Status shapes are exactly `tokens.status.shapes` (the orchestrator is a small c with a blue point in the UI, and `●` in entry followed by the word `orchestrator` in the terminal), the same five shapes the `status-*` icons and the UI chips use: busy is a filled dot (ink), idle a ring (quiet), waiting a dot inside a ring (stamp, `◉`), offline a short dash (quiet), error a two-stroke cross (error, `x`). The orchestrator is a filled blue dot and is the only blue status.
+Status shapes are exactly `tokens.status.shapes` (a helper's row ends with `helper · started by <name>`), the same five shapes the `status-*` icons and the UI chips use: busy is a filled dot (ink), idle a ring (quiet), waiting a dot inside a ring (stamp, `◉`), offline a short dash (quiet), error a two-stroke cross (error, `x`).
 
 Plain command output has no emoji, no box-drawing frames, and no vertical margin glyph. The full-screen app is the one place boxes are used (section 4). Quoted blocks are set off with a `─` rule line and a two-space indent. Truncation is plain `...`.
 
@@ -109,7 +108,7 @@ ASCII frames: `c`, `c-`, `c--`, `c---`, `c--- *`, `c--- *`. Colour: the `c` and 
 - Paths shorten the home directory to `~`. Show the exact path whenever a file will be changed.
 - Blank line between blocks. No blank line at the start. One trailing blank line is not printed.
 - Tables group by device when more than one device is paired: device name in bold, `(this device)` quiet, then its rows.
-- The orchestrator row gets a blue `●` and the word `orchestrator` at the end of the row. Other rows use the status glyph for their state (section 3): ink `●` busy, quiet `○` idle, yellow `◉` waiting, quiet `-` offline, red `x` error.
+- A helper's row ends with `helper · started by <name>`, or `helper · started by you`. Rows use the status glyph for their state (section 3): ink `●` busy, quiet `○` idle, yellow `◉` waiting, quiet `-` offline, red `x` error.
 - Counts come last: `7 ok, 1 warning, 0 problems`. Singular and plural are correct (`1 warning`).
 - Standard output holds results; warnings, errors and prompts go to stderr, so `conveno status | cat` stays clean.
 
@@ -196,7 +195,7 @@ Exit codes: `0` ok, `1` the command failed, `2` usage error or `--strict` warnin
 - Numbers have units: `10s`, `212 bytes`, `2 days`.
 - Do not say: please, simply, just, easy, magic, seamless, oops, awesome, successfully. No emoji. No exclamation marks.
 - Say "end-to-end encrypted" or "the relay sees only ciphertext". Do not say "secure" without saying how.
-- Say `orchestrator`, `handoff`, `delivery tier`, `device`, `pairing`. Do not invent synonyms.
+- Say `helper`, `handoff`, `delivery tier`, `device`, `pairing`. Do not invent synonyms.
 
 ## 7. Delivery tiers in text
 
@@ -209,7 +208,7 @@ Exit codes: `0` ok, `1` the command failed, `2` usage error or `--strict` warnin
 
 ## 8. Examples
 
-All examples are shown with colour off. Colour and bold follow sections 1 and 3: `✓` is green, `x` red, `!` yellow, `i` cyan, commands bold ink, the prompt `›` quiet, timestamps and heads quiet, the orchestrator dot and `live` blue.
+All examples are shown with colour off. Colour and bold follow sections 1 and 3: `✓` is green, `x` red, `!` yellow, `i` cyan, commands bold ink, the prompt `›` quiet, timestamps and heads quiet, `live` blue.
 
 ### `conveno init`
 
@@ -234,8 +233,8 @@ Conveno will change 4 files. Nothing else is touched.
     + [mcp_servers.conveno]
   ~/.config/agy/mcp.json
     + servers.conveno
-  ~/.config/opencode/config.json
-    + mcp.conveno
+  ~/.config/opencode/opencode.json
+    + mcp.servers.conveno
 
   Backups go to ~/.conveno/backups/2026-11-27T14-02-07/
   Undo any time with: conveno uninstall
@@ -287,28 +286,28 @@ The default is `N`. Without a terminal and without `--yes` it fails with exit 2,
 
 ### `conveno status`
 
-Until the relay exists, so the first line says `relay: off (local only)`. The first line has no leading `✓`. Sessions are grouped by repo; the grouping by device below applies once devices are paired.
+Until the relay exists, so the first line says `relay: off (local only)`. The first line has no leading `✓`. Sessions are grouped by folder; the grouping by device below applies once devices are paired.
 
 ```text
 $ conveno status
 daemon up 3h 12m · relay connected · end-to-end encrypted
 
   macbook-air (this device)
-    SESSION           CLI  TIER       STATE    LAST ENTRY
-  ● claude@api-1      cl   live       busy     14:02:11  orchestrator
-  ○ codex@api-2       cx   next turn  idle     14:02:09
-  ○ opencode@docs-1   oc   inbox      idle     13:47:20
-  ● claude@api-4      cl   live       busy     14:02:02
+    SESSION           AI TOOL      STATE    WAITING  WORKING ON
+  ● claude@api-1      Claude Code  working  none     fixing the auth tests
+  ○ codex@api-2       Codex        idle     none
+  ○ opencode@docs-1   OpenCode     idle     2
+  ● claude@api-4      Claude Code  working  none     reading the router
 
   studio-linux (paired 2026-11-20)
-    SESSION           CLI  TIER       STATE    LAST ENTRY
-  ◉ agy@web-1         ag   ACP        waiting  14:01:58
-  - grok@web-2        gr   inbox      offline  12:20:44
+    SESSION           AI TOOL      STATE    WAITING  WORKING ON
+  ◉ agy@web-1         Antigravity  idle     1
+  - grok@web-2        Grok Build   away     none
 
 6 sessions on 2 devices
 ```
 
-Two devices. `claude@api-1` holds the orchestrator point (blue `●`), `claude@api-4` is busy (ink `●`), idle sessions are `○`, `agy@web-1` is waiting on a question (`◉`), `grok@web-2` is offline (`-`).
+Two devices. `claude@api-1` and `claude@api-4` are busy (ink `●`), idle sessions are `○`, `agy@web-1` has a message waiting (`◉`), `grok@web-2` is away (`-`).
 
 ### `conveno doctor`
 
@@ -329,7 +328,7 @@ $ conveno doctor
 
 ! agy@web-1 does not answer over ACP, so its entries wait in the inbox.
   why  Antigravity 1.3.0 is running without its ACP server.
-  fix  Restart it with agy --acp, then run conveno doctor again.
+  fix  Restart it with agy acp, then run conveno doctor again.
 
 7 ok, 1 warning, 0 problems
 ```
@@ -402,16 +401,16 @@ $ conveno status
 daemon up 3h 12m . relay connected . end-to-end encrypted
 
   macbook-air (this device)
-    SESSION           CLI  TIER       STATE    LAST ENTRY
-  * claude@api-1      cl   live       busy     14:02:11  orchestrator
-  o codex@api-2       cx   next turn  idle     14:02:09
-  o opencode@docs-1   oc   inbox      idle     13:47:20
-  * claude@api-4      cl   live       busy     14:02:02
+    SESSION           AI TOOL      STATE    WAITING  WORKING ON
+  * claude@api-1      Claude Code  working  none     fixing the auth tests
+  o codex@api-2       Codex        idle     none
+  o opencode@docs-1   OpenCode     idle     2
+  * claude@api-4      Claude Code  working  none     reading the router
 
   studio-linux (paired 2026-11-20)
-    SESSION           CLI  TIER       STATE    LAST ENTRY
-  @ agy@web-1         ag   ACP        waiting  14:01:58
-  - grok@web-2        gr   inbox      offline  12:20:44
+    SESSION           AI TOOL      STATE    WAITING  WORKING ON
+  @ agy@web-1         Antigravity  idle     1
+  - grok@web-2        Grok Build   away     none
 
 6 sessions on 2 devices
 ```

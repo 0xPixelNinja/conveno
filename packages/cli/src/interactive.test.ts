@@ -1,6 +1,7 @@
 import { PassThrough } from "node:stream";
 import { createTheme } from "@conveno/brand";
 import { afterEach, describe, expect, it } from "vitest";
+import { PromptCancelled } from "./fmt.js";
 import { main } from "./main.js";
 import { ask } from "./runtime.js";
 import { type TestCtx, testCtx } from "./test-utils.js";
@@ -73,5 +74,18 @@ describe("interactive init", () => {
     ctxs.push(c);
     expect(await main(["init"], c)).toBe(0);
     expect(c.outText()).toContain("Nothing was changed.");
+  });
+});
+
+describe("closing a prompt", () => {
+  it("rejects with PromptCancelled when the input closes before an answer", async () => {
+    const input = new PassThrough();
+    const output = new PassThrough();
+    const pending = ask(createTheme({ env: {}, isTTY: false, platform: "linux" }), "Go on?", true, {
+      input,
+      output,
+    });
+    setImmediate(() => input.end());
+    await expect(pending).rejects.toBeInstanceOf(PromptCancelled);
   });
 });

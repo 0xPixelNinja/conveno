@@ -15,10 +15,13 @@ export function maxSpawned(env: Readonly<Record<string, string | undefined>>): n
 
 const pathApi = (platform: string) => (platform === "win32" ? win32 : posix);
 
-/** Is `child` the same as `parent` or inside it. Case-insensitive on Windows. */
+/** Windows and macOS file systems ignore letter case by default. */
+const foldsCase = (platform: string): boolean => platform === "win32" || platform === "darwin";
+
+/** Is `child` the same as `parent` or inside it. Case-insensitive on Windows and macOS. */
 export function isInside(parent: string, child: string, platform: string): boolean {
   const p = pathApi(platform);
-  const fold = (s: string): string => (platform === "win32" ? s.toLowerCase() : s);
+  const fold = (s: string): string => (foldsCase(platform) ? s.toLowerCase() : s);
   const rel = p.relative(fold(p.resolve(parent)), fold(p.resolve(child)));
   return rel === "" || (!rel.startsWith("..") && !p.isAbsolute(rel));
 }
@@ -32,30 +35,58 @@ export interface CwdInput {
   platform: string;
   isDir(path: string): boolean;
   /**
-   * Also hold an explicit directory to the home folder. The MCP tool sets it: its caller is an
-   * agent, and an agent does not get to start a CLI anywhere on the machine.
+   * Folders where a session connected to Conveno is or was recently open (the caller's own
+   * included). A helper may start in one of them or inside one.
+   */
+  openFolders?: readonly string[];
+  /** Resolve links and junctions. Default: leave the path as it is. */
+  realpath?(path: string): string;
+  /**
+   * Also hold an explicit directory to the allowed folders. The MCP tool sets it: its caller is an
+   * agent, and an agent does not get to start a CLI anywhere on the computer. A person typing
+   * `--cwd` is not held.
    */
   confineToHome: boolean;
 }
 
+/** Drop the `\\?\` prefix Windows adds to some resolved paths. */
+function plain(path: string, platform: string): string {
+  return platform === "win32" && /^\\\\\?\\[A-Za-z]:/.test(path) ? path.slice(4) : path;
+}
+
+/** Is `dir` the home folder, an open session's folder, or inside one. Links are followed. */
+export function isAllowedFolder(dir: string, i: CwdInput): boolean {
+  const real = (x: string): string => {
+    try {
+      return plain(i.realpath ? i.realpath(x) : x, i.platform);
+    } catch {
+      return x;
+    }
+  };
+  const roots = [i.home, ...(i.openFolders ?? [])].filter((r) => r !== "");
+  const realDir = real(dir);
+  return roots.some(
+    (r) =>
+      isInside(r, dir, i.platform) ||
+      isInside(real(r), realDir, i.platform) ||
+      isInside(real(r), dir, i.platform) ||
+      isInside(r, realDir, i.platform),
+  );
+}
+
 /**
- * The directory a new session starts in. Without an explicit directory the caller's own must be
- * inside the user's home, so a stray `conveno spawn` in `/` or `/etc` does nothing.
+ * The directory a new session starts in: inside the user's home folder, or in or inside a folder
+ * where a session connected to Conveno is open. A person's explicit `--cwd` can be anywhere.
  */
 export function resolveSpawnCwd(i: CwdInput): string {
   const p = pathApi(i.platform);
   const explicit = i.cwd !== undefined && i.cwd !== "";
   const dir = p.resolve(i.callerCwd, explicit ? (i.cwd as string) : ".");
-  if (!explicit && !isInside(i.home, dir, i.platform)) {
+  if ((!explicit || i.confineToHome) && !isAllowedFolder(dir, i)) {
     throw new SpawnError(
-      `The current folder ${dir} is outside your home folder, so nothing is started here.`,
-      "Pass --cwd <folder> to say where the new session should work.",
-    );
-  }
-  if (explicit && i.confineToHome && !isInside(i.home, dir, i.platform)) {
-    throw new SpawnError(
-      `${dir} is outside your home folder.`,
-      "Spawn from a project inside your home folder, or ask the user to run conveno spawn --cwd themselves.",
+      `${dir} is outside your home folder, and no session connected to Conveno is open there, so nothing is started in it.`,
+      "A helper can start in your home folder, or in a folder where a tool connected to Conveno is open (or inside one). Ask the person to open a tool in that folder first, or pick a folder that fits.",
+      "outside-home",
     );
   }
   if (!i.isDir(dir)) {

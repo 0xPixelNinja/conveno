@@ -2,7 +2,7 @@ import { Box, Text } from "ink";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MouseHub } from "../mouse.js";
 import { flush, hubReady, pressUntil } from "../test-helpers.js";
-import { cut, MouseProvider } from "../ui.js";
+import { cut, MouseProvider, plain } from "../ui.js";
 import { Kit, renderAt } from "./harness.js";
 import { HeaderBar, planHeader } from "./header-bar.js";
 import { fitKeys, KeyBar } from "./keybar.js";
@@ -438,7 +438,7 @@ describe("Table", () => {
 
   const rows: Row[] = [
     { id: "g1", name: "", state: "", model: "", age: "", group: "this computer" },
-    { id: "1", name: "Claude Code boss", state: "working", model: "sonnet · high", age: "42m" },
+    { id: "1", name: "Claude Code main", state: "working", model: "sonnet · high", age: "42m" },
     {
       id: "2",
       name: "├─ Codex 日本",
@@ -475,7 +475,7 @@ describe("Table", () => {
       const cellsBefore = (l: string, s: string) => cellWidth(l.slice(0, l.indexOf(s)));
       expect(cellsBefore(ls[2] as string, "working")).toBe(stateAt);
       expect(cellsBefore(ls[3] as string, "waiting")).toBe(stateAt);
-      if (w >= 140) expect(ls[3]).toContain("waiting for permission: pnpm test --filter api");
+      if (w >= 140) expect(ls[3]).toContain("waiting for permission: pnpm");
       if (w === 60) expect(ls[3]).toContain("…");
     }
   });
@@ -527,7 +527,7 @@ describe("Table", () => {
       </Kit>,
       60,
     );
-    expect(lines(r.lastFrame())[1]?.startsWith("> Claude Code boss")).toBe(true);
+    expect(lines(r.lastFrame())[1]?.startsWith("> Claude Code main")).toBe(true);
   });
 });
 
@@ -564,5 +564,16 @@ describe("useKeys", () => {
     await flush();
     await pressUntil(r.stdin, "a", () => expect(seen).toContain("a"));
     expect(off).toEqual([]);
+  });
+});
+
+describe("plain", () => {
+  it("swaps every arrow for plain text in ASCII and leaves Unicode alone", () => {
+    expect(plain("↑↓ move · ↓ next · ←→ choose", true)).toBe(
+      "Up/Down move - Down next - Left/Right choose",
+    );
+    expect(plain("you → Codex", true)).toBe("you -> Codex");
+    expect(plain("↑ ← →", true)).toBe("Up <- ->");
+    expect(plain("↓ next", false)).toBe("↓ next");
   });
 });

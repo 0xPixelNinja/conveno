@@ -12,7 +12,7 @@ import {
   readAncestry,
   writeSettings,
 } from "@conveno/core";
-import { type DaemonHandle, startDaemon } from "@conveno/daemon";
+import { type DaemonHandle, type DaemonOptions, startDaemon } from "@conveno/daemon";
 import { CLI_KINDS, type CliKind } from "@conveno/protocol";
 import { afterAll } from "vitest";
 import type { Ctx } from "./ctx.js";
@@ -157,7 +157,7 @@ export interface TestDaemon {
 /** An in-process daemon on the context's data dir and socket, with a fixed clock. */
 export async function startTestDaemon(
   ctx: Ctx,
-  over: { processIo?: ProcessIo } = {},
+  over: { processIo?: ProcessIo; wakeHosts?: DaemonOptions["wakeHosts"] } = {},
 ): Promise<TestDaemon> {
   const handle = await startDaemon({
     ...over,

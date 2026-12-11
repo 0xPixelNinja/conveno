@@ -32,16 +32,21 @@ export const EXPIRY_HEADER = "X-Conveno-Token-Expires";
 export const ISSUED_HEADER = "X-Conveno-Token-Issued";
 /** The access token's relay epoch (`rep`), also set by the Worker; and the reset's new epoch. */
 export const EPOCH_HEADER = "X-Conveno-Relay-Epoch";
-/** Marks the owner's "reset devices" request, which only the AccountAdmin entrypoint sends. */
+/**
+ * How many devices the account may link, from the access token's `mdv` claim or its plan; also
+ * set by the Worker.
+ */
+export const MAX_DEVICES_HEADER = "X-Conveno-Max-Devices";
+/** The access token's `plan` (`free` or `pro`), also set by the Worker. */
+export const PLAN_HEADER = "X-Conveno-Plan";
+/** Room paths only the AccountAdmin entrypoint calls. */
 export const RESET_PATH = "/reset";
-/** Marks the account service's "the account was deleted", sent only by AccountAdmin. */
 export const DELETE_PATH = "/delete";
-/** Marks the account service's "refuse tokens below this epoch" (a passkey was deleted). */
 export const EPOCH_PATH = "/epoch";
 
 /**
- * The account service's internal entrypoint, reached through a service binding (never over the
- * internet): the relay tells it which device ids the stored list revoked, so it ends their logins.
+ * What the relay calls on the account service, through the optional `ACCOUNT` service binding:
+ * the device ids a stored list revoked, so the service can end their logins.
  */
 export interface AccountHooks {
   /** `listedAt`: when the relay stored the list that revokes the device (Unix ms). */
@@ -52,11 +57,11 @@ export interface AccountHooks {
 }
 
 interface RoomEnv {
-  /** Optional so the relay still runs (and keeps retrying) without the account service. */
+  /** Without it, revocations are enforced here only and not reported. */
   ACCOUNT?: AccountHooks;
   /**
-   * The oldest client version the relay lets in (a wrangler var). Unset or empty: every version.
-   * A hello below it, or without `client.version`, gets `upgrade_required`.
+   * The oldest client version the relay lets in. Unset or empty: every version. A hello below
+   * it, or without `client.version`, gets `upgrade_required`.
    */
   MIN_CLIENT_VERSION?: string;
 }
@@ -64,8 +69,27 @@ interface RoomEnv {
 /** `exp` is when the connection's access token expires; the connection is closed then. */
 /** `epoch`: the relay epoch of the access token the connection was opened with. */
 type Attachment =
-  | { state: "pending"; nonce: string; since: number; exp: number; did: string; epoch: number }
-  | { state: "ready"; deviceId: DeviceId; since: number; exp: number; epoch: number };
+  | {
+      state: "pending";
+      nonce: string;
+      since: number;
+      exp: number;
+      did: string;
+      epoch: number;
+      /** The token's device limit. Absent on a connection from before the limit existed. */
+      max?: number;
+      /** Envelopes the account may send per UTC day, from its plan. */
+      cap?: number;
+    }
+  | {
+      state: "ready";
+      deviceId: DeviceId;
+      since: number;
+      exp: number;
+      epoch: number;
+      max?: number;
+      cap?: number;
+    };
 
 /** What the room keeps of the stored device list besides the list itself. */
 interface ListState {
@@ -78,27 +102,21 @@ interface ListState {
 }
 
 /**
- * One Durable Object per account. It holds the account's device WebSockets (with the WebSocket
- * Hibernation API, so idle connections cost nothing), binds each device id to the first Ed25519
- * key that proved it, keeps the account's signed device list, and routes envelopes between the
- * list's members with an offline queue.
+ * One Durable Object per account. It holds the devices' hibernatable WebSockets, binds each
+ * device id to a key, keeps the signed device list and routes envelopes between its members,
+ * queueing them for offline devices.
  *
- * The device list is linear: the room stores one version and accepts a new one only if it
- * verifies and strictly extends the stored one (the first version pins the genesis device). Two
- * conflicting versions can therefore never both be published. Revocation is enforced here: a
- * device the stored list revokes is disconnected, its queue is dropped, and it cannot connect
- * again, and the Worker only lets a token in for the device id its account session is bound to.
+ * The list is linear: a new version is stored only if it verifies and strictly extends the
+ * stored one, so two conflicting versions can never both be published. A device the list
+ * revokes is disconnected, loses its queue and cannot connect again.
  *
- * What it stores: the device list (public keys and signatures), device ids with their public
- * signing key and last-seen time, and queued envelopes (opaque ciphertext with sender, recipient,
- * size and enqueue time) until they are acknowledged or expire. It stores no IP addresses and
- * logs nothing.
- *
- * https://developers.cloudflare.com/durable-objects/best-practices/websockets/
+ * It stores public keys, signatures, device ids, last-seen times and queued ciphertext. No IP
+ * addresses, no logs.
  */
 export class AccountRoom implements DurableObject {
   private readonly sql: SqlStorage;
   private readonly buckets = new Map<string, TokenBucket>();
+  private daily?: { day: string; n: number };
   private listCache?: { chain: ChainEntry[]; state: ListState; members: Set<string> } | null;
 
   constructor(
@@ -123,7 +141,7 @@ export class AccountRoom implements DurableObject {
       );
       CREATE INDEX IF NOT EXISTS queue_to ON queue (to_device, enqueued_at);
       CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-      -- Revoked device ids the account service has not confirmed yet; retried by the alarm.
+      -- Revoked device ids not yet reported to the account service.
       CREATE TABLE IF NOT EXISTS account_revoke (device_id TEXT PRIMARY KEY, since INTEGER NOT NULL);
     `);
     // Answered by the runtime without waking the object.
@@ -170,9 +188,7 @@ export class AccountRoom implements DurableObject {
     );
     // A deleted account stays deleted, even for a token issued before the deletion.
     if (kv.has("deleted")) return refused("The account was deleted.");
-    // A login from before the owner reset the devices is over, even while its token lasts. The
-    // epoch counts resets and does not depend on any clock; `iat` is checked as well, and has
-    // whole seconds, so only a token from a later second than the reset passes.
+    // Tokens from before a reset are refused: by epoch, and by `iat` (whole seconds) as well.
     const epoch = Number(req.headers.get(EPOCH_HEADER));
     const iat = Number(req.headers.get(ISSUED_HEADER));
     const resetAt = kv.get("reset_at");
@@ -182,7 +198,7 @@ export class AccountRoom implements DurableObject {
     ) {
       return refused("The account's devices were reset. Sign in again with conveno login.");
     }
-    // The account id, for telling the account service about revocations.
+    // Kept for revocation reports.
     this.sql.exec(
       "INSERT INTO kv (key, value) VALUES ('account', ?) ON CONFLICT (key) DO NOTHING",
       account,
@@ -191,6 +207,16 @@ export class AccountRoom implements DurableObject {
     if (pending.length >= LIMITS.maxPendingConnections) {
       return new Response("Too many connections.", { status: 429 });
     }
+    const limit = Number(req.headers.get(MAX_DEVICES_HEADER));
+    const max =
+      Number.isSafeInteger(limit) && limit >= 1 ? Math.min(limit, LIMITS.maxDevices) : undefined;
+    const plan = req.headers.get(PLAN_HEADER);
+    const cap =
+      plan === "free"
+        ? LIMITS.freeDailyEnvelopes
+        : plan === "pro"
+          ? LIMITS.proDailyEnvelopes
+          : undefined;
     const pair = new WebSocketPair();
     const [client, server] = [pair[0], pair[1]];
     this.ctx.acceptWebSocket(server);
@@ -202,6 +228,8 @@ export class AccountRoom implements DurableObject {
       exp,
       did,
       epoch,
+      ...(max !== undefined ? { max } : {}),
+      ...(cap !== undefined ? { cap } : {}),
     } satisfies Attachment);
     send(server, { t: "challenge", v: RELAY_FRAME_VERSION, nonce });
     await this.scheduleAlarm(Math.min(Date.now() + LIMITS.helloTimeoutMs, exp + 1_000));
@@ -236,7 +264,7 @@ export class AccountRoom implements DurableObject {
     }
     switch (frame.t) {
       case "envelope":
-        return this.envelope(ws, att.deviceId, frame, raw.length);
+        return this.envelope(ws, att, frame, raw.length);
       case "ack":
         this.sql.exec("DELETE FROM queue WHERE id = ? AND to_device = ?", frame.id, att.deviceId);
         return;
@@ -358,6 +386,16 @@ export class AccountRoom implements DurableObject {
     if (!stored && !next.members.has(from)) {
       return void refuse("The first device list must include the device that publishes it.");
     }
+    // A list may always shrink. It may grow only up to what the plan links.
+    const max = attachment(ws)?.max ?? LIMITS.maxDevices;
+    if (next.members.size > max && next.members.size > (stored?.members.size ?? 0)) {
+      return void send(ws, {
+        t: "error",
+        code: "device_limit",
+        message: `This account can link ${max} ${max === 1 ? "computer" : "computers"}.`,
+        maxDevices: max,
+      });
+    }
     const keys: Record<string, string> = {};
     for (const [id, m] of next.members) keys[id] = m.signingKey;
     const state: ListState = {
@@ -376,7 +414,7 @@ export class AccountRoom implements DurableObject {
       "INSERT INTO kv (key, value) VALUES ('list_state', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
       JSON.stringify(state),
     );
-    for (const id of newlyRevoked) {
+    for (const id of this.env.ACCOUNT ? newlyRevoked : []) {
       this.sql.exec(
         "INSERT INTO account_revoke (device_id, since) VALUES (?, ?) ON CONFLICT DO NOTHING",
         id,
@@ -410,11 +448,13 @@ export class AccountRoom implements DurableObject {
     if (newlyRevoked.length) this.ctx.waitUntil(this.tellAccount());
   }
 
-  /**
-   * Tell the account service which device ids the list revoked, so it ends their logins and
-   * refuses to bind them again. Retried by the alarm until it succeeds.
-   */
+  /** Report revoked device ids to the account service. Retried by the alarm until it succeeds. */
   private async tellAccount(): Promise<void> {
+    if (!this.env.ACCOUNT) {
+      // Rows left from when a binding was configured would otherwise be retried forever.
+      this.sql.exec("DELETE FROM account_revoke");
+      return;
+    }
     const rows = this.sql
       .exec<{ device_id: string; since: number }>("SELECT device_id, since FROM account_revoke")
       .toArray();
@@ -423,7 +463,7 @@ export class AccountRoom implements DurableObject {
       .exec<{ value: string }>("SELECT value FROM kv WHERE key = 'account'")
       .toArray()[0]?.value;
     try {
-      if (!account || !this.env.ACCOUNT) throw new Error("no account service");
+      if (!account) throw new Error("no account id yet");
       await this.env.ACCOUNT.revokeDevices(
         account,
         rows.map((r) => ({ deviceId: r.device_id, listedAt: r.since })),
@@ -441,15 +481,8 @@ export class AccountRoom implements DurableObject {
   }
 
   /**
-   * The owner's "reset devices" (from the account service after a fresh sign-in, once it has
-   * ended the devices' logins): forget the list, its revocations, the queues and the key
-   * bindings, and refuse every access token issued before now. Every connected device gets the
-   * empty list, sees that it no longer matches its own, and is disconnected; it comes back only
-   * after the owner signs it in again, and joins the account again only by pairing.
-   */
-  /**
-   * The account was deleted: close every connection and keep nothing but a marker that refuses
-   * later connections, since a token issued before the deletion stays valid for 15 minutes.
+   * The account was deleted: close every connection and keep only a marker that refuses later
+   * ones, since tokens issued before the deletion are still valid until they expire.
    */
   private async wipe(): Promise<void> {
     for (const ws of this.ctx.getWebSockets()) ws.close(1008, "account deleted");
@@ -461,10 +494,7 @@ export class AccountRoom implements DurableObject {
     await this.ctx.storage.deleteAlarm();
   }
 
-  /**
-   * Refuse tokens below `epoch` from now on, and close the connections opened with one. Called
-   * on a reset and when the owner deletes a passkey. Never lowers the epoch, so safe to repeat.
-   */
+  /** Refuse tokens below `epoch` and close connections opened with one. Never lowers it. */
   private raiseEpoch(epoch: number): void {
     this.storeEpoch(epoch);
     for (const ws of this.ctx.getWebSockets()) {
@@ -481,12 +511,16 @@ export class AccountRoom implements DurableObject {
     );
   }
 
+  /**
+   * Reset devices: forget the list, revocations, queues and key bindings, and refuse older
+   * tokens. Connected devices get the empty list and are disconnected; each must sign in and
+   * pair again.
+   */
   private reset(epoch: number): number {
     const resetAt = Date.now();
     // Every socket is closed below, after it is sent the empty list.
     this.storeEpoch(epoch);
-    // A reset on an account that still exists also lifts a marker left by a deletion that
-    // failed part way, so the owner can always recover.
+    // Also lifts the marker of a deletion that stopped part way, so the owner can recover.
     this.sql.exec("DELETE FROM kv WHERE key IN ('list', 'list_state', 'deleted')");
     this.sql.exec("DELETE FROM queue");
     this.sql.exec("DELETE FROM devices");
@@ -591,10 +625,32 @@ export class AccountRoom implements DurableObject {
       send(ws, err("device_key_mismatch", "This device id is bound to a different key."));
       return void ws.close(1008, "device key mismatch");
     }
+    if (known && this.isPaused(hello.deviceId, att.max ?? LIMITS.maxDevices, now)) {
+      // The plan links fewer computers than this account has (Pro ended): only the most recently
+      // used ones connect. Nothing is deleted, and the others return when the limit allows.
+      const max = att.max ?? LIMITS.maxDevices;
+      send(ws, {
+        t: "error",
+        code: "device_limit",
+        message: `This account can link ${max} ${max === 1 ? "computer" : "computers"}, and this one is paused. Remove a computer or subscribe to bring it back.`,
+        maxDevices: max,
+      });
+      return void ws.close(1008, "device limit");
+    }
     if (!known) {
       // A new device takes a place: idle ones give theirs up (and their queues) first.
       this.pruneIdle(now);
-      if (this.activeDeviceCount(now) >= LIMITS.maxDevices) {
+      const max = att.max ?? LIMITS.maxDevices;
+      if (this.activeDeviceCount(now) >= max) {
+        if (max < LIMITS.maxDevices) {
+          send(ws, {
+            t: "error",
+            code: "device_limit",
+            message: `This account can link ${max} ${max === 1 ? "computer" : "computers"}.`,
+            maxDevices: max,
+          });
+          return void ws.close(1008, "device limit");
+        }
         send(
           ws,
           err("too_many_devices", `An account can connect at most ${LIMITS.maxDevices} devices.`),
@@ -617,14 +673,18 @@ export class AccountRoom implements DurableObject {
         hello.deviceId,
       );
     }
-    // A device has one connection: a new one replaces the old.
-    for (const other of this.socketsOf(hello.deviceId)) other.close(1000, "replaced");
+    // A device has one connection: a new one replaces the old. The old ones are closed only after
+    // the new one has its `ready`, so a client that switches connections before its token runs
+    // out has the new connection before it loses the old one.
+    const replaced = this.socketsOf(hello.deviceId);
     ws.serializeAttachment({
       state: "ready",
       deviceId: hello.deviceId,
       since: now,
       exp: att.exp,
       epoch: att.epoch ?? 0,
+      ...(att.max !== undefined ? { max: att.max } : {}),
+      ...(att.cap !== undefined ? { cap: att.cap } : {}),
     } satisfies Attachment);
     // Which devices are online is the members' business: a device outside the list learns none.
     const online = this.seesAccount(hello.deviceId)
@@ -646,12 +706,39 @@ export class AccountRoom implements DurableObject {
       online: true,
     });
     this.flush(ws, hello.deviceId);
+    for (const other of replaced) other.close(1000, "replaced");
   }
 
   /**
    * Bound devices that take a place: not revoked and seen within `deviceIdleMs`. Idle bindings
    * stay (with their key) but do not count.
    */
+  /**
+   * True when more computers are active than `max` and this one is not among the `max` most
+   * recently connected. Ties go to the earlier-linked computer, then the lower id, so the choice
+   * is the same every time.
+   */
+  private isPaused(deviceId: string, max: number, now: number): boolean {
+    const rows = this.sql
+      .exec<{ device_id: string; first_seen: number; last_seen: number }>(
+        "SELECT device_id, first_seen, last_seen FROM devices",
+      )
+      .toArray()
+      .filter(
+        (r) =>
+          !this.isRevoked(r.device_id) &&
+          (r.device_id === deviceId || r.last_seen >= now - LIMITS.deviceIdleMs),
+      );
+    if (rows.length <= max) return false;
+    rows.sort(
+      (x, y) =>
+        y.last_seen - x.last_seen ||
+        x.first_seen - y.first_seen ||
+        (x.device_id < y.device_id ? -1 : 1),
+    );
+    return !rows.slice(0, max).some((r) => r.device_id === deviceId);
+  }
+
   private activeDeviceCount(now: number): number {
     const rows = this.sql
       .exec<{ device_id: string }>(
@@ -662,7 +749,39 @@ export class AccountRoom implements DurableObject {
     return rows.filter((r) => !this.isRevoked(r.device_id)).length;
   }
 
-  private envelope(ws: WebSocket, from: string, env: RelayEnvelope, size: number): void {
+  /**
+   * Count one envelope against the account's day, in memory with the count saved to the one
+   * `kv` row every few envelopes (so a room evicted meanwhile may forget a few). False: the
+   * free plan's cap for the UTC day is used up.
+   */
+  private takeDaily(now: number, cap: number): boolean {
+    const day = new Date(now).toISOString().slice(0, 10);
+    if (!this.daily) {
+      const v = this.sql
+        .exec<{ value: string }>("SELECT value FROM kv WHERE key = 'daily'")
+        .toArray()[0]?.value;
+      const [d, n] = (v ?? "").split(":");
+      this.daily = { day: d ?? day, n: Number(n) || 0 };
+    }
+    if (this.daily.day !== day) this.daily = { day, n: 0 };
+    if (this.daily.n >= cap) return false;
+    this.daily.n++;
+    if (this.daily.n % LIMITS.dailyCountSaveEvery === 0 || this.daily.n >= cap) {
+      this.sql.exec(
+        "INSERT INTO kv (key, value) VALUES ('daily', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+        `${day}:${this.daily.n}`,
+      );
+    }
+    return true;
+  }
+
+  private envelope(
+    ws: WebSocket,
+    att: Extract<Attachment, { state: "ready" }>,
+    env: RelayEnvelope,
+    size: number,
+  ): void {
+    const from = att.deviceId;
     if (env.fromDevice !== from) {
       return void send(ws, err("wrong_sender", "fromDevice must be this connection's device."));
     }
@@ -671,6 +790,18 @@ export class AccountRoom implements DurableObject {
       return void send(
         ws,
         err("not_member", "Sender and recipient must be active members of the device list."),
+      );
+    }
+    if (env.eph) {
+      // Live only: an offline recipient gets nothing, and nothing is stored or counted.
+      const frame = JSON.stringify(env);
+      for (const r of this.socketsOf(env.toDevice)) safeSend(r, frame);
+      return;
+    }
+    if (att.cap !== undefined && !this.takeDaily(Date.now(), att.cap)) {
+      return void send(
+        ws,
+        err("daily_limit", "Daily message limit reached. Resets at midnight UTC."),
       );
     }
     const q = this.sql
@@ -700,6 +831,11 @@ export class AccountRoom implements DurableObject {
     }
     const frame = JSON.stringify(env);
     const now = Date.now();
+    // Online recipients get it before it is stored: a storage write holds back everything sent
+    // after it until the write is durable. The copy in the queue stays until the recipient acks
+    // it (and is sent again on its next connection if it never does), so nothing is lost. A
+    // sender's repeat of an id is sent again; the recipient drops it as a replay.
+    for (const r of this.socketsOf(env.toDevice)) safeSend(r, frame);
     const inserted = this.sql.exec(
       `INSERT INTO queue (id, to_device, from_device, size, enqueued_at, frame)
          VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING`,
@@ -711,7 +847,6 @@ export class AccountRoom implements DurableObject {
       frame,
     ).rowsWritten;
     if (!inserted) return;
-    for (const r of this.socketsOf(env.toDevice)) safeSend(r, frame);
     void this.scheduleAlarm(now + LIMITS.queueTtlMs + 1_000);
   }
 

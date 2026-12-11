@@ -7,14 +7,14 @@ import { IsoTimestamp } from "./primitives.js";
 export const RELAY_STATES = [
   /** Not logged in (no usable `account.json`). */
   "logged_out",
-  /** Logged in, but the account is not on Pro. */
-  "not_pro",
-  /** Logged in to Pro, but this device is not paired with another one and no pairing runs. */
+  /** Logged in, but this device is not paired with another one and no pairing runs. */
   "unpaired",
   "connecting",
   "connected",
   /** The last attempt failed; the daemon retries with backoff. `detail` says why. */
   "disconnected",
+  /** The relay will not take this device: the account's plan links no more computers. */
+  "device_limit",
   /** This device was revoked from the device list. */
   "revoked",
   /** The relay refuses this version of Conveno; the daemon stops trying until it is updated. */
@@ -117,6 +117,13 @@ const PairStatus = z.object({
   sas: z.string().optional(),
   peer: z.object({ deviceId: DeviceId, name: DeviceName, fingerprint: Fingerprint }).optional(),
   error: z.string().max(500).optional(),
+  /** With `failed`: the relay turned this computer away because the plan links no more. */
+  reason: z.literal("device_limit").optional(),
+  /**
+   * While nobody has answered (`waiting`): a plain hint, such as both computers choosing Add, the
+   * relay being out of reach, or what to do on the other computer after a while.
+   */
+  notice: z.string().max(500).optional(),
 });
 export type PairStatus = z.infer<typeof PairStatus>;
 
@@ -142,11 +149,19 @@ export const relayIpcMethods = {
   "devices.reset": {
     /**
      * Forget this device's copy of the device list, after the owner reset the account's devices
-     * or when the relay's list no longer includes this device. Only while there is a conflict or
-     * the device is revoked. The device is then unpaired and can be paired again.
+     * or when the relay's list no longer includes this device, or after it was revoked. Only while
+     * there is a conflict or the device is revoked. The device is then unpaired and can be paired
+     * again.
      */
     params: z.object({}),
-    result: z.object({ reset: z.literal(true) }),
+    result: z.object({
+      reset: z.literal(true),
+      /**
+       * True when the device started over under a new id and keys (it was revoked, or its id may
+       * be in the relay's list). Its login is bound to the old id, so the owner signs in again.
+       */
+      newIdentity: z.boolean().optional(),
+    }),
   },
   "devices.pair": {
     params: z.object({ role: z.enum(PAIR_ROLES) }),
@@ -160,7 +175,10 @@ export const relayIpcMethods = {
     params: z.object({
       pairingId: z.string().min(1).max(64),
       accept: z.boolean(),
-      /** With `accept`: the code the other device shows, as the owner typed it. */
+      /**
+       * With `accept`: the code the other device shows, as the owner typed it. `accept` false
+       * stops the pairing at any step (except while the inviter stores the new list).
+       */
       code: z.string().max(32).optional(),
     }),
     result: PairStatus,
@@ -171,7 +189,11 @@ export const relayIpcMethods = {
     result: z.object({ revoked: z.object({ deviceId: DeviceId, name: DeviceName }) }),
   },
   "devices.rename": {
-    /** This device's display name, shown to the other devices. Takes effect on the next pairing and publish. */
+    /**
+     * This device's display name, as the other devices will see it. Only before this device is in
+     * a device list: the name is part of the signed list, which has no rename entry, so a name
+     * changed later would show nowhere else (reason `name_locked`).
+     */
     params: z.object({ name: DeviceName }),
     result: z.object({ name: DeviceName }),
   },

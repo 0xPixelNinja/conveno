@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 120" width="384" height="240" role="img" aria-label="The lead point moves to another session">
+<style>
+:root{--k:#111B28;--e:#2346D9;--q:#566474;--r:#C7D0DA;--st:#9A5700;--ok:#1E7B3A;--er:#B3202A}
+@media (prefers-color-scheme:dark){:root{--k:#E4EAF1;--e:#8CA6FF;--q:#93A1B3;--r:#2A384A;--st:#FFB547;--ok:#7BD88F;--er:#F2777A}}
+.k{fill:var(--k)}.e{fill:var(--e)}
+.pt{animation:m .56s cubic-bezier(.65,0,.25,1) .12s both}.o1{animation:o .2s cubic-bezier(.4,0,1,1) both}.o3{animation:i .2s cubic-bezier(.2,.7,.1,1) .68s both}
+@keyframes m{from{transform:translateY(-80px)}}@keyframes o{from{opacity:1}}@keyframes i{from{opacity:0}}
+.s{fill:none;stroke:var(--r);stroke-width:1.5}.l{fill:var(--r)}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}}
+</style>
+<circle class="s" cx="20" cy="20" r="6"/><rect class="k" x="40" y="17" width="64" height="6"/>
+<circle class="s" cx="20" cy="60" r="6"/><rect class="k" x="40" y="57" width="64" height="6"/>
+<circle class="s" cx="20" cy="100" r="6"/><rect class="k" x="40" y="97" width="64" height="6"/>
+<defs><path id="g108" d="m8 0l0-7 18 0 0-60-18 0 0-7 26 0 0 67 18 0 0 7-44 0z"/><path id="g101" d="m31 1q-6 0-10-2-5-2-8-5-3-4-5-9-1-5-1-11 0-6 1-11 2-5 5-8 3-4 8-6 4-2 9-2 6 0 10 2 4 2 7 5 3 4 5 8 1 5 1 10l0 4-38 0 0 3q0 3 1 6 1 3 3 5 2 2 5 3 3 1 7 1 5 0 9-2 4-2 6-7l6 4q-3 6-8 9-5 3-13 3zm-1-47q-3 0-6 1-2 1-5 3-2 2-3 5-1 3-1 7l30 0 0-1q0-3-1-6-1-3-3-5-2-2-5-3-2-1-6-1z"/><path id="g97" d="m55 0l-5 0q-5 0-7-2-2-3-3-6-2 4-6 7-3 2-10 2-8 0-13-4-4-4-4-11 0-8 5-12 5-3 17-3l11 0 0-6q0-5-3-8-4-3-9-3-6 0-9 2-3 2-5 6l-6-4q1-2 3-4 2-2 4-4 3-1 6-2 3-1 7-1 9 0 14 5 6 4 6 13l0 28 7 0 0 7zm-29-5q3 0 5-1 3-1 5-2 2-1 3-3 1-2 1-4l0-8-11 0q-7 0-11 2-3 2-3 5l0 2q0 4 3 6 3 3 8 3z"/><path id="g100" d="m43 0l0-8-1 0q-5 9-16 9-9 0-15-7-5-7-5-20 0-13 5-20 6-7 15-7 11 0 16 10l1 0 0-31 8 0 0 74-8 0zm-14-6q3 0 5-1 3 0 5-2 1-1 2-3 2-2 2-4l0-19q0-3-2-5-1-2-2-3-2-1-5-2-2-1-5-1-7 0-11 5-3 4-3 11l0 9q0 7 3 11 4 4 11 4z"/></defs>
+<rect class="l" x="8" y="40" width="176" height="1"/><rect class="l" x="8" y="80" width="176" height="1"/>
+<g class="e o1" style="opacity:0" transform="translate(114 24) scale(.1)"><use href="#g108" x="0"/><use href="#g101" x="60"/><use href="#g97" x="120"/><use href="#g100" x="180"/></g><g class="e o3" transform="translate(114 104) scale(.1)"><use href="#g108" x="0"/><use href="#g101" x="60"/><use href="#g97" x="120"/><use href="#g100" x="180"/></g>
+<circle class="e pt" cx="20" cy="100" r="7"/>
+</svg>

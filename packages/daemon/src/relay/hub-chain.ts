@@ -5,6 +5,7 @@ import {
   chainHead,
   type DevicePublic,
   forkPoint,
+  generateIdentity,
   verifyChain,
 } from "@conveno/crypto";
 import {
@@ -12,12 +13,14 @@ import {
   type DeviceListConflict,
   type IpcParams,
   type IpcResult,
+  newDeviceId,
   RELAY_FRAME_VERSION,
   RpcErrorCode,
 } from "@conveno/protocol";
 import type { RelayHub } from "./hub.js";
 import { disconnect, evaluate } from "./hub-link.js";
 import { publishTo } from "./hub-sessions.js";
+import { saveNewIdentity } from "./state.js";
 
 export interface PendingList {
   head: string;
@@ -195,6 +198,7 @@ export function accept(hub: RelayHub, p: IpcParams<"devices.accept">): IpcResult
       hub.relayHead
         ? 'The relay\'s device list does not include this device. Run "conveno devices reset", then pair it again.'
         : 'The relay holds no device list (the devices were reset). Run "conveno devices reset", then pair again.',
+      hub.relayHead ? "device_not_in_list" : "list_reset",
     );
   }
   const head = chainHead(relay);
@@ -225,6 +229,7 @@ export async function revoke(
     throw new ConvenoError(
       RpcErrorCode.Conflict,
       'The device list has a conflict. Run "conveno devices" to resolve it first.',
+      "list_conflict",
     );
   }
   const s = hub.chainState;
@@ -244,6 +249,7 @@ export async function revoke(
     throw new ConvenoError(
       RpcErrorCode.NotFound,
       `No active device "${p.device}". Run "conveno devices" to list them.`,
+      "no_such_device",
     );
   }
   let next: ChainEntry[];
@@ -266,8 +272,14 @@ export async function revoke(
 }
 
 /**
- * Forget this device's copy of the list after the owner reset the account's devices, or when
- * the relay's list no longer includes it. The device is then unpaired and can pair again.
+ * Forget this device's copy of the list after the owner reset the account's devices, when the
+ * relay's list no longer includes it, or after it was revoked. The device is then unpaired and
+ * can pair again.
+ *
+ * A revoked id stays revoked for good, and an id that is an active member of the relay's list
+ * cannot be paired in again either, so unless the relay's list is known to leave this id out the
+ * device starts over as a new device: a new id and new keys. The old login is bound to the old id,
+ * so the owner signs in again before pairing.
  */
 export function reset(hub: RelayHub): IpcResult<"devices.reset"> {
   if (!hub.conflict && !isRevoked(hub)) {
@@ -276,6 +288,14 @@ export function reset(hub: RelayHub): IpcResult<"devices.reset"> {
       "The device list has no conflict and this device is not revoked, so there is nothing to reset.",
     );
   }
+  // Only a connected device that got the relay's answer and was not sent the whole list (it is
+  // not a member) or no list at all (the devices were reset) knows its id is free there.
+  const idFree =
+    !isRevoked(hub) && hub.linkReady && hub.listReceived && hub.relayChain === undefined;
+  if (hub.pairing && hub.pairing.state !== "done" && hub.pairing.state !== "failed") {
+    hub.pairing.state = "failed";
+    hub.pairing.resend = undefined;
+  }
   hub.conflict = undefined;
   hub.state.setConflict(undefined);
   hub.state.setChain(undefined);
@@ -283,6 +303,14 @@ export function reset(hub: RelayHub): IpcResult<"devices.reset"> {
   hub.relayRevoked = false;
   hub.remote.clear();
   disconnect(hub);
+  if (!idFree) {
+    const fresh = generateIdentity(newDeviceId());
+    saveNewIdentity(hub.identityPath, fresh);
+    hub.identity = fresh;
+    hub.identitySaved = true;
+    hub.sessionSeq.clear();
+    hub.o.host.log.note(`relay: started over as a new device ${fresh.deviceId}`);
+  }
   evaluate(hub);
-  return { reset: true };
+  return { reset: true, newIdentity: !idFree };
 }

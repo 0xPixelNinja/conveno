@@ -1,10 +1,13 @@
 import { appendFileSync } from "node:fs";
+import { basename } from "node:path";
 import {
   type Ancestry,
   appendHookLog,
   type ConvenoClient,
+  dropTurnEnd,
   type HookOutput,
   hookLogLine,
+  spoolTurnEnd,
 } from "@conveno/core";
 import type { CliKind } from "@conveno/protocol";
 import { type Ctx, connectOpts } from "./ctx.js";
@@ -35,6 +38,11 @@ export type HookCtx = Pick<
   | "hookTimeoutMs"
 > & {
   /**
+   * Starts `conveno <args>` in the background, detached from this hook (the adapter's
+   * `HookContext.startBackground`). Unset where a hook cannot leave a process behind.
+   */
+  startBackground?: (args: string[]) => void;
+  /**
    * Opt-in timing log (env `CONVENO_HOOK_TIMING_LOG`): the file one line per ordinary hook run is
    * appended to. Unset means no clock reads and no file access.
    */
@@ -47,7 +55,32 @@ export type HookCtx = Pick<
   hookLog?: string;
   /** Milliseconds since this process started, so the line also counts runtime start-up. */
   uptimeMs?: () => number;
+  /** How long a listener waits for the daemon to come up. Default `LISTENER_CONNECT_WAIT_MS`. */
+  listenerConnectWaitMs?: number;
 };
+
+/**
+ * How long a listener hook waits for the daemon when none is running yet. The first window after
+ * login (or after the daemon stopped) runs its start hook before its MCP server has started the
+ * daemon; without this wait nothing would listen until the first turn ends.
+ */
+const LISTENER_CONNECT_WAIT_MS = 60_000;
+
+/** Connects, retrying with backoff (capped at 2 s) until `waitMs` has passed. */
+async function connectWithRetry(ctx: HookCtx, waitMs: number): Promise<ConvenoClient> {
+  const until = Date.now() + waitMs;
+  let delay = 100;
+  for (;;) {
+    try {
+      return await ctx.connect(connectOpts(ctx, false));
+    } catch (e) {
+      const left = until - Date.now();
+      if (left <= 0) throw e;
+      await new Promise((r) => setTimeout(r, Math.min(delay, left)));
+      delay = Math.min(delay * 2, 2_000);
+    }
+  }
+}
 
 /**
  * The pid of the CLI that runs this hook, or undefined when there is nothing to deliver to.
@@ -93,6 +126,8 @@ interface HookTrace {
   session?: string;
   delivered: number;
   turn?: "busy" | "idle";
+  /** The daemon took a turn end that carried the CLI's outcome. */
+  ended?: boolean;
   error?: string;
 }
 
@@ -100,7 +135,12 @@ interface HookTrace {
  * The client with its answers noted in `trace`: the session a lookup resolved to, the messages
  * handed over, the turn state recorded. The hook sees the same client.
  */
-function traced(client: ConvenoClient, trace: HookTrace): ConvenoClient {
+function traced(
+  client: ConvenoClient,
+  trace: HookTrace,
+  /** The turn spool file this hook wrote: a `turn.end` with an outcome names it, so the daemon drops it. */
+  spool?: Promise<string | undefined>,
+): ConvenoClient {
   return new Proxy(client, {
     get(target, prop, receiver) {
       const value = Reflect.get(target, prop, receiver);
@@ -110,6 +150,11 @@ function traced(client: ConvenoClient, trace: HookTrace): ConvenoClient {
       }
       return async (...args: unknown[]) => {
         let r: unknown;
+        const first = args[0] as { outcome?: unknown } | undefined;
+        if (prop === "turn.end" && spool && first?.outcome !== undefined) {
+          const file = await spool;
+          if (file !== undefined) args = [{ ...first, spool: basename(file) }, ...args.slice(1)];
+        }
         try {
           r = await value.apply(target, args);
         } catch (e) {
@@ -124,6 +169,9 @@ function traced(client: ConvenoClient, trace: HookTrace): ConvenoClient {
         } else if (prop === "turn.start") {
           trace.turn = "busy";
         } else if (prop === "turn.end") {
+          if ((args[0] as { outcome?: unknown } | undefined)?.outcome !== undefined) {
+            trace.ended = true;
+          }
           trace.delivered += count;
           trace.turn = count > 0 ? "busy" : "idle";
         } else if (prop === "message.deliver" || prop === "turn.wake") {
@@ -165,7 +213,7 @@ const DEADLINE_MARGIN_MS = 300;
 
 /**
  * `conveno hook <cli> <event>`: reads the CLI's hook JSON on stdin and prints what the adapter
- * returns. Never starts a daemon. A hook that fails or stalls must not hold the CLI up, so an
+ * returns. Never starts a daemon (a listener waits up to a minute for one to start). A hook that fails or stalls must not hold the CLI up, so an
  * ordinary hook gives up after the context's timeout (2 s), never writes to stderr and exits 0.
  *
  * Listener events (the adapter's `listenEvents`) are the exception: they run in the background,
@@ -178,11 +226,14 @@ export async function runHook(ctx: HookCtx, argv: string[]): Promise<number> {
   const adapter = ctx.adapters.find((a) => a.cli === cli);
   if (!adapter || !event) return 0;
   const listener = adapter.listenEvents?.includes(event) === true;
+  // Waits for the person (the adapter's `waitEvents`): no budget either, but a plain hook otherwise.
+  const unbounded = listener || adapter.waitEvents?.includes(event) === true;
   // Leave the hook time to print what it took before the runner below gives up on it.
-  const deadline = listener ? undefined : Date.now() + ctx.hookTimeoutMs - DEADLINE_MARGIN_MS;
+  const budgetMs = adapter.hookBudgetMs?.(event) ?? ctx.hookTimeoutMs;
+  const deadline = unbounded ? undefined : Date.now() + budgetMs - DEADLINE_MARGIN_MS;
 
   const started = Date.now();
-  const t0 = ctx.timingLog && !listener ? started : undefined;
+  const t0 = ctx.timingLog && !unbounded ? started : undefined;
   const trace: HookTrace = { delivered: 0 };
   let conversation: string | undefined;
   let timedOut = false;
@@ -194,21 +245,46 @@ export async function runHook(ctx: HookCtx, argv: string[]): Promise<number> {
   let timer: NodeJS.Timeout | undefined;
   // Without a daemon lookup the hook reads the process table itself: start that first so it
   // overlaps with reading stdin and connecting.
-  const early = ctx.hostLookup ? undefined : ctx.ancestry(HOOK_ANCESTRY_TIMEOUT_MS);
+  let early = ctx.hostLookup ? undefined : ctx.ancestry(HOOK_ANCESTRY_TIMEOUT_MS);
   const work = (async (): Promise<HookOutput> => {
     const readInput = async (): Promise<unknown> => {
       try {
-        const raw = await ctx.readStdin();
+        // A byte order mark (a Windows tool writing the input) would make the JSON unreadable.
+        const raw = (await ctx.readStdin()).replace(/^\uFEFF/, "");
         return raw.trim() === "" ? {} : JSON.parse(raw);
       } catch {
         return {};
       }
     };
+    const pendingInput = readInput();
+    // A turn end is kept on disk before the daemon is asked: if the daemon is frozen, restarting or
+    // slower than this hook's budget, the daemon takes it from the spool when it answers again.
+    const spooled = pendingInput.then((input) => {
+      try {
+        const note = adapter.turnEnd?.(event, input);
+        return note ? spoolTurnEnd(ctx.dataDir, adapter.cli, note) : undefined;
+      } catch {
+        return undefined;
+      }
+    });
     const [input, connected] = await Promise.all([
-      readInput(),
-      ctx.connect(connectOpts(ctx, false)),
+      pendingInput,
+
+      // A listener waits for a daemon that is not up yet; every other hook tries once.
+      (listener
+        ? connectWithRetry(ctx, ctx.listenerConnectWaitMs ?? LISTENER_CONNECT_WAIT_MS)
+        : ctx.connect(connectOpts(ctx, false))
+      ).catch(async (e: unknown) => {
+        // No daemon yet: only what must not wait for it runs, then the hook ends as before.
+        await adapter
+          .hookWithoutDaemon?.(event, await pendingInput, {
+            ...(ctx.startBackground ? { startBackground: ctx.startBackground } : {}),
+          })
+          .catch(() => {});
+        throw e;
+      }),
     ]);
-    client = ctx.hookLog ? traced(connected, trace) : connected;
+    client = traced(connected, trace, spooled);
     if (ctx.hookLog) conversation = conversationIn(input);
     let hostPid: Promise<number | undefined> | undefined;
     // The walk up to the host CLI, paid only when an adapter (or the daemon's `needsHost`) asks.
@@ -222,7 +298,13 @@ export async function runHook(ctx: HookCtx, argv: string[]): Promise<number> {
             adapter.cli,
             () => early ?? ctx.ancestry(HOOK_ANCESTRY_TIMEOUT_MS),
           );
-          if (pid === undefined) hostMissing = true;
+          // Keep only a found pid. "No host" can be an answer from before the session's MCP server
+          // registered, so a long-running listener that asked early asks again later.
+          if (pid === undefined) {
+            hostMissing = true;
+            hostPid = undefined;
+            early = undefined;
+          }
           return pid;
         } finally {
           hostMs = Date.now() - t;
@@ -237,12 +319,18 @@ export async function runHook(ctx: HookCtx, argv: string[]): Promise<number> {
       ...(ctx.hostLookup ? { ppid: ctx.hostLookup.ppid } : {}),
       cli: adapter.cli,
       isAlive: ctx.isAlive,
+      ...(ctx.startBackground ? { startBackground: ctx.startBackground } : {}),
       ...(deadline === undefined ? {} : { deadline }),
     });
     // No session of this CLI is online: let the adapter note the event (a prompt before its
     // session registered).
     if (hostResolved && hostMissing)
       await adapter.hookWithoutSession?.(event, input).catch(() => {});
+    // The daemon has the turn end: the spool copy would only post it again.
+    if (trace.ended) {
+      const file = await spooled;
+      if (file !== undefined) dropTurnEnd(file);
+    }
     return out;
   })();
   work.then(
@@ -253,26 +341,26 @@ export async function runHook(ctx: HookCtx, argv: string[]): Promise<number> {
       workDone = true;
     },
   );
-  const timeout = listener
+  const timeout = unbounded
     ? new Promise<HookOutput>(() => undefined)
     : new Promise<HookOutput>((resolve) => {
         timer = setTimeout(() => {
           timedOut = true;
           resolve(NOTHING);
-        }, ctx.hookTimeoutMs);
+        }, budgetMs);
       });
 
   let code = 0;
   try {
     const out = await Promise.race([work, timeout]);
-    if (out === NOTHING && !listener) {
+    if (out === NOTHING && !unbounded) {
       // Timed out (or nothing to say). The hook may still be recording the turn's start or end
       // (a slow process query on Windows); cutting it off leaves the session marked busy and
       // unwakeable. Let it finish for a while longer. Its output is dropped, and messages it takes
       // now are past its deadline, so the delivery helpers put them back to queued.
       await Promise.race([
         work.catch(() => undefined),
-        new Promise((r) => setTimeout(r, finishGraceMs(ctx.hookTimeoutMs))),
+        new Promise((r) => setTimeout(r, finishGraceMs(budgetMs))),
       ]);
     }
     if (out.stdout) ctx.out(out.stdout.endsWith("\n") ? out.stdout : `${out.stdout}\n`);

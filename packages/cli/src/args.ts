@@ -8,6 +8,8 @@ interface FlagSpec {
   /** Shown in help, e.g. `<list>`. */
   value?: string;
   help: string;
+  /** Left out of `--help` and of the "Did you mean" list; still parses. */
+  hidden?: boolean;
 }
 
 export interface CommandSpec {
@@ -40,37 +42,40 @@ const SETUP_FLAGS: Record<string, FlagSpec> = {
   },
   "acp-adapters": {
     type: "boolean",
-    help: "Let ACP workers fetch the Codex and Claude adapters with npx, without asking",
+    help: "Let helpers fetch the Codex and Claude adapters with npx, without asking",
   },
   "no-acp-adapters": {
     type: "boolean",
-    help: "Do not let ACP workers fetch adapters; print how to install them",
+    help: "Do not let helpers fetch adapters; print how to install them",
   },
 };
 
 export const COMMANDS: CommandSpec[] = [
   {
     name: "setup",
-    usage:
-      "conveno setup [--yes] [--dry-run] [--cli <list>] [--lead <cli>] [--worker-access <level>]",
+    usage: "conveno setup [--yes] [--dry-run] [--cli <list>] [--helper-access <level>]",
     summary: "Connect Conveno to your AI tools",
     flags: {
       ...SETUP_FLAGS,
-      lead: {
+      "helper-access": {
         type: "string",
-        value: "<cli>",
-        help: "The AI tool that should lead when it starts, such as claude",
+        value: "<read|edit|full>",
+        help: "What background helpers may do: read, edit or full (the default)",
       },
+      // The old name of --helper-access.
       "worker-access": {
         type: "string",
         value: "<read|edit|full>",
-        help: "What background workers may do: read, edit or full (the default)",
+        help: "The old name of --helper-access",
+        hidden: true,
       },
     },
     notes: [
-      "In a terminal, setup walks you through it. With --yes, or without a terminal, it applies the changes without a walk-through.",
-      "Setup shows every file it will change and asks first. Without a terminal it needs --yes, and exits 2 without it.",
-      "Approving Conveno inside Codex and Antigravity is asked as yes/no, default yes. Extras default no. --yes takes the defaults; --accept <ids> says yes to only those.",
+      "In a terminal, setup walks you through it and sets everything up when the steps are done. Details in the walk-through lists the files it changed.",
+      "With --yes, or without a terminal, there is no walk-through: setup shows every file it will change with a diff, then applies it. --dry-run shows the files and changes nothing.",
+      "Without a terminal it needs --yes, and exits 2 without it.",
+      "Approving Conveno inside Codex is asked as yes/no, default yes. Extras default no. --yes takes the defaults; --accept <ids> says yes to only those.",
+      "Setup also lets helpers fetch the small add-ons Claude Code and Codex need (npx). --no-acp-adapters turns that off.",
       "Undo any time with conveno uninstall.",
     ],
   },
@@ -82,7 +87,7 @@ export const COMMANDS: CommandSpec[] = [
     notes: [
       "init is the older name for setup. It shows every file it will change, with a diff, and asks first.",
       "Without a terminal it needs --yes, and exits 2 without it.",
-      "Approving Conveno inside Codex and Antigravity is asked as yes/no, default yes. Other optional setups default no. --yes takes the defaults; --accept <ids> says yes to only those.",
+      "Approving Conveno inside Codex is asked as yes/no, default yes. Other optional setups default no. --yes takes the defaults; --accept <ids> says yes to only those.",
       "When Codex or Claude Code is installed without its ACP adapter, init asks once whether npx may fetch it (third-party npm packages, pinned versions). The answer is kept; the two adapter flags change it.",
     ],
     hidden: true,
@@ -110,7 +115,7 @@ export const COMMANDS: CommandSpec[] = [
     summary: "Send a message to a running session",
     flags: { urgent: { type: "boolean", help: "Mark the message urgent" } },
     notes: [
-      "<to> is a session name or id, lead, or device:name for a session on another device.",
+      "<to> is a session name or id, or computer:name for a session on another computer.",
       "Give - as the text to read it from standard input.",
       "The session sees the message as coming from you.",
     ],
@@ -126,22 +131,9 @@ export const COMMANDS: CommandSpec[] = [
     hidden: true,
   },
   {
-    name: "lead",
-    usage: "conveno lead <session> | conveno lead --clear",
-    summary: "Make a session the lead, or clear the lead",
-    flags: { clear: { type: "boolean", help: "Make no session the lead" } },
-    notes: [
-      "The lead gets the messages sent to lead.",
-      "<session> is a name or id. The old lead is told.",
-      "--clear leaves no lead.",
-    ],
-    positionals: true,
-    hidden: true,
-  },
-  {
     name: "spawn",
     usage: "conveno spawn <cli> [options]",
-    summary: "Start a worker session of any CLI",
+    summary: "Start a helper session of any CLI",
     flags: {
       cwd: { type: "string", value: "<dir>", help: "Folder to work in (default: the current one)" },
       name: { type: "string", value: "<name>", help: "Session name (default: the usual one)" },
@@ -154,7 +146,7 @@ export const COMMANDS: CommandSpec[] = [
       access: {
         type: "string",
         value: "<read|edit|full>",
-        help: "Background: what the worker may do without asking (default: your setting, full unless changed)",
+        help: "Background: what the helper may do without asking (default: your setting, full unless changed)",
       },
       model: {
         type: "string",
@@ -171,15 +163,15 @@ export const COMMANDS: CommandSpec[] = [
     notes: [
       "--model and --effort pick the model and effort by the CLI's own names. A name the CLI does not offer",
       "leaves its default. In a window they become the CLI's launch flags; OpenCode has no effort flag.",
-      "--access sets what a background worker may do without asking: read (look only), edit (also",
+      "--access sets what a background helper may do without asking: read (look only), edit (also",
       "change files and fetch pages) or full (everything). Without it, your setting applies; full unless changed.",
-      "By default the worker runs in the background over ACP and stays alive. Each message sent to",
+      "By default the helper runs in the background and stays alive. Each message sent to",
       "it becomes its next prompt: right away when it is idle, else when its turn ends.",
       "--window opens the real CLI in a new terminal instead, so you can watch it and take over.",
-      "In the background, tool calls the preset does not cover are asked of the session that spawned the worker,",
-      "and denied if nobody answers in time or there is nobody to ask.",
+      "In the background, tool calls the preset does not cover are asked of the person, on Conveno's screen,",
+      "and denied if nobody answers in time.",
       "Conveno's own tools, such as send, are always allowed.",
-      "claude and codex need an ACP adapter installed. End a worker with conveno stop.",
+      "claude and codex need a small add-on, which setup lets Conveno fetch with npx. End a helper with conveno stop.",
       "Waits until the session registers, then prints its name.",
       "Without a terminal of your own it needs --yes, and exits 2 without it.",
       "At most 8 spawned sessions run at once; CONVENO_SPAWN_MAX changes that.",
@@ -189,12 +181,12 @@ export const COMMANDS: CommandSpec[] = [
   },
   {
     name: "stop",
-    usage: "conveno stop <worker>",
-    summary: "Stop a background worker",
+    usage: "conveno stop <helper>",
+    summary: "Stop a background helper",
     flags: {},
     notes: [
-      "A background worker cancels its current turn, stops its CLI and tells the session that spawned it.",
-      "A worker in a terminal window is yours to close.",
+      "A background helper cancels its current turn, stops its CLI and tells the session that spawned it.",
+      "A helper in a terminal window is yours to close.",
     ],
     positionals: true,
     hidden: true,
@@ -202,18 +194,18 @@ export const COMMANDS: CommandSpec[] = [
   {
     name: "devices",
     usage: "conveno devices [pair|join|revoke|rename|accept|reset]",
-    summary: "Pair your machines over the relay (Pro)",
+    summary: "Link your computers over the relay",
     flags: {
       yes: { type: "boolean", short: "y", help: "Revoke, accept or reset without asking" },
     },
     notes: [
-      "conveno devices lists your devices. revoke takes a device name or id, rename a new name.",
-      "pair runs on a device you already use, join on the new one, at the same time.",
-      "Each device shows an 8-digit code. Type the code from the other screen on each device.",
-      "revoke removes a device for good: it can no longer read or send for your sessions.",
-      "accept <head> ends a device list conflict by taking the relay's list with that head.",
-      "reset forgets this device's list after you reset your devices on the account page.",
-      "Needs a Conveno Pro login on both devices.",
+      "conveno devices lists your computers. revoke takes a computer name or id, rename a new name.",
+      "pair runs on a computer you already use, join on the new one, at the same time.",
+      "Each computer shows a code of two groups of four digits. Type the code from the other screen on each computer.",
+      "revoke removes a computer for good: it can no longer read or send for your sessions.",
+      "accept <head> ends a computer list conflict by taking the relay's list with that head.",
+      "reset forgets this computer's list after you reset your computers on the account page.",
+      "Needs a Conveno login on both computers. Free links 2 computers, Pro links up to 64.",
     ],
     positionals: true,
     hidden: true,
@@ -246,7 +238,7 @@ export const COMMANDS: CommandSpec[] = [
     flags: { "no-browser": { type: "boolean", help: "Print the sign-in link, do not open it" } },
     notes: [
       "login shows a code and a link. Approve the code in your browser and the terminal signs in.",
-      "The account is only for Conveno Pro. Everything on this machine works without one.",
+      "The account links your computers and holds the plan. Everything on this computer works without one.",
       "The tokens are kept in the data dir, in account.json, readable by you only.",
     ],
     hidden: true,
@@ -292,6 +284,23 @@ export const COMMANDS: CommandSpec[] = [
   },
 ];
 
+/**
+ * Commands that stay hidden from the app's menus but are listed in `conveno --help` under "For
+ * scripts and technical users". The rest of the hidden ones (mcp, hook, init) are for tools.
+ */
+export const TECHNICAL_COMMANDS = [
+  "rename",
+  "spawn",
+  "stop",
+  "devices",
+  "relay",
+  "doctor",
+  "login",
+  "logout",
+  "account",
+  "daemon",
+] as const;
+
 export const COMMAND_NAMES = COMMANDS.filter((c) => !c.hidden).map((c) => c.name);
 /** Every command that works, shown in help or not. Used for "Did you mean". */
 export const ALL_COMMAND_NAMES = COMMANDS.map((c) => c.name);
@@ -300,7 +309,7 @@ export const ALL_COMMAND_NAMES = COMMANDS.map((c) => c.name);
 export function commandHelp(ctx: Ctx, spec: CommandSpec): string {
   const t = ctx.theme;
   const lines = [spec.summary, "", `Usage: ${spec.usage}`];
-  const flags = Object.entries(spec.flags);
+  const flags = Object.entries(spec.flags).filter(([, f]) => !f.hidden);
   if (flags.length > 0) {
     lines.push("", "Options:");
     const rows = flags.map(([name, f]) => {
@@ -335,14 +344,25 @@ export function parseFlags(ctx: Ctx, spec: CommandSpec, argv: string[]): Parsed 
       allowPositionals: spec.positionals === true,
       strict: true,
     });
-    return { values: r.values as Parsed["values"], positionals: r.positionals };
+    const values = r.values as Parsed["values"];
+    // The old name of --helper-access still works.
+    if (values["worker-access"] !== undefined) {
+      values["helper-access"] ??= values["worker-access"];
+      delete values["worker-access"];
+    }
+    return { values, positionals: r.positionals };
   } catch (e) {
     const t = ctx.theme;
     const code = (e as NodeJS.ErrnoException).code;
     const message = e instanceof Error ? e.message : "";
     const unknown = /Unknown option '(-{1,2}[^']+)'/.exec(message)?.[1];
     if (code === "ERR_PARSE_ARGS_UNKNOWN_OPTION" && unknown) {
-      const suggestion = closest(unknown.replace(/^-+/, ""), Object.keys(spec.flags));
+      const suggestion = closest(
+        unknown.replace(/^-+/, ""),
+        Object.entries(spec.flags)
+          .filter(([, f]) => !f.hidden)
+          .map(([n]) => n),
+      );
       return fail(ctx, {
         what: `Unknown option ${unknown} for conveno ${spec.name}`,
         fix: `Run ${cmd(t, `conveno ${spec.name} --help`)} to see the options.`,

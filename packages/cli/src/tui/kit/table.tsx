@@ -13,13 +13,18 @@ import { Box, Text } from "ink";
 import type { ReactNode } from "react";
 import { plain, ScrollList } from "../ui.js";
 import type { Tone } from "./header-bar.js";
-import { padCells } from "./text.js";
+import { cellWidth, cutCells, padCells } from "./text.js";
 import { strong, tint, useKit } from "./util.js";
 
 export interface Cell {
   text: string;
   tone?: Tone;
   bold?: boolean;
+  /**
+   * Quiet words after `text`, longest first. The whole column shows the same step of them: the
+   * longest one that fits every row, else the last (an empty last step shows nothing).
+   */
+  tail?: string[];
 }
 
 export interface Column<T> {
@@ -225,6 +230,22 @@ export function Table<T>({
     </>
   );
 
+  const tailSteps = placed.map(({ col, width: w }) => {
+    const cells = rows.flatMap((r) => {
+      const raw = heading?.(r) === undefined ? col.cell(r) : "";
+      return typeof raw === "string" || !raw.tail?.length ? [] : [raw];
+    });
+    const steps = Math.max(0, ...cells.map((c) => c.tail?.length ?? 0));
+    for (let step = 0; step < steps - 1; step++) {
+      const fits = cells.every((c) => {
+        const t = plain(c.tail?.[Math.min(step, (c.tail?.length ?? 1) - 1)] ?? "", k.ascii);
+        return cellWidth(t) <= w - cellWidth(plain(c.text, k.ascii)) - 2;
+      });
+      if (fits) return step;
+    }
+    return Math.max(0, steps - 1);
+  });
+
   const renderRow = (row: T, isSel: boolean): ReactNode => {
     const head = heading?.(row);
     const bg = isSel && k.c.select ? { backgroundColor: k.c.select } : {};
@@ -242,17 +263,30 @@ export function Table<T>({
         <Text wrap="truncate">
           {marker ? <Text {...tint(k.c.entry)}>{isSel ? `${pointer} ` : "  "}</Text> : null}
           {line(
-            placed.map(({ col, width: w }) => {
+            placed.map(({ col, width: w }, ci) => {
               const raw = col.cell(row);
               const c = typeof raw === "string" ? { text: raw } : raw;
               const align = col.align ?? "left";
+              const body = plain(c.text, k.ascii);
+              const room = w - cellWidth(body) - 2;
+              const tailAt = c.tail?.[Math.min(tailSteps[ci] ?? 0, (c.tail?.length ?? 1) - 1)];
+              const wanted = tailAt === undefined ? "" : plain(tailAt, k.ascii);
+              const tail = cellWidth(wanted) <= room ? wanted : "";
               return (
-                <Text
-                  key={col.id}
-                  {...(c.tone ? tint(k.c[c.tone]) : k.ink)}
-                  {...(c.bold || (isSel && !c.tone) ? strong(k) : {})}
-                >
-                  {padCells(plain(c.text, k.ascii), w, { ascii: k.ascii, align })}
+                <Text key={col.id}>
+                  <Text
+                    {...(c.tone ? tint(k.c[c.tone]) : k.ink)}
+                    {...(c.bold || (isSel && !c.tone) ? strong(k) : {})}
+                  >
+                    {tail
+                      ? cutCells(body, w, k.ascii)
+                      : padCells(body, w, { ascii: k.ascii, align })}
+                  </Text>
+                  {tail ? (
+                    <Text {...k.quiet}>
+                      {padCells(`  ${tail}`, Math.max(0, w - cellWidth(body)), { ascii: k.ascii })}
+                    </Text>
+                  ) : null}
                 </Text>
               );
             }),

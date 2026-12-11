@@ -277,21 +277,61 @@ describe("DialogSelect", () => {
   });
 });
 
+describe("DialogSelect key bar", () => {
+  it("says esc close, or esc back when it was opened from another dialog", async () => {
+    const root = mountOpener((d) =>
+      d.push(<DialogSelect items={tools} onSelect={() => undefined} />, { title: "Pick" }),
+    );
+    await flush();
+    await pressUntil(root.stdin, "o", () =>
+      expect(root.lastFrame()).toContain("enter pick · esc close"),
+    );
+    const over = mountOpener((d) =>
+      d.push(<DialogSelect items={tools} onSelect={() => undefined} />, {
+        title: "Pick",
+        back: true,
+      }),
+    );
+    await flush();
+    await pressUntil(over.stdin, "o", () =>
+      expect(over.lastFrame()).toContain("enter pick · esc back"),
+    );
+    expect(over.lastFrame()).not.toContain("esc close");
+  });
+
+  it("shows a group's heading once, on its first row, and arrows move over rows only", async () => {
+    const grouped = [
+      { id: "a", label: "Alpha", group: "One" },
+      { id: "b", label: "Beta", group: "One" },
+      { id: "c", label: "Gamma", group: "Two" },
+    ];
+    const r = mountOpener((d) =>
+      d.push(<DialogSelect items={grouped} onSelect={() => undefined} />, { title: "Pick" }),
+    );
+    await flush();
+    await pressUntil(r.stdin, "o", () => expect(r.lastFrame()).toMatch(/One\s+› Alpha/));
+    expect((r.lastFrame() ?? "").match(/One/g)?.length).toBe(1);
+    r.stdin.write(`${ESC}[B`);
+    r.stdin.write(`${ESC}[B`);
+    await vi.waitFor(() => expect(r.lastFrame()).toMatch(/Two\s+› Gamma/));
+  });
+});
+
 describe("DialogConfirm", () => {
   it("answers with y and closes", async () => {
     const onYes = vi.fn();
     const onNo = vi.fn();
     const r = mountOpener((d) =>
-      d.push(<DialogConfirm message="Make Codex the lead?" onYes={onYes} onNo={onNo} />, {
-        title: "Lead",
+      d.push(<DialogConfirm message="Stop Codex api-fix?" onYes={onYes} onNo={onNo} />, {
+        title: "Stop",
       }),
     );
     await flush();
-    await pressUntil(r.stdin, "o", () => expect(r.lastFrame()).toContain("Make Codex the lead?"));
+    await pressUntil(r.stdin, "o", () => expect(r.lastFrame()).toContain("Stop Codex api-fix?"));
     expect(r.lastFrame()).toContain("[ Yes (y) ]");
     await pressUntil(r.stdin, "y", () => expect(onYes).toHaveBeenCalledTimes(1));
     expect(onNo).not.toHaveBeenCalled();
-    await vi.waitFor(() => expect(r.lastFrame()).not.toContain("Make Codex the lead?"));
+    await vi.waitFor(() => expect(r.lastFrame()).not.toContain("Stop Codex api-fix?"));
   });
 
   it("answers No with a click on the button", async () => {
@@ -378,16 +418,16 @@ describe("DialogPrompt", () => {
   });
 
   it("keeps an error under the box without closing, and starts from the initial text", async () => {
-    const onSubmit = vi.fn(async (t: string) => (t === "boss" ? "Pick a new name." : undefined));
-    const r = prompt(onSubmit, vi.fn(), undefined, "boss");
+    const onSubmit = vi.fn(async (t: string) => (t === "main" ? "Pick a new name." : undefined));
+    const r = prompt(onSubmit, vi.fn(), undefined, "main");
     await flush();
-    await pressUntil(r.stdin, "o", () => expect(r.lastFrame()).toContain("› boss"));
+    await pressUntil(r.stdin, "o", () => expect(r.lastFrame()).toContain("› main"));
     await pressUntil(r.stdin, "\r", () => expect(r.lastFrame()).toContain("Pick a new name."));
     expect(r.lastFrame()).toContain("Message Codex");
     // The box takes keys again once the submit is over, an effect after this frame.
     await pressUntil(r.stdin, "2", () => expect(r.lastFrame()).not.toContain("Pick a new name."));
     r.stdin.write("\r");
-    await vi.waitFor(() => expect(onSubmit).toHaveBeenLastCalledWith("boss2"));
+    await vi.waitFor(() => expect(onSubmit).toHaveBeenLastCalledWith("main2"));
     await vi.waitFor(() => expect(r.lastFrame()).not.toContain("Message Codex"));
   });
 
@@ -570,5 +610,22 @@ describe("mouse off", () => {
     expect(r.lastFrame()).toContain("Go?");
     r.stdin.write("\r");
     await vi.waitFor(() => expect(onYes).toHaveBeenCalledTimes(1));
+  });
+});
+
+describe("dialogBox against the page behind it", () => {
+  it("takes the page's whole span when it would fall a few columns short", () => {
+    // The page's boxes run from column 1 to column `columns - 2`.
+    for (const columns of [60, 64, 66, 80, 98, 99, 100, 101, 102]) {
+      const size = columns <= 66 ? "medium" : "large";
+      const box = dialogBox(columns, 30, size);
+      expect(box.left, `${columns} columns`).toBe(1);
+      expect(box.left + box.width, `${columns} columns`).toBe(columns - 1);
+    }
+  });
+
+  it("stays centred and at its own width when the window is much wider", () => {
+    expect(dialogBox(140, 30, "large")).toMatchObject({ left: 15, width: 110 });
+    expect(dialogBox(100, 30, "small")).toMatchObject({ left: 26, width: 48 });
   });
 });

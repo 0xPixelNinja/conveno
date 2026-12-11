@@ -18,14 +18,6 @@ export const BIN: Record<CliId, string> = {
   grok: "grok",
 };
 
-export const LABEL: Record<CliId, string> = {
-  claude: "Claude Code",
-  opencode: "OpenCode",
-  codex: "Codex",
-  antigravity: "Antigravity (agy)",
-  grok: "Grok Build",
-};
-
 /** Accepts the conveno ids and the program name `agy`. Unknown names are returned apart. */
 export function parseCliList(list: string): { ids: CliId[]; unknown: string[] } {
   const ids: CliId[] = [];

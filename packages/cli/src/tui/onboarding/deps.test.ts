@@ -1,8 +1,16 @@
-import type { Adapter, ConfigChange, Detection, ProcessIo } from "@conveno/core";
+import {
+  type Adapter,
+  type ConfigChange,
+  type Detection,
+  dataPaths,
+  type ProcessIo,
+  readSettings,
+  writeSettings,
+} from "@conveno/core";
 import type { CliKind } from "@conveno/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import { type TestCtx, testCtx } from "../../test-utils.js";
-import { createOnboardingDeps, needsOnboarding } from "./deps.js";
+import { allowAdapterDownloads, createOnboardingDeps, needsOnboarding } from "./deps.js";
 
 const change = {
   component: "mcp",
@@ -67,6 +75,32 @@ describe("needsOnboarding", () => {
   });
 });
 
+describe("helper adapters during setup", () => {
+  it("allows fetching them with npx when Claude Code or Codex is set up and nothing was said", async () => {
+    ctx = await testCtx({ adapters: [adapter("claude")] });
+    const file = dataPaths(ctx.platform, ctx.dataDir).settings;
+    allowAdapterDownloads(ctx, ["opencode", "grok"]);
+    expect(readSettings(file).acpAdapterNpx).toBeUndefined();
+    allowAdapterDownloads(ctx, ["claude", "codex"]);
+    expect(readSettings(file).acpAdapterNpx).toBe(true);
+  });
+
+  it("keeps an earlier no", async () => {
+    ctx = await testCtx({ adapters: [adapter("claude")] });
+    const file = dataPaths(ctx.platform, ctx.dataDir).settings;
+    writeSettings(file, { acpAdapterNpx: false });
+    allowAdapterDownloads(ctx, ["codex"]);
+    expect(readSettings(file).acpAdapterNpx).toBe(false);
+  });
+
+  it("is what prepareWorkers does first", async () => {
+    ctx = await testCtx({ adapters: [adapter("claude")] });
+    const file = dataPaths(ctx.platform, ctx.dataDir).settings;
+    await createOnboardingDeps(ctx).prepareWorkers(["claude"], { start() {}, line() {} });
+    expect(readSettings(file).acpAdapterNpx).toBe(true);
+  });
+});
+
 describe("createOnboardingDeps", () => {
   it("detects the tools in display order with their state", async () => {
     ctx = await testCtx({
@@ -85,9 +119,17 @@ describe("createOnboardingDeps", () => {
       // Its settings still carry Conveno's entry, so it counts as connected without its program.
       ["grok", "Grok Build", false, true],
     ]);
-    // Any OpenCode 1.x or 2.x is fine, so no update is offered.
-    expect(tools.find((t) => t.cli === "opencode")?.update).toBeUndefined();
+    // OpenCode 1.x is too old for Conveno, so an update is offered.
+    expect(tools.find((t) => t.cli === "opencode")?.update).toEqual({ major: true });
     expect(tools.find((t) => t.cli === "grok")?.installable).toBe(true);
+  });
+
+  it("calls a Grok Build 2 version beta, like doctor does, and not a Grok Build 1 one", async () => {
+    ctx = await testCtx({ adapters: [adapter("grok", { version: "2.0.13" })] });
+    expect((await createOnboardingDeps(ctx).detect())[0]?.name).toBe("Grok Build (beta)");
+    await ctx.cleanup();
+    ctx = await testCtx({ adapters: [adapter("grok", { version: "1.0.120" })] });
+    expect((await createOnboardingDeps(ctx).detect())[0]?.name).toBe("Grok Build");
   });
 
   it("lists optional setups that are still off", async () => {
@@ -119,6 +161,23 @@ describe("createOnboardingDeps", () => {
     });
     expect(await createOnboardingDeps(ctx).running(["claude", "antigravity", "codex"])).toEqual([
       "claude",
+      "antigravity",
+    ]);
+  });
+
+  it("counts only the windows that run with this HOME (Linux)", async () => {
+    ctx = await testCtx({
+      env: { HOME: "/home/me" },
+      processIo: {
+        ...io("linux", "2 1 claude\n3 1 /opt/agy --foo\n"),
+        readFile: async (path) => {
+          if (path === "/proc/2/environ") return "HOME=/home/other\0PATH=/usr/bin\0";
+          if (path === "/proc/3/environ") return "PATH=/usr/bin\0HOME=/home/me\0";
+          throw new Error("EACCES");
+        },
+      },
+    });
+    expect(await createOnboardingDeps(ctx).running(["claude", "antigravity"])).toEqual([
       "antigravity",
     ]);
   });
@@ -178,5 +237,53 @@ describe("createOnboardingDeps", () => {
       },
     });
     expect(await createOnboardingDeps(ctx).running(["claude"])).toEqual([]);
+  });
+});
+
+describe("probing the tools", () => {
+  const counted = async (
+    exec: (cmd: string, args: string[]) => Promise<{ code: number; stdout: string }>,
+  ) => {
+    const calls: string[] = [];
+    ctx = await testCtx({
+      adapters: [adapter("claude"), adapter("codex")],
+    });
+    ctx.exec = (cmd, args) => {
+      calls.push(`${cmd} ${args.join(" ")}`);
+      return exec(cmd, args);
+    };
+    return calls;
+  };
+
+  it("asks every tool at once, and each tool once however often it is asked", async () => {
+    const calls = await counted(async () => ({ code: 0, stdout: "1.0.0" }));
+    if (!ctx) throw new Error("no ctx");
+    const deps = createOnboardingDeps(ctx);
+    await deps.probe(["claude", "codex"], {});
+    await deps.probe(["claude", "codex"], {});
+    expect(calls.sort()).toEqual(["claude --version", "codex --version"]);
+    deps.resetProbes();
+    await deps.probe(["claude"], {});
+    expect(calls.filter((c) => c === "claude --version")).toHaveLength(2);
+  });
+
+  it("a tool that never answers does not hold the others, and stopping lets go at once", async () => {
+    await counted((cmd) =>
+      cmd === "codex"
+        ? new Promise<never>(() => {})
+        : Promise.resolve({ code: 0, stdout: "1.0.0" }),
+    );
+    if (!ctx) throw new Error("no ctx");
+    const deps = createOnboardingDeps(ctx);
+    const ctl = new AbortController();
+    let finished = false;
+    const all = deps.probe(["claude", "codex"], { signal: ctl.signal }).then(() => {
+      finished = true;
+    });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(finished).toBe(false);
+    ctl.abort();
+    await all;
+    expect(finished).toBe(true);
   });
 });

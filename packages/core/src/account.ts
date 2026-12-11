@@ -1,11 +1,14 @@
 import { readFileSync } from "node:fs";
 import { readFile, rm } from "node:fs/promises";
+import { hostname } from "node:os";
 import {
   ACCOUNT_DEVICE_CLIENT_ID,
   AccountMeResponse,
   AuthTokenResponse,
   DEVICE_GRANT_TYPE,
   DeviceCodeResponse,
+  DeviceName,
+  DevicePlatform,
   DeviceTokenError,
   DeviceTokenSuccess,
 } from "@conveno/protocol";
@@ -22,13 +25,19 @@ import type { Env } from "./win-spawn.js";
  * (`account-api.ts`) and the JSON fixtures under packages/protocol/fixtures/account-api pin it,
  * and every response below is checked against those schemas.
  *
- * A self-hosted setup points the CLI at its own servers with `CONVENO_API_URL` and
- * `CONVENO_RELAY_URL`. The account server a login came from is saved with its tokens, and the
+ * A self-hosted setup points the CLI at its own servers with `CONVENO_API_URL`,
+ * `CONVENO_APP_URL` and `CONVENO_RELAY_URL`. The account server a login came from is saved with its tokens, and the
  * refresh token is only ever sent back there.
+ *
+ * The computer reports itself to the account server: its name and platform go with the device
+ * bind and with every access token renewal, and the platform goes with the device code request.
+ * Every field is optional, and an invalid one is dropped, never sent.
  */
 
 export const ACCOUNT_API = "https://api.conveno.dev";
-/** The production relay. */
+/** The hosted web app, where billing lives. */
+export const APP_URL = "https://app.conveno.dev";
+/** The hosted relay. */
 export const RELAY_URL = "wss://relay.conveno.dev/v1/connect";
 /** The `client_id` of the device authorization grant. The server accepts only this one. */
 export const DEVICE_CLIENT_ID = ACCOUNT_DEVICE_CLIENT_ID;
@@ -58,7 +67,9 @@ export type AccountErrorCode =
   | "denied"
   | "expired"
   | "network"
-  | "server";
+  | "server"
+  /** The account server says the device list revoked the device this login is bound to. */
+  | "device_revoked";
 
 export class AccountError extends Error {
   constructor(
@@ -70,14 +81,59 @@ export class AccountError extends Error {
   }
 }
 
+/** How this computer reports itself to the account server. */
+export interface DeviceDetails {
+  name?: string;
+  platform?: DevicePlatform;
+}
+
+/** The platform as the account server names it, from `process.platform` by default. */
+export function devicePlatform(p: string = process.platform): DevicePlatform | undefined {
+  if (p === "darwin") return "macos";
+  if (p === "win32") return "windows";
+  if (p === "linux") return "linux";
+  return undefined;
+}
+
+/**
+ * How this computer reports itself before it has a name in a device list: its host name, cleaned
+ * the way the daemon cleans the name it shows (letters, digits, `._-` and spaces; 64 characters).
+ */
+export function localDeviceDetails(host: string = hostname(), p?: string): DeviceDetails {
+  const name = host
+    .replace(/[^\p{L}\p{N}._ -]/gu, "")
+    .trim()
+    .slice(0, 64);
+  const platform = devicePlatform(p);
+  return { name: name || "device", ...(platform ? { platform } : {}) };
+}
+
+/** The details that are valid to send: a name that is not a {@link DeviceName} is dropped. */
+function validDetails(d: DeviceDetails | undefined): DeviceDetails {
+  const out: DeviceDetails = {};
+  const name = DeviceName.safeParse(d?.name?.trim());
+  if (name.success) out.name = name.data;
+  const platform = DevicePlatform.safeParse(d?.platform);
+  if (platform.success) out.platform = platform.data;
+  return out;
+}
+
 /** Things a test replaces. Production code passes none of them. */
 export interface AccountIo {
+  /** Renew an access token that has less than this left. Default {@link REFRESH_SKEW_MS}. */
+  minValidMs?: number;
   /** The account server. Defaults to {@link ACCOUNT_API}. */
   apiBase?: string;
   fetch?: typeof fetch;
   now?: () => number;
   /** Wait this many milliseconds. Tests pass a fake that returns at once. */
   sleep?: (ms: number) => Promise<void>;
+  /**
+   * What this computer tells the account server about itself. Only `requestAccessToken` and
+   * `bindAccountDevice` send the name. `requestDeviceCode` sends this machine's platform unless
+   * this field is set, and then sends only what it holds.
+   */
+  device?: DeviceDetails;
 }
 
 const trimBase = (url: string): string => url.replace(/\/+$/, "");
@@ -127,6 +183,9 @@ export function signedInAccountApi(path: string, env: Env = process.env): string
   }
   return loginAccountApi(env);
 }
+
+/** The web app: `CONVENO_APP_URL`, else {@link APP_URL}. Dev and test setups point it at their own app. */
+export const appUrl = (env: Env = process.env): string => trimBase(env.CONVENO_APP_URL || APP_URL);
 
 /** The relay the daemon connects to: `CONVENO_RELAY_URL`, else {@link RELAY_URL}. */
 export const relayUrl = (env: Env = process.env): string => env.CONVENO_RELAY_URL || RELAY_URL;
@@ -188,12 +247,15 @@ export function jwtExpiry(jwt: string): number | null {
 }
 
 /** Is the access token good for at least {@link REFRESH_SKEW_MS} more. */
-export const isFresh = (t: AccountTokens, nowMs: number): boolean =>
-  t.expiresAt - nowMs > REFRESH_SKEW_MS;
+export const isFresh = (
+  t: AccountTokens,
+  nowMs: number,
+  skewMs: number = REFRESH_SKEW_MS,
+): boolean => t.expiresAt - nowMs > skewMs;
 
 /**
  * Trade the refresh token for a new access token: `GET /api/auth/token` with the refresh token
- * as a Bearer token (the Better Auth JWT plugin, https://www.better-auth.com/docs/plugins/jwt).
+ * as a Bearer token.
  */
 export async function requestAccessToken(
   refreshToken: string,
@@ -201,7 +263,8 @@ export async function requestAccessToken(
 ): Promise<{ accessToken: string; expiresAt: number }> {
   let res: Response;
   try {
-    res = await doFetch(io)(`${base(io)}/api/auth/token`, {
+    const query = new URLSearchParams(validDetails(io.device) as Record<string, string>).toString();
+    res = await doFetch(io)(`${base(io)}/api/auth/token${query ? `?${query}` : ""}`, {
       headers: { authorization: `Bearer ${refreshToken}`, accept: "application/json" },
     });
   } catch {
@@ -249,7 +312,7 @@ export async function refreshAccountTokens(
 export async function currentAccessToken(path: string, io: AccountIo = {}): Promise<string | null> {
   const tokens = await readAccountTokens(path);
   if (!tokens) return null;
-  if (isFresh(tokens, clock(io))) return tokens.accessToken;
+  if (isFresh(tokens, clock(io), io.minValidMs)) return tokens.accessToken;
   return (await refreshAccountTokens(path, io)).accessToken;
 }
 
@@ -286,7 +349,7 @@ async function devicePost(
         "content-type": "application/json",
         accept: "application/json",
       },
-      body: JSON.stringify({ deviceId }),
+      body: JSON.stringify({ deviceId, ...validDetails(io.device) }),
     });
   } catch {
     throw new AccountError("network", "Could not reach the Conveno account server.");
@@ -309,12 +372,12 @@ export async function bindAccountDevice(
     throw new AccountError("session_expired", "The login has expired or was revoked.");
   }
   if (res.status === 403) {
-    throw new AccountError("session_expired", "This device was revoked from your device list.");
+    throw new AccountError("device_revoked", "This device was revoked from your device list.");
   }
   if (res.status === 409) {
     throw new AccountError(
       "session_expired",
-      "This login belongs to another device. Run conveno login on this machine again.",
+      "This login belongs to another computer. Run conveno login on this computer again.",
     );
   }
   if (!res.ok) throw new AccountError("server", `The account server answered ${res.status}.`);
@@ -327,7 +390,7 @@ export async function bindAccountDevice(
 export interface AccountStatus {
   user: { id: string; name: string };
   plan: "free" | "pro";
-  /** Stripe's subscription status, or null when the user never subscribed. */
+  /** The subscription status, or null when the user never subscribed. */
   status: string | null;
   /** Unix seconds, set while a trial runs. */
   trialEnd: number | null;
@@ -382,11 +445,15 @@ const json = (body: unknown): RequestInit => ({
 
 /** Ask the server for a device code. RFC 8628 section 3.1. */
 export async function requestDeviceCode(io: AccountIo = {}): Promise<DeviceCode> {
+  const platform = io.device ? validDetails(io.device).platform : devicePlatform();
   const ask = async (): Promise<Response> => {
     try {
       return await doFetch(io)(
         `${base(io)}/api/auth/device/code`,
-        json({ client_id: DEVICE_CLIENT_ID }),
+        json({
+          client_id: DEVICE_CLIENT_ID,
+          ...(platform ? { platform } : {}),
+        }),
       );
     } catch {
       throw new AccountError("network", "Could not reach the Conveno account server.");
@@ -503,10 +570,31 @@ export async function completeLogin(
   sessionToken: string,
   io: AccountIo = {},
 ): Promise<AccountTokens> {
+  const previous = await readAccountTokens(path);
   const fresh = await requestAccessToken(sessionToken, io);
   const tokens: AccountTokens = { ...fresh, refreshToken: sessionToken, apiBase: base(io) };
   await writeAccountTokens(path, tokens);
+  // Signing in again replaces the old login: end it on the server, so the computer is not listed
+  // twice. Best effort: it expires on its own anyway.
+  if (previous && previous.refreshToken !== sessionToken) {
+    await signOutOnServer(previous, io).catch(() => false);
+  }
   return tokens;
+}
+
+/** End one login on the server. True when the server heard it (or no longer knew it). */
+async function signOutOnServer(tokens: AccountTokens, io: AccountIo): Promise<boolean> {
+  const server = baseFor(tokens, io);
+  const res = await doFetch(io)(`${server}/api/auth/sign-out`, {
+    ...json({}),
+    headers: {
+      "content-type": "application/json",
+      authorization: `Bearer ${tokens.refreshToken}`,
+      // The server refuses a state-changing request with no Origin.
+      origin: server,
+    },
+  });
+  return res.ok || res.status === 401;
 }
 
 /**
@@ -520,18 +608,8 @@ export async function logoutAccount(
   const tokens = await readAccountTokens(path);
   let revoked = false;
   if (tokens) {
-    const server = baseFor(tokens, io);
     try {
-      const res = await doFetch(io)(`${server}/api/auth/sign-out`, {
-        ...json({}),
-        headers: {
-          "content-type": "application/json",
-          authorization: `Bearer ${tokens.refreshToken}`,
-          // Better Auth refuses a state-changing request with no Origin.
-          origin: server,
-        },
-      });
-      revoked = res.ok || res.status === 401;
+      revoked = await signOutOnServer(tokens, io);
     } catch {
       revoked = false;
     }

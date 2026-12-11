@@ -1,22 +1,104 @@
 import type { CliKind } from "@conveno/protocol";
+import { CLI_DESCRIPTORS } from "./clis/index.js";
 import data from "./compat.json" with { type: "json" };
 
-/** What Conveno knows about one CLI's versions. */
+/** A range of releases known to break something Conveno needs. */
+export interface BrokenRange {
+  /** The first bad version. */
+  from: string;
+  /** The last bad version, inclusive. Left out, only `from` is bad. */
+  through?: string;
+  /** One plain line for the person, shown after "has a known problem with Conveno:". */
+  why: string;
+  /** The systems it applies to. Left out, all of them. */
+  platforms?: string[];
+}
+
+/** What Conveno knows about one tool's versions. */
 export interface CliCompat {
-  /** The highest version the adapter was checked against (live, or by the nightly compat job). Informational only. */
-  verified: string;
-  /**
-   * The oldest version known to have what Conveno needs. Older ones get a warning, never a block.
-   * Left out when no concrete requirement is known.
-   */
+  /** The oldest version that has what Conveno needs. Older ones are "too old". */
   minimum?: string;
+  /** Like `minimum`, for Windows only, when Windows needs a newer release. */
+  minimumWindows?: string;
+  /** Releases with a known problem. Versions between and after these ranges are fine. */
+  broken?: BrokenRange[];
+}
+
+export interface CompatFile {
+  schema: 2;
+  tools: Partial<Record<CliKind, CliCompat>>;
+  /** The exact version of each ACP adapter package. Only the bundled copy is used. */
+  acpAdapters: Record<string, string>;
+}
+
+const PLATFORMS = ["win32", "darwin", "linux"];
+const isObj = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+const isVersion = (v: unknown): v is string =>
+  typeof v === "string" && versionParts(v) !== undefined;
+
+function parseBroken(v: unknown): BrokenRange | undefined {
+  if (!isObj(v) || !isVersion(v.from) || typeof v.why !== "string" || !v.why.trim())
+    return undefined;
+  if (v.through !== undefined && !isVersion(v.through)) return undefined;
+  let platforms: string[] | undefined;
+  if (v.platforms !== undefined) {
+    if (!Array.isArray(v.platforms) || !v.platforms.every((p) => PLATFORMS.includes(p))) {
+      return undefined;
+    }
+    platforms = v.platforms as string[];
+  }
+  return {
+    from: v.from,
+    ...(typeof v.through === "string" ? { through: v.through } : {}),
+    why: v.why.trim(),
+    ...(platforms ? { platforms } : {}),
+  };
 }
 
 /**
- * Versions per CLI, from `compat.json`. The nightly compat workflow raises `verified` when a newer
- * release passes its checks. `minimum` changes only by hand, when Conveno starts to need a feature older releases lack.
+ * Check a parsed `compat.json` (schema 2). Returns undefined for anything malformed, so the
+ * caller falls back to a copy it trusts. Tools Conveno does not know are ignored.
  */
-export const COMPAT: Partial<Record<CliKind, CliCompat>> = data.clis;
+export function parseCompat(raw: unknown): CompatFile | undefined {
+  if (!isObj(raw) || raw.schema !== 2 || !isObj(raw.tools) || !isObj(raw.acpAdapters)) {
+    return undefined;
+  }
+  const tools: Partial<Record<CliKind, CliCompat>> = {};
+  for (const [name, t] of Object.entries(raw.tools)) {
+    if (!isObj(t)) return undefined;
+    const entry: CliCompat = {};
+    for (const k of ["minimum", "minimumWindows"] as const) {
+      const v = t[k];
+      if (v === undefined) continue;
+      if (!isVersion(v)) return undefined;
+      entry[k] = v;
+    }
+    if (t.broken !== undefined) {
+      if (!Array.isArray(t.broken)) return undefined;
+      const broken: BrokenRange[] = [];
+      for (const b of t.broken) {
+        const r = parseBroken(b);
+        if (!r) return undefined;
+        broken.push(r);
+      }
+      entry.broken = broken;
+    }
+    tools[name as CliKind] = entry;
+  }
+  const acpAdapters: Record<string, string> = {};
+  for (const [k, v] of Object.entries(raw.acpAdapters)) {
+    if (typeof v !== "string") return undefined;
+    acpAdapters[k] = v;
+  }
+  return { schema: 2, tools, acpAdapters };
+}
+
+/** The copy that ships with this Conveno. Always valid. */
+export const BUNDLED_COMPAT: CompatFile = parseCompat(data) as CompatFile;
+
+/** Versions per tool as shipped. The runtime copy, which may be newer, is in compat-source.ts. */
+export const COMPAT: Partial<Record<CliKind, CliCompat>> = BUNDLED_COMPAT.tools;
 
 /** The numeric part of a version: `2.1.332`, `0.172.0-alpha.3` or `2026.11.22-e9042b2`. */
 export function versionParts(version: string): number[] | undefined {
@@ -40,105 +122,51 @@ export function compareVersions(a: string, b: string): number | undefined {
   return 0;
 }
 
+/** A version as shown to a person: a Grok Build 2 version carries "(beta)", others are as they are. */
+export function versionLabel(cli: CliKind, version: string): string {
+  const from = CLI_DESCRIPTORS.find((d) => d.id === cli)?.betaFrom;
+  return from !== undefined && (compareVersions(version, from) ?? -1) >= 0
+    ? `${version} (beta)`
+    : version;
+}
+
 export type CompatStatus =
   | { kind: "ok" }
-  /**
-   * The installed version is newer than the highest one checked. `minor` is true when it is past
-   * the tested major or minor version; a patch release ahead is false.
-   */
-  | { kind: "newer"; verified: string; minor: boolean }
   /** The installed version is older than the minimum. */
   | { kind: "older"; minimum: string }
-  /** Nothing to compare: the version is unknown or unparseable, or the CLI is not listed. */
+  /** The installed version is in a known-broken range. */
+  | { kind: "broken"; why: string }
+  /** Nothing to compare: the version is unknown or unparseable, or the tool is not listed. */
   | { kind: "unknown" };
 
-/** Where an installed version stands against `compat.json`. */
+/**
+ * Where an installed version stands: too old, known broken, or fine. A version between the
+ * limits, or newer than anything known, is fine. On Windows `minimumWindows` replaces `minimum`
+ * when it is set.
+ */
 export function compatStatus(
   cli: CliKind,
   version: string | undefined,
   table: Partial<Record<CliKind, CliCompat>> = COMPAT,
+  platform: string = process.platform,
 ): CompatStatus {
   const entry = table[cli];
-  if (!entry || !version) return { kind: "unknown" };
-  const vsMin = entry.minimum === undefined ? 0 : compareVersions(version, entry.minimum);
-  const vsVerified = compareVersions(version, entry.verified);
-  if (vsMin === undefined || vsVerified === undefined) return { kind: "unknown" };
-  if (vsMin < 0 && entry.minimum !== undefined) return { kind: "older", minimum: entry.minimum };
-  if (vsVerified > 0) {
-    const [ma = 0, mi = 0] = versionParts(version) ?? [];
-    const [vma = 0, vmi = 0] = versionParts(entry.verified) ?? [];
-    return { kind: "newer", verified: entry.verified, minor: ma !== vma || mi !== vmi };
+  if (!entry || !version || !versionParts(version)) return { kind: "unknown" };
+  const minimum = (platform === "win32" ? entry.minimumWindows : undefined) ?? entry.minimum;
+  if (minimum !== undefined && (compareVersions(version, minimum) ?? 0) < 0) {
+    return { kind: "older", minimum };
+  }
+  for (const b of entry.broken ?? []) {
+    if (b.platforms && !b.platforms.includes(platform)) continue;
+    const afterFrom = (compareVersions(version, b.from) ?? -1) >= 0;
+    const beforeEnd = (compareVersions(version, b.through ?? b.from) ?? 1) <= 0;
+    if (afterFrom && beforeEnd) return { kind: "broken", why: b.why };
   }
   return { kind: "ok" };
 }
 
-/** What one CLI's contract check found on one OS in the nightly compat run. */
-export interface CompatResult {
-  cli: CliKind;
-  os: string;
-  /** The version the check installed and ran, from `<cli> --version`. */
-  version?: string;
-  ok: boolean;
-  /** The first check that failed, such as `install`, `mcp-list` or `hooks`. */
-  failedCheck?: string;
-}
-
-export type CompatAction =
-  /** Every OS passed on a version above `verified`: raise it. */
-  | { kind: "bump"; cli: CliKind; version: string }
-  /** A check failed: open or update an issue titled `compat: <cli> <version> breaks <check>`. */
-  | { kind: "issue"; cli: CliKind; version: string; check: string; results: CompatResult[] }
-  /** Every OS passed, so an open issue for this CLI no longer applies. */
-  | { kind: "resolve"; cli: CliKind };
-
-/** The title of the issue for a failure; the same shape the workflow searches for. */
-export const compatIssueTitle = (cli: string, version: string, check: string): string =>
-  `compat: ${cli} ${version} breaks ${check}`;
-
-/**
- * What to do with one run's results. A CLI whose results are all green is bumped when it is newer
- * than the verified version (to the lowest version seen, so a version one OS has not got yet never
- * counts), otherwise it only closes an old issue. One failing result on any OS makes an issue and
- * no bump.
- */
-export function decideCompat(
-  results: CompatResult[],
-  table: Partial<Record<CliKind, CliCompat>> = COMPAT,
-): CompatAction[] {
-  const byCli = new Map<CliKind, CompatResult[]>();
-  for (const r of results) byCli.set(r.cli, [...(byCli.get(r.cli) ?? []), r]);
-  const actions: CompatAction[] = [];
-  for (const [cli, rs] of byCli) {
-    const failed = rs.filter((r) => !r.ok);
-    if (failed.length > 0) {
-      const first = failed[0] as CompatResult;
-      actions.push({
-        kind: "issue",
-        cli,
-        version: first.version ?? "latest",
-        check: first.failedCheck ?? "a check",
-        results: rs,
-      });
-      continue;
-    }
-    const versions = rs.map((r) => r.version).filter((v): v is string => Boolean(v));
-    const lowest = versions.reduce<string | undefined>(
-      (low, v) => (low === undefined || (compareVersions(v, low) ?? 0) < 0 ? v : low),
-      undefined,
-    );
-    const verified = table[cli]?.verified;
-    if (lowest && verified && (compareVersions(lowest, verified) ?? 0) > 0) {
-      actions.push({ kind: "bump", cli, version: lowest });
-    } else {
-      actions.push({ kind: "resolve", cli });
-    }
-  }
-  return actions;
-}
-
 /**
  * The exact version of each ACP adapter package that `npx` fetches on demand, from `compat.json`.
- * Conveno never installs or bundles these. The nightly compat job opens a pull request when a
- * release at least a week old is newer (scripts/compat/adapters.mjs).
+ * Conveno never installs or bundles these. They change by hand.
  */
-export const ACP_ADAPTER_PINS: Readonly<Record<string, string>> = data.acpAdapters;
+export const ACP_ADAPTER_PINS: Readonly<Record<string, string>> = BUNDLED_COMPAT.acpAdapters;

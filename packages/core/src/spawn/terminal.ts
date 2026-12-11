@@ -162,10 +162,35 @@ function planWindows(i: TerminalInput): TerminalResult {
 }
 
 /**
+ * Why no window can open at all here, or undefined when one may. Without a desktop to show it on
+ * (a Windows service or SSH login, a Linux login with no display, a Mac reached over SSH) a window
+ * would open where nobody can see it and the start would still look like it worked.
+ */
+export function windowBlock(platform: string, env: Env): string | undefined {
+  const remote = Boolean(env.SSH_CONNECTION || env.SSH_CLIENT || env.SSH_TTY);
+  if (platform === "win32") {
+    if (remote || !env.SESSIONNAME) {
+      return "No window can open here: this looks like a remote or background login with no desktop.";
+    }
+    return undefined;
+  }
+  if (platform === "darwin") {
+    return remote
+      ? "No window can open here: this looks like a remote login with no desktop."
+      : undefined;
+  }
+  return hasDisplay(env) || env.TMUX
+    ? undefined
+    : "No window can open here: there is no graphical display and this is not inside tmux.";
+}
+
+/**
  * How to open a terminal that runs `runner`, for the platform. Pure: nothing is started and no
  * file is read; `which` and the environment are the only outside facts.
  */
 export function planTerminal(input: TerminalInput): TerminalResult {
+  const blocked = windowBlock(input.platform, input.env);
+  if (blocked) return { ok: false, message: `${blocked} ${NO_TERMINAL_FIX}` };
   const r =
     input.platform === "win32"
       ? planWindows(input)

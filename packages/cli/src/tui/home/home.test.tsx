@@ -6,7 +6,7 @@ import { MouseHub } from "../mouse.js";
 import { flush, hubReady, pressUntil } from "../test-helpers.js";
 import { MouseProvider } from "../ui.js";
 import type { HomeDeps } from "./deps.js";
-import { fakeStore, fleet, fleetActivity, sid } from "./fixtures.js";
+import { fakeSession, fakeStore, fleet, fleetActivity, sid } from "./fixtures.js";
 import { Home } from "./Home.js";
 import { FLASH_MS } from "./sessions.js";
 import { clock, problemLine, problemsOf } from "./util.js";
@@ -33,6 +33,8 @@ interface Mount {
   actions?: Partial<AppActions>;
   deps?: HomeDeps;
   ascii?: boolean;
+  /** The clock the screens read. */
+  now?: () => number;
 }
 
 const mounted: { unmount(): void }[] = [];
@@ -41,7 +43,7 @@ afterEach(() => {
 });
 
 function mount(opts: Mount = {}) {
-  const store = fakeStore(opts.state ?? {}, opts.actions ?? {});
+  const store = fakeStore(opts.state ?? {}, opts.actions ?? {}, opts.now);
   const onQuit = vi.fn();
   const onSetup = vi.fn();
   let write = (_k: string): void => undefined;
@@ -108,7 +110,7 @@ describe("home: the layout", () => {
     const m = mount();
     await flush();
     expect(m.frame()).toContain("No AI tools open yet.");
-    expect(m.frame()).toContain("Open any connected tool and it shows up here.");
+    expect(m.frame()).toContain("Open any connected tool");
     expect(m.frame()).toContain("0 open");
   });
 
@@ -154,7 +156,11 @@ describe("home: the layout", () => {
           const hits = ls
             .slice(sTop, sBottom)
             .filter((l) => /[◉●○✗·]/.test(l.slice(0, 7)))
-            .filter((l) => new RegExp(`\\b${short}$|\\b${short}\\s`).test(l.slice(0, edge)));
+            .filter((l) =>
+              new RegExp(`(?:Code|Codex|OpenCode|Antigravity|Build) ${short}(?:\\s|$)`).test(
+                l.slice(0, edge),
+              ),
+            );
           expect(hits.length).toBeLessThanOrEqual(1);
           if (n <= 6) expect(m.frame()).toContain(short);
         }
@@ -186,19 +192,45 @@ describe("home: the layout", () => {
         health: [{ level: "warn", text: "Codex needs an update", fixId: "init:codex" }],
       },
     });
-    await vi.waitFor(() => expect(m.frame()).toContain("Codex needs a quick fix. Press f."));
+    await vi.waitFor(() => expect(m.frame()).toContain("Codex needs a quick"));
     expect(m.frame()).not.toContain("OpenCode woke up");
   });
-  it("nests workers under the session that started them", async () => {
+  it("nests helpers under the session that started them", async () => {
     const m = mount({ state: team(14) });
     await flush();
     const f = m.frame();
-    expect(f).toContain("Claude Code boss  lead");
     expect(f).toContain("├─ Codex api-fix");
-    expect(f).toContain("│  ├─ Claude Code job-7");
+    expect(f).toContain("│  ├─ Antigravity job-10");
     expect(f).toContain("│  └─ OpenCode job-9");
     expect(f).toContain("this computer");
     expect(f).toContain("studio-linux");
+  });
+
+  it("groups by folder, and says who started each helper and window", async () => {
+    const m = mount({ columns: 120, rows: 40, state: team(14) });
+    await flush();
+    const ls = m.lines();
+    const line = (text: string) => ls.find((l) => l.includes(text)) ?? "";
+    expect(ls.findIndex((l) => l.includes("/code/api"))).toBeLessThan(
+      ls.findIndex((l) => l.includes("/code/docs")),
+    );
+    expect(line("Codex api-fix")).toContain("helper · started by main");
+    expect(line("Codex job-8")).toContain("helper · started by api-fix");
+    expect(line("Claude Code notes")).toContain("helper · started by you");
+    // A window another session started says so, and is not nested like a helper.
+    expect(line("Grok Build docs")).toContain("started by main");
+    expect(line("Grok Build docs")).not.toContain("helper");
+    expect(line("Grok Build docs")).not.toContain("├");
+    expect(line("Claude Code main")).not.toContain("started by");
+  });
+
+  it("uses one form of how it started on every row of a narrow table", async () => {
+    const m = mount({ columns: 80, rows: 40, state: team(6) });
+    await flush();
+    const helpers = m.lines().filter((l) => l.includes("│") && /\bhelper\b/.test(l));
+    expect(helpers.length).toBeGreaterThan(1);
+    for (const l of helpers) expect(l).not.toMatch(/helper · /);
+    expect(m.frame()).not.toContain("star…");
   });
 
   it("uses two cells a level and the ASCII twins when it has to", async () => {
@@ -208,50 +240,49 @@ describe("home: the layout", () => {
     expect(m.frame()).toContain("@");
   });
 
-  it("shows the status text and the model, and drops MODEL and AGE when narrow", async () => {
+  it("shows the status text, has no MODEL column, and drops AGE when narrow", async () => {
     const m = mount({ columns: 140, rows: 40, state: team(14) });
     await flush();
     expect(m.frame()).toContain("waiting for permission: pnpm test");
     expect(m.frame()).toContain("denied: rm -rf dist");
-    expect(m.frame()).toContain("MODEL");
-    expect(m.frame()).toContain("gpt-5 · high");
+    expect(m.frame()).toContain("AGE");
+    expect(m.frame()).not.toContain("MODEL");
     const n = mount({ columns: 60, rows: 20, state: team(14) });
     await flush();
-    expect(n.frame()).not.toContain("MODEL");
+    expect(n.frame()).not.toContain("AGE");
     expect(n.frame()).toContain("STATE");
   });
 
-  it("shows the whole model before SESSION and STATE take the spare room", async () => {
-    const sessions = fleet(6).map((s, i) =>
-      i === 1
-        ? { ...s, name: "codex:authentication-refactor", model: "gpt-5.6-luna · xhigh" }
-        : i === 2
-          ? { ...s, name: "claude:billing-webhooks-retry-with-backoff" }
-          : s,
-    );
-    const m = mount({ columns: 104, rows: 30, state: { ...team(6), sessions } });
-    await flush();
-    expect(m.frame()).toContain("gpt-5.6-luna · xhigh");
+  it("lets STATE take the room that is left, with AGE at the right edge", async () => {
+    for (const columns of [80, 120, 160]) {
+      const m = mount({ columns, rows: 40, state: team(6) });
+      await flush();
+      const row = m.lines().find((l) => l.includes("Codex api-fix")) ?? "";
+      expect(row, `${columns}`).toMatch(/ \d+d │/);
+      expect(row, `${columns}`).not.toMatch(/ \d+d {2,}\S/);
+    }
   });
 
   it("counts open sessions, the ones that need you and the denied ones", async () => {
     const m = mount({ columns: 140, rows: 40, state: team(14) });
     await flush();
-    expect(m.lines()[0]).toContain("14 open · 2 need you · 1 denied · 2 on other computers");
+    expect(m.lines()[0]).toContain("14 open · 3 need you · 1 denied · 2 on other computers");
   });
 
   it("docks the detail at 140 columns and opens it as a dialog at 100 on space", async () => {
     const x = mount({ columns: 140, rows: 40, state: team(14) });
     await flush();
-    expect(x.frame()).toContain("╭─ Claude Code (boss)");
-    expect(x.frame()).toContain("workers   3 (1 working, 2 idle)");
+    expect(x.frame()).toContain("╭─ Claude Code (main)");
+    expect(x.frame()).toContain("helpers   3 (1 working, 1 needs you");
+    expect(x.frame()).not.toContain("sonnet · high");
 
     const m = mount({ columns: 100, rows: 30, state: team(14) });
     await flush();
-    expect(m.frame()).not.toContain("workers   3");
+    expect(m.frame()).not.toContain("helpers   3");
     await m.press(DOWN, m.selected("Codex api-fix"));
     await m.press(" ", () => expect(m.frame()).toContain("Waiting on you"));
-    expect(m.frame()).toContain("spawned   by Claude Code (boss)");
+    expect(m.frame()).toContain("started   helper · started by main");
+    expect(m.frame()).toContain("model     gpt-5 · high");
     // A dialog titled with the session, centred: the page under it keeps its rows.
     expect(m.frame()).toMatch(/╭─ Codex \(api-fix\) ─+ esc close ─╮/);
     // The title names it, so the body does not again; rows keep their first character.
@@ -265,14 +296,14 @@ describe("home: the layout", () => {
     await m.press(" ", () => expect(m.frame()).toContain("Waiting on you"));
     await m.press(" ", () => expect(m.frame()).not.toContain("Waiting on you"));
     await m.press(" ", () => expect(m.frame()).toContain("╭─ Codex (api-fix)"));
-    await m.press(UP, () => expect(m.frame()).toContain("╭─ Claude Code (boss)"));
+    await m.press(UP, () => expect(m.frame()).toContain("╭─ Claude Code (main)"));
     expect(m.frame()).not.toContain("╭─ Codex (api-fix)");
     await m.press(ESC, () => expect(m.frame()).not.toContain("esc close"));
-    expect(m.lines().find((l) => l.includes("Claude Code boss"))).toContain("›");
+    expect(m.lines().find((l) => l.includes("Claude Code main"))).toContain("›");
     // Enter messages the session shown; Esc there comes back to the peek.
-    await m.press(" ", () => expect(m.frame()).toContain("╭─ Claude Code (boss)"));
-    await m.press("\r", () => expect(m.frame()).toContain("╭─ Message Claude Code (boss)"));
-    await m.press(ESC, () => expect(m.frame()).toContain("╭─ Claude Code (boss)"));
+    await m.press(" ", () => expect(m.frame()).toContain("╭─ Claude Code (main)"));
+    await m.press("\r", () => expect(m.frame()).toContain("╭─ Message Claude Code (main)"));
+    await m.press(ESC, () => expect(m.frame()).toContain("╭─ Claude Code (main)"));
   });
 
   it("cuts the peek at the bottom and leaves out a heading with no rows under it", async () => {
@@ -284,9 +315,11 @@ describe("home: the layout", () => {
       const ls = m.lines();
       const keys = ls.findIndex((l) => l.includes("↑↓ move · enter message · esc close"));
       for (let y = 0; y < keys; y++) {
-        if (/│ ─ (Waiting on you|Last messages|Workers) ─/.test(ls[y] as string)) {
+        if (/│ ─ (Waiting on you|Last messages|Helpers) ─/.test(ls[y] as string)) {
           // A row of its own under the heading, not the blank row above the key bar.
           expect(y + 2).toBeLessThan(keys);
+          // The heading's line fills the width, with no dots at its end.
+          expect((ls[y] as string).match(/│ ─ [^│]*│/)?.[0]).not.toContain("…");
         }
       }
     }
@@ -295,15 +328,15 @@ describe("home: the layout", () => {
   it("shows the details from the menu and goes back to it", async () => {
     const m = mount({ columns: 100, rows: 30, state: team(6) });
     await flush();
-    await m.press("/", () => expect(m.frame()).toContain("What would you like to do?"));
+    await m.press("/", () => expect(m.frame()).toContain("What would you like"));
     await type(m, "details");
     await m.press("\r", () => expect(m.frame()).toContain("esc back"));
-    expect(m.frame()).toContain("╭─ Claude Code (boss)");
-    await m.press(ESC, () => expect(m.frame()).toContain("What would you like to do?"));
+    expect(m.frame()).toContain("╭─ Claude Code (main)");
+    await m.press(ESC, () => expect(m.frame()).toContain("What would you like"));
     // With the detail docked, the menu has no "Show details".
     const x = mount({ columns: 140, rows: 40, state: team(6) });
     await flush();
-    await x.press("/", () => expect(x.frame()).toContain("What would you like to do?"));
+    await x.press("/", () => expect(x.frame()).toContain("What would you like"));
     expect(x.frame()).not.toContain("Show details");
     expect(x.frame()).toContain("Send a message");
   });
@@ -312,7 +345,7 @@ describe("home: the layout", () => {
     for (const rows of [5, 8]) {
       const m = mount({ columns: 80, rows, state: team(6) });
       await flush();
-      expect(m.frame()).toContain("Make the window a bit taller");
+      expect(m.frame()).toContain("Make the window a");
       expect(m.lines().length).toBeLessThanOrEqual(rows);
     }
     const ok = mount({ columns: 80, rows: 9, state: team(6) });
@@ -324,7 +357,7 @@ describe("home: the layout", () => {
   it("asks for a wider window under 40 columns and draws no boxes from 40 to 59", async () => {
     const t = mount({ columns: 36, rows: 10, state: team(6) });
     await flush();
-    expect(t.frame()).toContain("Make the window a bit wider");
+    expect(t.frame()).toContain("Make the window a");
     const n = mount({ columns: 50, rows: 20, state: team(6) });
     await flush();
     expect(n.frame()).not.toContain("╭");
@@ -390,7 +423,7 @@ describe("home: keys", () => {
     const m = mount({ state: team(2), actions: { send } });
     await flush();
     // The title names the session even when it is the only one of its tool.
-    await m.press("m", () => expect(m.frame()).toContain("Message Claude Code (boss)"));
+    await m.press("m", () => expect(m.frame()).toContain("Message Claude Code (main)"));
     await m.press(ESC, () => expect(m.frame()).not.toContain("Message Claude Code"));
     await m.press("\r", () => expect(m.frame()).toContain("Message Claude Code"));
     await type(m, "hi");
@@ -440,36 +473,78 @@ describe("home: keys", () => {
     await m.press("m", () => expect(m.frame()).toContain("Nobody is open yet."));
   });
 
-  it("asks in a dialog before putting someone in charge, and does it on y", async () => {
-    const setLead = vi.fn(async () => undefined);
-    const m = mount({ state: team(6), actions: { setLead } });
+  it("shows a helper's whole last answer on enter, scrolls it, and messages it on m", async () => {
+    const text = Array.from({ length: 40 }, (_, i) => `Line ${i + 1} of the answer.`).join("\n");
+    const lastAnswer = vi.fn(async () => ({
+      text,
+      outcome: "completed" as const,
+      at: "2026-11-27T14:12:00.000Z",
+    }));
+    const m = mount({ state: team(6), actions: { lastAnswer }, rows: 24 });
     await flush();
     await m.press(DOWN, m.selected("Codex api-fix"));
-    await m.press("l", () => expect(m.frame()).toContain("Make Codex (api-fix) the lead?"));
-    expect(m.frame()).toContain("╭─ Put in charge");
-    await m.press("y", () => expect(setLead).toHaveBeenCalledWith(sid(2)));
-    await vi.waitFor(() => expect(m.frame()).toContain("Codex is in charge now."));
+    await m.press("\r", () => expect(m.frame()).toContain("Line 1 of the answer."));
+    expect(lastAnswer).toHaveBeenCalledWith(sid(2));
+    expect(m.frame()).toContain("╭─ Codex");
+    expect(m.frame()).toContain("Finished");
+    expect(m.frame()).toContain("gpt-5 · high");
+    expect(m.frame()).not.toContain("Line 40 of the answer.");
+    for (let i = 0; i < 60; i++) m.r.stdin.write(DOWN);
+    await vi.waitFor(() => expect(m.frame()).toContain("Line 40 of the answer."));
+    expect(m.frame()).not.toContain("Line 1 of the answer.");
+    await m.press("m", () => expect(m.frame()).toContain("╭─ Message Codex (api-fix)"));
+    await m.press(ESC, () => expect(m.frame()).not.toContain("╭─ Message Codex"));
+    await m.press(ESC, () => expect(m.frame()).not.toContain("Line 40 of the answer."));
   });
 
-  it("changes nothing when the lead question is answered n", async () => {
-    const setLead = vi.fn(async () => undefined);
-    const m = mount({ state: team(6), actions: { setLead } });
+  it("says so when a helper has not answered yet", async () => {
+    const m = mount({ state: team(6) });
     await flush();
     await m.press(DOWN, m.selected("Codex api-fix"));
-    await m.press("l", () => expect(m.frame()).toContain("the lead?"));
-    await m.press("n", () => expect(m.frame()).not.toContain("the lead?"));
-    expect(setLead).not.toHaveBeenCalled();
+    await m.press("\r", () => expect(m.frame()).toContain("It has not answered yet."));
   });
 
-  it("starts the lead question on No, so a stray enter changes nothing", async () => {
-    const setLead = vi.fn(async () => undefined);
-    const m = mount({ state: team(6), actions: { setLead } });
+  it("says the key bar's enter shows the last answer on a helper, and messages on any other", async () => {
+    const m = mount({ state: team(6) });
+    await flush();
+    expect(m.lines()[m.lines().length - 1]).toContain("enter message");
+    await m.press(DOWN, m.selected("Codex api-fix"));
+    await vi.waitFor(() => expect(m.lines()[m.lines().length - 1]).toContain("enter last answer"));
+    expect(m.lines()[m.lines().length - 1]).toContain("m message");
+  });
+
+  it("takes a message on enter for a session that was started in a window", async () => {
+    const m = mount({ state: team(6) });
     await flush();
     await m.press(DOWN, m.selected("Codex api-fix"));
-    await m.press("l", () => expect(m.frame()).toContain("the lead?"));
-    await m.press("\r", () => expect(m.frame()).not.toContain("the lead?"));
+    await m.press(DOWN, m.selected("Antigravity web-1"));
+    await m.press(DOWN, m.selected("OpenCode login-page"));
+    await m.press(DOWN, m.selected("Grok Build docs"));
+    await m.press("\r", () => expect(m.frame()).toContain("╭─ Message Grok Build (docs)"));
+  });
+
+  it("has no key for a lead any more", async () => {
+    const m = mount({ state: team(6) });
     await flush();
-    expect(setLead).not.toHaveBeenCalled();
+    await m.press(DOWN, m.selected("Codex api-fix"));
+    m.r.stdin.write("l");
+    await flush();
+    expect(m.frame()).not.toContain("╭─ Put in charge");
+    await m.press("?", () => expect(m.frame()).toContain("All the keys"));
+    expect(m.frame()).not.toContain("in charge");
+    expect(m.frame()).not.toMatch(/\blead\b/);
+  });
+
+  it("asks before it stops a helper, and says a window has to be closed", async () => {
+    const stop = vi.fn(async () => undefined);
+    const m = mount({ state: team(6), actions: { stop } });
+    await flush();
+    await m.press("s", () => expect(m.frame()).toContain("runs in its own window"));
+    expect(stop).not.toHaveBeenCalled();
+    await m.press(DOWN, m.selected("Codex api-fix"));
+    await m.press("s", () => expect(m.frame()).toContain("Stop api-fix?"));
+    expect(m.frame()).toContain("╭─ Stop");
+    await m.press("y", () => expect(stop).toHaveBeenCalledWith(sid(2)));
   });
 
   it("answers the confirm dialog with a click", async () => {
@@ -477,39 +552,43 @@ describe("home: keys", () => {
     const m = mount({ state: team(6), actions: { remove } });
     await flush();
     await m.press(DOWN, m.selected("Codex api-fix"));
-    await m.press("x", () => expect(m.frame()).toContain("Remove api-fix from the list?"));
+    await m.press("x", () => expect(m.frame()).toContain("api-fix is still running."));
+    expect(m.frame()).toContain("It will come back");
+    expect(m.frame()).toContain("Remove it anyway?");
     await m.click("Remove (y)");
     await vi.waitFor(() => expect(remove).toHaveBeenCalledWith(sid(2)));
     await vi.waitFor(() => expect(m.frame()).toContain("Removed api-fix."));
+  });
+
+  it("does not warn when the session is already offline", async () => {
+    const sessions = fleet(1).map((x) => ({ ...x, status: "offline" as const }));
+    const m = mount({ state: { sessions } });
+    await flush();
+    await m.press("x", () => expect(m.frame()).toContain("Remove main from the list?"));
+    expect(m.frame()).not.toContain("still running");
   });
 
   it("removes nothing when the answer is n or esc", async () => {
     const remove = vi.fn(async () => undefined);
     const m = mount({ state: team(6), actions: { remove } });
     await flush();
-    await m.press("x", () => expect(m.frame()).toContain("from the list?"));
-    await m.press("n", () => expect(m.frame()).not.toContain("from the list?"));
-    await m.press("x", () => expect(m.frame()).toContain("from the list?"));
-    await m.press(ESC, () => expect(m.frame()).not.toContain("from the list?"));
+    await m.press("x", () => expect(m.frame()).toContain("Remove it anyway?"));
+    await m.press("n", () => expect(m.frame()).not.toContain("Remove it anyway?"));
+    await m.press("x", () => expect(m.frame()).toContain("Remove it anyway?"));
+    await m.press(ESC, () => expect(m.frame()).not.toContain("Remove it anyway?"));
     expect(remove).not.toHaveBeenCalled();
-  });
-
-  it("says when the session is already the lead", async () => {
-    const m = mount({ state: team(6) });
-    await flush();
-    await m.press("l", () => expect(m.frame()).toContain("is already in charge."));
   });
 
   it("renames in a dialog, starting from the name, and refuses names the daemon would refuse", async () => {
     const rename = vi.fn(async () => undefined);
     const m = mount({ state: team(6), actions: { rename } });
     await flush();
-    await m.press("r", () => expect(m.frame()).toContain("╭─ Rename Claude Code (boss)"));
-    expect(m.frame()).toContain("› boss");
+    await m.press("r", () => expect(m.frame()).toContain("╭─ Rename Claude Code (main)"));
+    expect(m.frame()).toContain("› main");
     expect(m.frame()).not.toContain("[ Rename ]");
     await type(m, "-2");
-    await m.press("\r", () => expect(rename).toHaveBeenCalledWith(sid(1), "boss-2"));
-    await vi.waitFor(() => expect(m.frame()).toContain("Renamed to boss-2."));
+    await m.press("\r", () => expect(rename).toHaveBeenCalledWith(sid(1), "main-2"));
+    await vi.waitFor(() => expect(m.frame()).toContain("Renamed to main-2."));
     await m.press("r", () => expect(m.frame()).toContain("╭─ Rename"));
     await type(m, " X");
     await m.press("\r", () => expect(m.frame()).toContain("Use lowercase letters"));
@@ -538,7 +617,7 @@ describe("home: keys", () => {
     const m = mount({ state: team(6) });
     await flush();
     await m.press("?", () => expect(m.frame()).toContain("╭─ All the keys"));
-    expect(m.frame()).toContain("put it in charge");
+    expect(m.frame()).toContain("its last answer");
     for (let i = 0; i < 5; i++) {
       m.r.stdin.write(DOWN);
       await flush(3);
@@ -585,7 +664,7 @@ describe("home: the activity log", () => {
       await vi.waitFor(() => expect(m.frame()).not.toContain("line 40"));
       await m.press(DOWN, () => undefined);
       await m.press(ESC, () => expect(m.frame()).not.toContain("esc close"));
-      m.selected("Claude Code boss")();
+      m.selected("Claude Code main")();
     }
   });
 
@@ -603,24 +682,24 @@ describe("home: the menu", () => {
   it("opens as a dialog, and the screen under it ignores keys", async () => {
     const m = mount({ state: team(6) });
     await flush();
-    await m.press("/", () => expect(m.frame()).toContain("What would you like to do?"));
+    await m.press("/", () => expect(m.frame()).toContain("What would you like"));
     // q and arrows go to the menu, not to home.
     await type(m, "q");
     expect(m.onQuit).not.toHaveBeenCalled();
-    expect(m.frame()).toContain("› Quit");
+    expect(m.frame()).toMatch(/› Quit/);
     expect(m.frame()).not.toContain("Send a message");
-    m.selected("Claude Code boss")();
-    await m.press(ESC, () => expect(m.frame()).not.toContain("What would you like to do?"));
-    await m.press("\x10", () => expect(m.frame()).toContain("What would you like to do?"));
+    await m.press(ESC, () => expect(m.frame()).not.toContain("What would you like"));
+    m.selected("Claude Code main")();
+    await m.press("\x10", () => expect(m.frame()).toContain("What would you like"));
   });
 
   it("narrows as you type and runs the pick", async () => {
     const m = mount({ state: team(6) });
     await flush();
-    await m.press("/", () => expect(m.frame()).toContain("What would you like to do?"));
+    await m.press("/", () => expect(m.frame()).toContain("What would you like"));
     await type(m, "rename");
     await m.press("\r", () => expect(m.frame()).toContain("╭─ Rename"));
-    expect(m.frame()).not.toContain("What would you like to do?");
+    expect(m.frame()).not.toContain("What would you like");
   });
 
   it("goes back to the menu, filter kept, from a dialog opened there; a save closes both", async () => {
@@ -628,76 +707,81 @@ describe("home: the menu", () => {
     const remove = vi.fn(async () => undefined);
     const m = mount({ state: team(6), actions: { rename, remove } });
     await flush();
-    await m.press("/", () => expect(m.frame()).toContain("What would you like to do?"));
+    await m.press("/", () => expect(m.frame()).toContain("What would you like"));
     await type(m, "rename");
     await m.press("\r", () => expect(m.frame()).toContain("╭─ Rename"));
     expect(m.frame()).toContain("esc back");
     expect(m.frame()).toContain("Back");
     expect(m.frame()).not.toContain("Cancel");
-    await m.press(ESC, () => expect(m.frame()).toContain("What would you like to do?"));
+    await m.press(ESC, () => expect(m.frame()).toContain("What would you like"));
     expect(m.frame()).toContain("› rename");
     // The Back button does the same.
     await m.press("\r", () => expect(m.frame()).toContain("╭─ Rename"));
     await m.press(DOWN, () => expect(m.frame()).toContain("[ Rename ]"));
     await m.press(LEFT, () => expect(m.frame()).toContain("[ Back ]"));
-    await m.press("\r", () => expect(m.frame()).toContain("What would you like to do?"));
+    await m.press("\r", () => expect(m.frame()).toContain("What would you like"));
     await m.press("\r", () => expect(m.frame()).toContain("╭─ Rename"));
     await type(m, "-2");
-    await m.press("\r", () => expect(rename).toHaveBeenCalledWith(sid(1), "boss-2"));
-    await vi.waitFor(() => expect(m.frame()).toContain("Renamed to boss-2."));
-    expect(m.frame()).not.toContain("What would you like to do?");
+    await m.press("\r", () => expect(rename).toHaveBeenCalledWith(sid(1), "main-2"));
+    await vi.waitFor(() => expect(m.frame()).toContain("Renamed to main-2."));
+    expect(m.frame()).not.toContain("What would you like");
     // A yes/no: No and esc go back to the menu, Yes closes both.
-    await m.press("/", () => expect(m.frame()).toContain("What would you like to do?"));
+    await m.press("/", () => expect(m.frame()).toContain("What would you like"));
     await type(m, "remove this");
-    await m.press("\r", () => expect(m.frame()).toContain("from the list?"));
+    await m.press("\r", () => expect(m.frame()).toContain("Remove it anyway?"));
     expect(m.frame()).toContain("esc back");
-    await m.press(ESC, () => expect(m.frame()).toContain("What would you like to do?"));
-    await m.press("\r", () => expect(m.frame()).toContain("from the list?"));
-    await m.press("n", () => expect(m.frame()).toContain("What would you like to do?"));
-    await m.press("\r", () => expect(m.frame()).toContain("from the list?"));
+    await m.press(ESC, () => expect(m.frame()).toContain("What would you like"));
+    await m.press("\r", () => expect(m.frame()).toContain("Remove it anyway?"));
+    await m.press("n", () => expect(m.frame()).toContain("What would you like"));
+    await m.press("\r", () => expect(m.frame()).toContain("Remove it anyway?"));
     await m.press("y", () => expect(remove).toHaveBeenCalled());
-    await vi.waitFor(() => expect(m.frame()).not.toContain("What would you like to do?"));
+    await vi.waitFor(() => expect(m.frame()).not.toContain("What would you like"));
   });
 
   it("opens with a click on the key bar and runs a clicked row", async () => {
     const m = mount({ state: team(6) });
     await flush();
     await m.click("/ menu");
-    await vi.waitFor(() => expect(m.frame()).toContain("What would you like to do?"));
-    await m.click("Put someone in charge", true);
-    await vi.waitFor(() => expect(m.frame()).toContain("is already in charge."));
+    await vi.waitFor(() => expect(m.frame()).toContain("What would you like"));
+    await m.click("Rename", true);
+    await vi.waitFor(() => expect(m.frame()).toContain("╭─ Rename"));
   });
 
   it("opens the other screens as dialogs over home and comes back", async () => {
     const m = mount({ state: team(6) });
     await flush();
-    await m.press("/", () => expect(m.frame()).toContain("What would you like to do?"));
-    await type(m, "worker models");
-    await m.press("\r", () => expect(m.frame()).toContain("╭─ Worker models"));
+    await m.press("/", () => expect(m.frame()).toContain("What would you like"));
+    await type(m, "helper settings");
+    await m.press("\r", () => expect(m.frame()).toContain("╭─ Helper settings"));
+    await m.press(DOWN, () => expect(m.frame()).toMatch(/› Helper models/));
+    await m.press("\r", () => expect(m.frame()).toContain("╭─ Helper models"));
     // Home is still there under it.
     expect(m.lines()[1]).toContain("╭─ Sessions");
-    // Esc goes back one step: to the menu first, then home.
-    await m.press(ESC, () => expect(m.frame()).not.toContain("╭─ Worker models"));
-    expect(m.frame()).toContain("What would you like to do?");
+    // Esc goes back one step: to Helper settings, then the menu, then home.
+    await m.press(ESC, () => expect(m.frame()).not.toContain("╭─ Helper models"));
+    expect(m.frame()).toContain("╭─ Helper settings");
+    expect(m.frame()).toMatch(/› Helper models/);
+    await m.press(ESC, () => expect(m.frame()).not.toContain("╭─ Helper settings"));
+    expect(m.frame()).toContain("What would you like");
     expect(m.frame()).toContain("╭─ Sessions");
-    await m.press(ESC, () => expect(m.frame()).not.toContain("What would you like to do?"));
+    await m.press(ESC, () => expect(m.frame()).not.toContain("What would you like"));
   });
 
   it("goes back to the menu from every screen it opens", async () => {
     const m = mount({ state: team(6) });
     await flush();
     for (const [query, title] of [
-      ["worker access", "╭─ Worker access"],
+      ["your tools", "╭─ Your tools"],
       ["other computers", "╭─ Other computers"],
       ["account", "╭─ Account"],
       ["uninstall", "╭─ Uninstall Conveno"],
     ]) {
-      await m.press("/", () => expect(m.frame()).toContain("What would you like to do?"));
+      await m.press("/", () => expect(m.frame()).toContain("What would you like"));
       await type(m, query as string);
       await m.press("\r", () => expect(m.frame()).toContain(title));
       await m.press(ESC, () => expect(m.frame()).not.toContain(title));
-      expect(m.frame()).toContain("What would you like to do?");
-      await m.press(ESC, () => expect(m.frame()).not.toContain("What would you like to do?"));
+      expect(m.frame()).toContain("What would you like");
+      await m.press(ESC, () => expect(m.frame()).not.toContain("What would you like"));
     }
   });
 
@@ -705,32 +789,261 @@ describe("home: the menu", () => {
     const setWorkerAccess = vi.fn(async () => undefined);
     const m = mount({ state: team(6), actions: { setWorkerAccess } });
     await flush();
-    await m.press("/", () => expect(m.frame()).toContain("What would you like to do?"));
-    await type(m, "worker access");
-    await m.press("\r", () => expect(m.frame()).toContain("› Read and edit"));
+    await m.press("/", () => expect(m.frame()).toContain("What would you like"));
+    await type(m, "helper settings");
+    await m.press("\r", () => expect(m.frame()).toContain("╭─ Helper settings"));
+    await m.press("\r", () => expect(m.frame()).toContain("› Edit"));
     await m.press(DOWN, () => expect(m.frame()).toContain("› Everything"));
-    await m.press("\r", () => expect(m.frame()).toContain("Workers now get full access."));
-    expect(m.frame()).not.toContain("What would you like to do?");
+    await m.press("\r", () => expect(m.frame()).toContain("Helpers now get full access."));
+    expect(m.frame()).not.toContain("What would you like");
+  });
+
+  it("saves the limits from the menu: turns an hour, then back and forth", async () => {
+    const setLimits = vi.fn(async () => undefined);
+    const m = mount({ state: team(6), actions: { setLimits } });
+    await flush();
+    await m.press("/", () => expect(m.frame()).toContain("What would you like"));
+    await type(m, "limits");
+    await m.press("\r", () => expect(m.frame()).toContain("╭─ Limits"));
+    await vi.waitFor(() => expect(m.frame()).toContain("› 300"));
+    expect(m.frame()).toContain("1000");
+    expect(m.frame()).toContain("No limit");
+    await m.press(DOWN, () => expect(m.frame()).toContain("› 1000"));
+    await m.press("\r", () => expect(m.frame()).toContain("Back and forth in"));
+    expect(m.frame()).toContain("› 100");
+    await m.press(DOWN, () => expect(m.frame()).toContain("› 300"));
+    await m.press(DOWN, () => expect(m.frame()).toContain("› No limit"));
+    await m.press("\r", () => expect(m.frame()).toContain("Limits saved."));
+    expect(setLimits).toHaveBeenCalledWith({ turns: 1000, hops: 0 });
+    expect(m.frame()).not.toContain("What would you like");
+  });
+
+  it("goes back from the second limits step to the first, and then to the menu", async () => {
+    const m = mount({ state: team(6) });
+    await flush();
+    await m.press("/", () => expect(m.frame()).toContain("What would you like"));
+    await type(m, "limits");
+    await m.press("\r", () => expect(m.frame()).toContain("╭─ Limits"));
+    await vi.waitFor(() => expect(m.frame()).toContain("› 300"));
+    await m.press("\r", () => expect(m.frame()).toContain("Back and forth in"));
+    await m.press(ESC, () => expect(m.frame()).toContain("Automatic turns an hour"));
+    await m.press(ESC, () => expect(m.frame()).not.toContain("╭─ Limits"));
+    expect(m.frame()).toContain("What would you like");
+  });
+
+  it("offers 'until I answer' as a wait, saves it and skips the last question", async () => {
+    const setWorkerAccess = vi.fn(async () => undefined);
+    const m = mount({ state: team(6), actions: { setWorkerAccess } });
+    await flush();
+    await m.press("/", () => expect(m.frame()).toContain("What would you like"));
+    await type(m, "helper settings");
+    await m.press("\r", () => expect(m.frame()).toContain("╭─ Helper settings"));
+    await m.press("\r", () => expect(m.frame()).toContain("› Edit"));
+    await m.press("\r", () => expect(m.frame()).toContain("Wait for an answer"));
+    for (let i = 0; i < 5; i++) await m.press(DOWN, () => undefined);
+    await vi.waitFor(() => expect(m.frame()).toContain("› Until I answer"));
+    expect(m.frame()).toContain("Waits until you answer");
+    await m.press("\r", () => expect(m.frame()).toContain("Helpers now get edit access."));
+    expect(setWorkerAccess).toHaveBeenCalledWith({
+      access: "edit",
+      unanswered: "deny",
+      waitSec: 0,
+    });
   });
 
   it("closes the menu for a pick that is not a screen", async () => {
     const m = mount({ state: team(6) });
     await flush();
-    await m.press("/", () => expect(m.frame()).toContain("What would you like to do?"));
-    await type(m, "put someone");
-    await m.press("\r", () => expect(m.frame()).toContain("is already in charge."));
-    expect(m.frame()).not.toContain("What would you like to do?");
+    await m.press("/", () => expect(m.frame()).toContain("What would you like"));
+    await type(m, "start a helper");
+    await m.press("\r", () => expect(m.frame()).toContain("No tool is ready"));
+    expect(m.frame()).not.toContain("What would you like");
   });
 
-  it("opens the tool picker for set up tools, and quits from the menu", async () => {
+  it("runs the setup again from Your tools, and quits from the menu", async () => {
     const m = mount({ state: team(2) });
     await flush();
-    await m.press("/", () => expect(m.frame()).toContain("What would you like to do?"));
-    await type(m, "set up");
-    await m.press("\r", () => expect(m.onSetup).toHaveBeenCalled());
-    await m.press("/", () => expect(m.frame()).toContain("What would you like to do?"));
+    await m.press("/", () => expect(m.frame()).toContain("What would you like"));
+    await type(m, "your tools");
+    await m.press("\r", () => expect(m.frame()).toContain("set up again"));
+    await m.press("s", () => expect(m.onSetup).toHaveBeenCalled());
+    await m.press("/", () => expect(m.frame()).toContain("What would you like"));
     await type(m, "quit");
     await m.press("\r", () => expect(m.onQuit).toHaveBeenCalled());
+  });
+});
+
+/** The rows of the open menu, in order, as the headings and labels the frame shows. */
+function menuRows(m: { lines(): string[] }): string[] {
+  const lines = m.lines();
+  const top = lines.findIndex((l) => l.includes("What would you like to do?"));
+  const end = lines.findIndex((l, i) => i > top && l.includes("esc close"));
+  return lines.slice(top + 2, end - 1).map((l) => l.replace(/^[^│]*│\s?|\s*│.*$/g, "").trim());
+}
+describe("home: the menu groups", () => {
+  const empty = ["Start a helper", "Show all the activity", "Your tools", "Helper settings"];
+  it("leaves out This session on empty home", async () => {
+    const m = mount({ rows: 40, state: {} });
+    await flush();
+    await m.press("/", () => expect(m.frame()).toContain("What would you like"));
+    const f = m.frame();
+    expect(f).not.toContain("This session");
+    expect(f).not.toContain("Send a message");
+    for (const l of empty) expect(f).toContain(l);
+    expect(f).not.toContain("Update Conveno");
+  });
+
+  it("shows This session for a normal session, with Remove but not Stop", async () => {
+    const m = mount({ rows: 40, state: team(2) });
+    await flush();
+    await m.press("/", () => expect(m.frame()).toContain("This session"));
+    const f = m.frame();
+    expect(f).not.toContain("Put in charge");
+    expect(f).toContain("Remove this session");
+    expect(f).not.toContain("Stop this helper");
+    expect(f).not.toContain("Update Conveno");
+  });
+
+  it("shows Stop only for a helper on this computer", async () => {
+    const m = mount({
+      rows: 40,
+      state: {
+        sessions: [fakeSession(1, { name: "api-fix", spawned: true, helper: true })],
+      },
+    });
+    await flush();
+    await m.press("/", () => expect(m.frame()).toContain("This session"));
+    expect(m.frame()).toContain("Stop this helper");
+    expect(m.frame()).toContain("Remove this session");
+  });
+
+  it("shows the groups in order, with Update Conveno when one is known", async () => {
+    const m = mount({
+      rows: 40,
+      state: { ...team(2), update: { current: "0.2.1", latest: "0.2.2" } },
+    });
+    await flush();
+    await m.press("/", () => expect(m.frame()).toContain("This session"));
+    const f = m.frame();
+    const at = ["This session", "Team", "Settings", "Conveno  "].map((h) => f.indexOf(h));
+    expect(at.every((n) => n >= 0)).toBe(true);
+    expect([...at].sort((a, b) => a - b)).toEqual(at);
+    expect(f.indexOf("Update Conveno")).toBeLessThan(f.indexOf("Uninstall Conveno"));
+    expect(f).not.toContain("Helper access");
+    expect(f).not.toContain("Set up tools");
+  });
+
+  it("heads each group once, on its first row, and moves over every row", async () => {
+    const m = mount({ rows: 40, state: team(2) });
+    await flush();
+    await m.press("/", () => expect(m.frame()).toContain("This session"));
+    const rows = menuRows(m);
+    // One heading per group, never a row of its own.
+    for (const h of ["This session", "Team", "Settings", "Conveno"]) {
+      expect(rows.filter((r) => r.startsWith(h)).length).toBe(1);
+    }
+    expect(rows.some((r) => /^(This session|Team|Settings|Conveno)$/.test(r))).toBe(false);
+    // Down from the last row of a group lands on the first of the next.
+    await m.press(DOWN, () => expect(m.frame()).toMatch(/› Show details/));
+    for (let i = 0; i < 3; i++) await m.press(DOWN, () => undefined);
+    await vi.waitFor(() => expect(m.frame()).toMatch(/› Start a helper/));
+  });
+
+  it("filters across groups and keeps each match's heading", async () => {
+    const m = mount({ rows: 40, state: team(2) });
+    await flush();
+    await m.press("/", () => expect(m.frame()).toContain("This session"));
+    await type(m, "re");
+    const f = m.frame();
+    expect(f).toContain("Rename");
+    expect(f).toContain("Remove this session");
+    expect(f).not.toContain("Send a message");
+    expect(f).toMatch(/This session\s+› Rename/);
+    await type(m, "zzz");
+    expect(m.frame()).toContain("Nothing matches.");
+  });
+
+  it("keeps every shortcut on its row", async () => {
+    const m = mount({
+      rows: 40,
+      state: { ...team(2), update: { current: "0.2.1", latest: "0.2.2" } },
+    });
+    await flush();
+    await m.press("/", () => expect(m.frame()).toContain("This session"));
+    const f = m.frame();
+    const hints: Record<string, string> = {
+      "Send a message": "enter",
+      "Show details": "space",
+      Rename: "r",
+      "Remove this session": "x",
+      "Start a helper": "n",
+      "Show all the activity": "a",
+      "Your tools": "c",
+      "Update Conveno": "u",
+      Quit: "q",
+    };
+    for (const [label, key] of Object.entries(hints)) {
+      expect(f.split("\n").find((l) => l.includes(label))).toMatch(
+        new RegExp(`${label}\\s+${key}\\b`),
+      );
+    }
+  });
+
+  it("opens Helper settings with its three rows, and each opens its screen", async () => {
+    const m = mount({ rows: 40, state: team(2) });
+    await flush();
+    for (const [downs, title] of [
+      [0, "╭─ Helper access"],
+      [1, "╭─ Helper models"],
+      [2, "╭─ Helper downloads"],
+    ] as const) {
+      await m.press("/", () => expect(m.frame()).toContain("What would you like"));
+      await type(m, "helper settings");
+      await m.press("\r", () => expect(m.frame()).toContain("╭─ Helper settings"));
+      for (const w of ["Helper access", "Helper models", "Helper downloads"]) {
+        expect(m.frame()).toContain(w);
+      }
+      // Opened over the menu, so Esc goes back and the key bar says so.
+      expect(m.frame()).toContain("enter pick · esc back");
+      expect(m.frame()).not.toContain("esc close");
+      for (let i = 0; i < downs; i++) await m.press(DOWN, () => undefined);
+      await m.press("\r", () => expect(m.frame()).toContain(title));
+      await m.press(ESC, () => expect(m.frame()).not.toContain(title));
+      expect(m.frame()).toContain("╭─ Helper settings");
+      await m.press(ESC, () => expect(m.frame()).not.toContain("╭─ Helper settings"));
+      await m.press(ESC, () => expect(m.frame()).not.toContain("What would you like"));
+    }
+  });
+
+  it("fits the full menu at 80x24 and 80x25 for a helper, and 120x30", async () => {
+    for (const [columns, rows] of [
+      [80, 24],
+      [80, 25],
+      [120, 30],
+    ] as const) {
+      const m = mount({
+        columns,
+        rows,
+        state: {
+          sessions: [fakeSession(1, { name: "api-fix", spawned: true, helper: true })],
+        },
+      });
+      await flush();
+      await m.press("/", () => expect(m.frame()).toContain("What would you like"));
+      const f = m.frame();
+      for (const l of [
+        "Send a message",
+        "Stop this helper",
+        "Remove this session",
+        "Show all the activity",
+        "Helper settings",
+        "Other computers",
+        "Uninstall Conveno",
+        "Quit",
+      ]) {
+        expect(f, `${columns}x${rows} ${l}`).toContain(l);
+      }
+    }
   });
 });
 
@@ -744,8 +1057,9 @@ describe("home: the mouse", () => {
     );
     await m.press("m", () => expect(m.frame()).toContain("Message Grok Build"));
     await m.press(ESC, () => expect(m.frame()).not.toContain("Message Grok Build"));
+    // A helper's row opens its last answer; the window row above took a message.
     await m.click("OpenCode login-page", true);
-    await vi.waitFor(() => expect(m.frame()).toContain("Message OpenCode"));
+    await vi.waitFor(() => expect(m.frame()).toContain("It has not answered yet."));
   });
 
   it.each([
@@ -802,7 +1116,7 @@ describe("home: the mouse", () => {
         at: new Date(2026, 10, 27, 12, i).getTime(),
         text: `line ${i + 1}`,
       }));
-      const m = mount({ columns: c0, rows: r0, state: { ...team(6), activity: many } });
+      const m = mount({ columns: c0, rows: r0, state: { ...team(5), activity: many } });
       await flush();
       const wheel = async (text: string, delta: number): Promise<void> => {
         const row = m.lines().findIndex((l) => l.includes(text));
@@ -843,7 +1157,7 @@ describe("home: the mouse", () => {
     const m = mount({ state: team(6) });
     await flush();
     const ls = m.lines();
-    const row = ls.findIndex((l) => l.includes("Claude Code boss"));
+    const row = ls.findIndex((l) => l.includes("Claude Code main"));
     await hubReady(m.hub, "wheel", 10, row);
     m.hub.dispatch({
       kind: "wheel",
@@ -890,8 +1204,8 @@ describe("home: the mouse under the detail", () => {
     await m.press(DOWN, m.selected("Codex api-fix"));
     await m.press(" ", () => expect(m.frame()).toContain("esc close"));
     const ls = m.lines();
-    const row = ls.findIndex((l) => l.includes("Claude Code boss"));
-    const col = (ls[row] as string).indexOf("Claude Code boss") + 1;
+    const row = ls.findIndex((l) => l.includes("Claude Code main"));
+    const col = (ls[row] as string).indexOf("Claude Code main") + 1;
     await hubReady(m.hub, "click", col, row);
     m.hub.dispatch({
       kind: "press",
@@ -904,7 +1218,7 @@ describe("home: the mouse under the detail", () => {
       ctrl: false,
     });
     await vi.waitFor(() => expect(m.frame()).not.toContain("esc close"));
-    expect(m.lines().find((l) => l.includes("Claude Code boss"))).not.toContain("›");
+    expect(m.lines().find((l) => l.includes("Claude Code main"))).not.toContain("›");
     expect(m.lines().find((l) => l.includes("Codex api-fix"))).toContain("›");
   });
 });
@@ -931,28 +1245,28 @@ describe("home: problems and the fix", () => {
     const m = mount({ state: { ...team(2), setup } });
     await flush();
     const ls = m.lines();
-    expect(ls[ls.length - 2]).toContain("Codex needs a quick fix. Press f.");
+    expect(ls[ls.length - 2]).toContain("Codex needs a quick");
     expect(ls[ls.length - 1]).toContain("f fix");
     await m.press("f", () => expect(m.frame()).toContain("╭─ Fix"));
   });
 
-  it("says all is in order when f has nothing to do", async () => {
+  it("says there is nothing to fix when f has nothing to do", async () => {
     const m = mount({ state: team(2) });
     await flush();
-    await m.press("f", () => expect(m.frame()).toContain("Everything is in order."));
+    await m.press("f", () => expect(m.frame()).toContain("Nothing here needs a fix."));
   });
 
   it("asks before uninstalling, Keep the default, and removes on a click on Remove", async () => {
     const removeSetup = vi.fn(async () => undefined);
     const m = mount({ state: team(2), deps: fakeDeps({ removeSetup }) });
     await flush();
-    await m.press("/", () => expect(m.frame()).toContain("What would you like to do?"));
+    await m.press("/", () => expect(m.frame()).toContain("What would you like"));
     await type(m, "uninstall");
     await m.press("\r", () => expect(m.frame()).toContain("Remove Conveno?"));
     expect(m.frame()).toContain("[ Keep Conveno (n) ]");
     // Keep goes back to the menu and changes nothing.
     await m.press("\r", () => expect(m.frame()).not.toContain("Remove Conveno?"));
-    expect(m.frame()).toContain("What would you like to do?");
+    expect(m.frame()).toContain("What would you like");
     expect(removeSetup).not.toHaveBeenCalled();
     await m.press("\r", () => expect(m.frame()).toContain("Remove Conveno?"));
     await m.click("Remove it (y)");
@@ -967,5 +1281,239 @@ describe("clock", () => {
     expect(clock(new Date(2026, 11, 3, 9, 5).getTime(), now)).toBe("09:05");
     expect(clock(new Date(2026, 11, 2, 14, 5).getTime(), now)).toBe("yesterday 14:05");
     expect(clock(new Date(2026, 10, 28, 14, 5).getTime(), now)).toBe("Nov 28 14:05");
+  });
+});
+
+describe("home: keys that arrive together", () => {
+  it("moves the selection once per arrow when four come in one write", async () => {
+    const m = mount({ state: team(8), columns: 120, rows: 30 });
+    await flush();
+    const first = m.lines().findIndex((l) => /› /.test(l));
+    m.r.stdin.write(DOWN.repeat(4));
+    await flush();
+    const now = m.lines().findIndex((l) => /› /.test(l));
+    expect(now - first).toBe(4);
+    m.r.stdin.write(UP.repeat(2));
+    await flush();
+    expect(m.lines().findIndex((l) => /› /.test(l)) - first).toBe(2);
+  });
+});
+
+describe("home: the table columns", () => {
+  it("has SESSION, STATE and AGE, and never a MODEL column", async () => {
+    for (const columns of [100, 140]) {
+      const m = mount({ state: { sessions: fleet(6) }, columns, rows: 30 });
+      await flush();
+      const head = m.lines().find((l) => l.includes("STATE")) ?? "";
+      expect(head).toContain("SESSION");
+      expect(head).toContain("AGE");
+      expect(head).not.toContain("MODEL");
+      expect(m.frame()).not.toContain("kimi-k2");
+    }
+  });
+});
+
+describe("home: ASCII mode", () => {
+  const OUTSIDE = /[\u0080-\uffff]/;
+  it("draws only plain characters on the page and in each dialog", async () => {
+    const m = mount({
+      state: { ...team(14), account: { signedIn: true, plan: "pro" } as never },
+      ascii: true,
+      columns: 140,
+      rows: 40,
+    });
+    await flush();
+    expect(m.frame()).not.toMatch(OUTSIDE);
+    for (const key of ["a", "/", "?", "c", " "]) {
+      await m.press(key, () => expect(m.frame()).not.toBe(""));
+      await flush();
+      const bad = m.lines().filter((l) => OUTSIDE.test(l));
+      expect(bad, `after "${key}"`).toEqual([]);
+      await m.press(ESC, () => undefined);
+      await flush();
+    }
+  });
+});
+
+describe("home: Other computers when the lists do not match", () => {
+  it("keeps the dialog's bottom edge at 60 by 20", async () => {
+    const device = (name: string, self: boolean) => ({
+      deviceId: `id-${name}`,
+      name,
+      fingerprint: "ab:cd",
+      self,
+      online: true,
+      sessions: 2,
+    });
+    const m = mount({
+      state: {
+        account: { signedIn: true, plan: "pro" } as never,
+        relay: {
+          state: "connected",
+          device: { deviceId: "id-desk", name: "desk", fingerprint: "ab:cd" },
+          peers: [],
+        } as never,
+        devices: {
+          devices: [device("desk", true), device("laptop", false)],
+          conflict: { kind: "not_prefix", detail: "x", relay: { head: "a".repeat(64), length: 3 } },
+        } as never,
+        sessions: fleet(3),
+      },
+      columns: 60,
+      rows: 20,
+    });
+    await flush();
+    await m.press("/", () => expect(m.frame()).toContain("What would you like"));
+    await type(m, "other computers");
+    await m.press("\r", () => expect(m.frame()).toContain("lists don't match"));
+    const ls = m.lines();
+    const keys = ls.findIndex((l) => l.includes("f fix"));
+    expect(keys).toBeGreaterThan(0);
+    expect(ls[keys + 1]).toMatch(/^ ╰─+╯/);
+  });
+});
+
+describe("the header at the computer limit", () => {
+  it("says the limit is reached when the relay turned this computer away", async () => {
+    const relay = (state: string) =>
+      ({
+        state,
+        device: { deviceId: "id-desk", name: "desk", fingerprint: "ab:cd" },
+        peers: [],
+      }) as never;
+    const limited = mount({
+      state: { account: { signedIn: true, plan: "free" } as never, relay: relay("device_limit") },
+      columns: 120,
+      rows: 30,
+    });
+    await flush();
+    expect(limited.frame()).toContain("running · computer limit reached");
+    const free = mount({
+      state: { account: { signedIn: true, plan: "free" } as never, relay: relay("unpaired") },
+      columns: 120,
+      rows: 30,
+    });
+    await flush();
+    expect(free.frame()).not.toContain("limit");
+  });
+});
+
+describe("home: the details dialog", () => {
+  it("says idle, not waking up, for a session that hit its limit", async () => {
+    const stopped = fakeSession(1, {
+      name: "main",
+      unreadCount: 7,
+      wakeStopped: { reason: "hourly", since: new Date(2026, 10, 27, 14, 0).toISOString() },
+    });
+    const m = mount({ columns: 100, rows: 30, state: { sessions: [stopped] } });
+    await flush();
+    await m.press(" ", () => expect(m.frame()).toContain("Not waking itself"));
+    expect(m.frame()).toContain("idle · 7 unread");
+    expect(m.frame()).not.toContain("waking up");
+  });
+});
+
+describe("home: away and closed sessions", () => {
+  const at = (h: number, m: number) => new Date(2026, 10, 27, h, m).getTime();
+  const iso = (h: number, m: number) => new Date(at(h, m)).toISOString();
+  const main = (over: Record<string, unknown> = {}) => fakeSession(1, { name: "main", ...over });
+  const helper = (over: Record<string, unknown> = {}) =>
+    fakeSession(2, {
+      cli: "codex",
+      name: "api-fix",
+      helper: true,
+      deliveryTier: "acp",
+      startedBy: sid(1) as never,
+      startedByName: "main" as never,
+      ...over,
+    });
+
+  it("shows an away session with the time it went away, and a closed one as closed", async () => {
+    const m = mount({
+      state: { sessions: [main({ awaySince: iso(14, 2) }), helper({ awaySince: iso(14, 5) })] },
+      now: () => at(14, 3),
+      columns: 120,
+    });
+    await flush();
+    expect(m.frame()).toMatch(/Claude Code main\s+away since 14:02/);
+    expect(m.frame()).toContain("away since 14:05");
+    const closed = mount({
+      state: { sessions: [main({ status: "offline" }), helper()] },
+      now: () => at(14, 3),
+      columns: 120,
+    });
+    await flush();
+    expect(closed.frame()).toMatch(/Claude Code main\s+closed/);
+  });
+
+  it("has no banner and no role for a session that is away or closed", async () => {
+    const m = mount({
+      state: { sessions: [main({ awaySince: iso(14, 2) }), helper()] },
+      now: () => at(14, 30),
+      columns: 120,
+    });
+    await flush();
+    expect(m.frame()).not.toMatch(/\blead\b|in charge|keep waiting/);
+    await m.press(" ", () => expect(m.frame()).toContain("away since 14:02"));
+    expect(m.frame()).not.toContain("role");
+  });
+
+  it("dims an away row", async () => {
+    const m = mount({
+      state: { sessions: [main(), helper({ awaySince: iso(14, 2) })] },
+      now: () => at(14, 3),
+      columns: 120,
+    });
+    await flush();
+    // colour is off in the harness, so check the state text and that the helper keeps its row
+    expect(m.frame()).toMatch(/Codex api-fix.*away since 14:02/);
+  });
+
+  it("says plainly on the screen when a limit stopped a session, and not for a quick-wake stop", async () => {
+    const m = mount({
+      state: {
+        sessions: [
+          main({ wakeStopped: { reason: "hourly", since: new Date(2026, 10, 27).toISOString() } }),
+          helper(),
+        ],
+      },
+      columns: 120,
+    });
+    await flush();
+    const text = m.frame();
+    expect(text).toContain("Claude Code stopped waking");
+    expect(text).toContain("Type in its window");
+    expect(text).toContain("the limit in Settings.");
+    const quick = mount({
+      state: {
+        sessions: [
+          main({
+            wakeStopped: { reason: "quick_wakes", since: new Date(2026, 10, 27).toISOString() },
+          }),
+          helper(),
+        ],
+      },
+      columns: 120,
+    });
+    await flush();
+    expect(quick.frame()).not.toContain("stopped waking itself:");
+  });
+
+  it("says a session on another computer waits for you there, and cannot be answered here", async () => {
+    const remote = fakeSession(3, {
+      name: "studio:api-fix",
+      cli: "codex",
+      remote: true,
+      deviceName: "studio",
+      waitingForYou: true,
+      status: "waiting_on_question",
+    } as never);
+    const m = mount({ state: { sessions: [main(), remote] }, columns: 120 });
+    await flush();
+    expect(m.frame()).toMatch(/Codex api-fix\s+waiting for you on studio/);
+    expect(m.lines()[0]).toContain("1 need you");
+    await m.press(DOWN, m.selected("Codex api-fix"));
+    await m.press("y", () => expect(m.frame()).toContain("is waiting for you"));
+    expect(m.frame()).not.toContain("Needs you");
   });
 });

@@ -2,7 +2,7 @@ import { mkdir, readFile, stat } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { dirname } from "node:path";
-import { dataPaths, readAccountTokens, writeAccountTokens } from "@conveno/core";
+import { dataPaths, devicePlatform, readAccountTokens, writeAccountTokens } from "@conveno/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { runAccount, runLogin, runLogout } from "./account.js";
 import { main } from "./main.js";
@@ -64,7 +64,7 @@ async function fakeAccountServer(): Promise<Fake> {
       ];
       return send(status, payload);
     }
-    if (path === "/api/auth/token") {
+    if (path.split("?")[0] === "/api/auth/token") {
       return send(200, { token: jwt(1_800_000_000 + 900) });
     }
     if (path === "/api/account/me") return send(...fake.me);
@@ -122,7 +122,19 @@ describe("conveno login", () => {
       });
       if (process.platform !== "win32") expect((await stat(file)).mode & 0o777).toBe(0o600);
 
-      // The device code request names the CLI client, and the token request uses the code.
+      // The device code request names the CLI client and this machine's platform.
+      const asked = fake.requests.find((r) => r.path === "/api/auth/device/code");
+      const platform = devicePlatform();
+      expect(JSON.parse(asked?.body ?? "{}")).toEqual({
+        client_id: "conveno-cli",
+        ...(platform ? { platform } : {}),
+      });
+      // The first token request reports this computer, so the web app lists it at once.
+      const renewed = fake.requests.find((r) => r.path.startsWith("/api/auth/token"));
+      const query = new URL(renewed?.path ?? "", "http://x").searchParams;
+      expect(query.get("name")).toBeTruthy();
+      expect(query.get("platform")).toBe(platform ?? null);
+      // The token request uses the code.
       const polled = fake.requests.find((r) => r.path === "/api/auth/device/token");
       expect(JSON.parse(polled?.body ?? "{}")).toMatchObject({
         grant_type: "urn:ietf:params:oauth:grant-type:device_code",
@@ -247,9 +259,40 @@ describe("conveno account", () => {
       expect(ctx.outText()).toMatch(/Account\s+Ada/);
       expect(ctx.outText()).toMatch(/Plan\s+Pro \(trial\)/);
       expect(ctx.outText()).toMatch(/Trial\s+9 days left, until 2027-01-/);
-      expect(ctx.outText()).toContain("No card is on file");
+      expect(ctx.outText()).toContain("Your card is charged");
+      expect(ctx.outText()).not.toContain("No card");
       const req = fake.requests.find((r) => r.path === "/api/account/me");
       expect(req?.auth).toBe("Bearer session-abc");
+    } finally {
+      await ctx.cleanup();
+    }
+  });
+
+  it("says a cancelled trial stops, and does not offer a second trial", async () => {
+    const me = {
+      user: { id: "u1", name: "Ada" },
+      plan: "pro",
+      status: "trialing",
+      trialEnd: 1_800_800_000,
+      trialDaysLeft: 9,
+      currentPeriodEnd: 1_800_800_000,
+      cancelAtPeriodEnd: true,
+      paymentFailed: false,
+    };
+    fake.me = [200, me];
+    const ctx = await testCtx({ env: { CONVENO_API_URL: fake.url } });
+    try {
+      await loggedIn(ctx);
+      expect(await runAccount(ctx, [])).toBe(0);
+      expect(ctx.outText()).toContain("Pro stops when the");
+      expect(ctx.outText()).not.toContain("charged");
+      fake.me = [
+        200,
+        { ...me, plan: "free", status: "canceled", trialEnd: null, trialDaysLeft: null },
+      ];
+      expect(await runAccount(ctx, [])).toBe(0);
+      expect(ctx.outText()).toContain("Subscribe again at");
+      expect(ctx.outText()).not.toContain("14-day trial");
     } finally {
       await ctx.cleanup();
     }

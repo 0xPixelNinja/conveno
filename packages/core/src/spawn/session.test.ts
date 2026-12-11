@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { newDeviceId, newSessionId, type Session } from "@conveno/protocol";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { decodeAcpLaunchSpec } from "./acp-launch.js";
 import { SpawnError } from "./command.js";
 import {
   readSpawnRecord,
@@ -29,7 +30,6 @@ const session = (name: string, over: Partial<Session> = {}): Session => ({
   deviceId: newDeviceId(),
   cwd: "/home/u/p",
   status: "idle",
-  isOrchestrator: false,
   spawned: false,
   deliveryTier: "inbox",
   spawnDepth: 0,
@@ -115,10 +115,10 @@ describe("spawnSession", () => {
         env: { TMUX: "1" },
         which: (n) => (n === "claude" ? "/bin/claude" : n === "tmux" ? "/bin/tmux" : undefined),
       }),
-      req({ window: true, name: "api-worker", task: "fix it\nplease" }),
+      req({ window: true, name: "api-helper", task: "fix it\nplease" }),
     );
     expect(res).toMatchObject({
-      name: "api-worker",
+      name: "api-helper",
       cli: "claude",
       window: true,
       task: "argument",
@@ -127,18 +127,18 @@ describe("spawnSession", () => {
     expect(opened[0]?.file).toBe("/bin/tmux");
     // The terminal's command line carries paths only; the task sits in the launch file.
     expect(opened[0]?.args.join(" ")).not.toContain("fix it");
-    const launch = JSON.parse(readFileSync(join(root, "launch", "api-worker.json"), "utf8"));
+    const launch = JSON.parse(readFileSync(join(root, "launch", "api-helper.json"), "utf8"));
     expect(launch).toMatchObject({
       file: "/bin/claude",
       args: ["fix it\nplease"],
-      title: "api-worker",
+      title: "api-helper",
     });
-    const rec = readSpawnRecord(spawnRecordPath(join(root, "data"), "api-worker"));
-    expect(rec).toMatchObject({ name: "api-worker", cli: "claude" });
+    const rec = readSpawnRecord(spawnRecordPath(join(root, "data"), "api-helper"));
+    expect(rec).toMatchObject({ name: "api-helper", cli: "claude" });
     expect(rec?.acp).toBeUndefined();
   });
 
-  it("starts a background worker by default: an ACP host with a log, the task in its launch file", async () => {
+  it("starts a background helper by default: an ACP host with a log, the task in its launch file", async () => {
     const res = await spawnSession(deps(), req({ name: "bg", task: "go" }));
     expect(res).toMatchObject({ name: "bg", window: false, task: "prompt" });
     expect(res.logPath).toBe(join(root, "bg.log"));
@@ -151,6 +151,36 @@ describe("spawnSession", () => {
       acp: true,
       pid: 4321,
     });
+  });
+
+  it("hands a codex helper the user's own codex through CODEX_PATH", async () => {
+    registerAs = (name) => sessions.push(session(name, { cli: "codex" }));
+    await spawnSession(
+      deps({ which: (n) => (n === "codex-acp" || n === "codex" ? `/bin/${n}` : undefined) }),
+      req({ cli: "codex", name: "cx", task: "go" }),
+    );
+    const text = readFileSync(join(root, "launch", "cx.json"), "utf8");
+    expect(JSON.parse(text).env).toEqual({ CODEX_PATH: "/bin/codex" });
+    expect(decodeAcpLaunchSpec(text).env).toEqual({ CODEX_PATH: "/bin/codex" });
+    // A launch file never carries anything but plain NAME=value strings.
+    const odd = decodeAcpLaunchSpec(
+      JSON.stringify({ ...JSON.parse(text), env: { "A B": "x", N: 1, OK: "y" } }),
+    );
+    expect(odd.env).toEqual({ OK: "y" });
+  });
+
+  it("asks Grok to turn off its own always-approve for a helper's session", async () => {
+    registerAs = (name) => sessions.push(session(name, { cli: "grok" }));
+    await spawnSession(
+      deps({ which: (n) => (n === "grok" ? "/bin/grok" : undefined) }),
+      req({ cli: "grok", name: "gk", task: "go", access: "read" }),
+    );
+    const text = readFileSync(join(root, "launch", "gk.json"), "utf8");
+    expect(decodeAcpLaunchSpec(text).sessionMeta).toEqual({ yoloMode: false });
+    const odd = decodeAcpLaunchSpec(
+      JSON.stringify({ ...JSON.parse(text), sessionMeta: { a: 1, b: [], yoloMode: false } }),
+    );
+    expect(odd.sessionMeta).toEqual({ yoloMode: false });
   });
 
   it("uses the usual naming when no name is given", async () => {
@@ -174,19 +204,19 @@ describe("spawnSession", () => {
     await expect(spawnSession(deps(), req({ task: "x", name: "taken" }))).rejects.toThrow(
       /already used/,
     );
-    await expect(spawnSession(deps(), req({ task: "x", name: "orchestrator" }))).rejects.toThrow(
+    await expect(spawnSession(deps(), req({ task: "x", name: "conveno" }))).rejects.toThrow(
       /reserved/,
     );
   });
 
   it("records who asked", async () => {
-    const parent = session("boss");
+    const parent = session("main");
     await spawnSession(deps(), req({ task: "go", name: "kid", requester: parent }));
     expect(readSpawnRecord(spawnRecordPath(join(root, "data"), "kid"))?.spawnedBy).toBe(parent.id);
   });
 
   it("sends the task as a message when the CLI cannot take it on its command line", async () => {
-    const parent = session("boss");
+    const parent = session("main");
     registerAs = (name) => sessions.push(session(name, { cli: "antigravity" }));
     const res = await spawnSession(
       deps({
@@ -206,6 +236,14 @@ describe("spawnSession", () => {
   describe("guards", () => {
     const fails = (over: Partial<SpawnRequest>, d: Partial<SpawnDeps> = {}) =>
       spawnSession(deps(d), req(over));
+
+    it("refuses a window where none can open, with a stable code", async () => {
+      const err = await fails({ window: true }, { platform: "win32", env: {} }).catch((e) => e);
+      expect(err).toBeInstanceOf(SpawnError);
+      expect((err as SpawnError).code).toBe("no-window");
+      expect((err as SpawnError).message).toMatch(/No window can open/);
+      expect(opened).toHaveLength(0);
+    });
 
     it("refuses unknown CLIs", async () => {
       await expect(fails({ cli: "bash", task: "x" })).rejects.toThrow(
@@ -267,6 +305,15 @@ describe("spawnSession", () => {
       await expect(fails({ task: "x", callerCwd: "/etc" })).rejects.toThrow(/outside your home/);
     });
 
+    it("starts outside home where a connected session, even an offline one, is open", async () => {
+      sessions = [session("old", { cwd: "/srv/proj", status: "offline" } as Partial<Session>)];
+      const res = await spawnSession(deps(), req({ task: "x", callerCwd: "/srv/proj/sub" }));
+      expect(res.cwd).toBe("/srv/proj/sub");
+      await expect(
+        spawnSession(deps(), req({ task: "x", callerCwd: "/etc", confineToHome: true })),
+      ).rejects.toThrow(/outside your home/);
+    });
+
     it("has no way to run a program other than the table's", async () => {
       await spawnSession(deps(), req({ task: "rm -rf / ; echo $(id)", name: "inj" }));
       // The host command line carries a path only; the task sits in the launch file.
@@ -315,7 +362,7 @@ describe("spawnSession", () => {
       expect(kill).toHaveBeenCalledWith(555);
     });
 
-    it("stops a background worker that never registers and points at its log", async () => {
+    it("stops a background helper that never registers and points at its log", async () => {
       registerAs = () => undefined;
       const kill = vi.fn();
       let t = 0;
@@ -364,7 +411,7 @@ describe("spawnSession", () => {
       expect((err as SpawnError).fix).not.toMatch(/Sign in/);
     });
 
-    it("reports a background worker that exits first", async () => {
+    it("reports a background helper that exits first", async () => {
       registerAs = () => undefined;
       const err = await spawnSession(
         deps({ launchBackground: async () => ({ pid: 7, exit: Promise.resolve(2) }) }),
@@ -418,7 +465,7 @@ describe("spawnSession in the background", () => {
     expect(rec).toMatchObject({ acp: true, pid: 99 });
   });
 
-  it("needs no task: an ACP worker waits for messages", async () => {
+  it("needs no task: an ACP helper waits for messages", async () => {
     registerAs = (name) => sessions.push(session(name, { cli: "opencode" }));
     const res = await spawnSession(
       deps({ which: withAcp }),
@@ -433,6 +480,7 @@ describe("spawnSession in the background", () => {
     );
     expect((err as SpawnError).message).toMatch(/claude-agent-acp/);
     expect((err as SpawnError).fix).toMatch(/npm i -g @agentclientprotocol\/claude-agent-acp/);
+    expect((err as SpawnError).code).toBe("adapter-missing");
   });
 
   it("runs the pinned adapter with npx when the user allowed it, and records it", async () => {
@@ -451,7 +499,12 @@ describe("spawnSession in the background", () => {
       }),
       req({ name: "n1", onProgress: (l) => progress.push(l) }),
     );
-    expect(progress.join("\n")).toMatch(/Starting the claude adapter with npx/);
+    expect(progress.join("\n")).toMatch(/Starting the claude add-on with npx/);
+    // Plain words: no protocol name, no process id, no "adapter".
+    expect(progress.join("\n")).toContain(
+      "Started claude in the background. Waiting for it to connect.",
+    );
+    expect(progress.join("\n")).not.toMatch(/ACP|pid|adapter/i);
     expect(plan).toMatchObject({
       setupTimeoutMs: 300_000,
       file: "/bin/npx",
@@ -497,11 +550,11 @@ describe("spawnSession in the background", () => {
     expect((err as SpawnError).message).toMatch(/npx was not found/);
   });
 
-  it("points at conveno init and the manual commands when nothing may run", async () => {
+  it("points at conveno setup and the manual commands when nothing may run", async () => {
     const err = await spawnSession(deps({ which: noAdapter }), req({ name: "x2" })).catch(
       (e: unknown) => e,
     );
-    expect((err as SpawnError).fix).toMatch(/conveno init/);
+    expect((err as SpawnError).fix).toMatch(/conveno setup/);
     expect((err as SpawnError).fix).toMatch(/npx -y @agentclientprotocol\/claude-agent-acp@/);
   });
 
@@ -542,6 +595,31 @@ describe("spawnSession in the background", () => {
     expect(await launched("ac5", { access: "full" }, { workerAccess: () => "read" })).toMatchObject(
       { access: "full" },
     );
+  });
+
+  it("makes an OpenCode helper with edit access ask before shell commands", async () => {
+    registerAs = (name) => sessions.push(session(name, { cli: "opencode" }));
+    const envOf = async (name: string, access: SpawnRequest["access"]) => {
+      let spec: Record<string, unknown> | undefined;
+      await spawnSession(
+        deps({
+          which: withAcp,
+          launchBackground: async (plan, o) => {
+            spec = JSON.parse(readFileSync(plan.args[2] as string, "utf8"));
+            registerAs(name);
+            return { pid: 1, exit: new Promise(() => undefined), ...o } as never;
+          },
+        }),
+        req({ name, cli: "opencode", access }),
+      );
+      return spec?.env as Record<string, string> | undefined;
+    };
+    const edit = await envOf("oc-edit", "edit");
+    expect(JSON.parse(edit?.OPENCODE_CONFIG_CONTENT ?? "null")).toEqual({
+      permissions: [{ action: "shell", resource: "*", effect: "ask" }],
+    });
+    expect((await envOf("oc-full", "full"))?.OPENCODE_CONFIG_CONTENT).toBeUndefined();
+    expect((await envOf("oc-read", "read"))?.OPENCODE_CONFIG_CONTENT).toBeUndefined();
   });
 
   it("resolves model and effort: request, then settings default, then nothing", async () => {

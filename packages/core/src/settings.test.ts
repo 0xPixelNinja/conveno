@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   readSettings,
+  WORKER_ASK_TIMEOUT_CHOICES,
   workerAccessOf,
   workerAskTimeoutOf,
   workerUnansweredOf,
@@ -28,7 +29,7 @@ describe("settings", () => {
     if (process.platform !== "win32") expect(statSync(p).mode & 0o077).toBe(0);
   });
 
-  it("keeps a known worker access and drops an unknown one", () => {
+  it("keeps a known helper access and drops an unknown one", () => {
     const p = join(dir, "settings.json");
     writeSettings(p, { workerAccess: "read" });
     expect(readSettings(p)).toEqual({ workerAccess: "read" });
@@ -36,19 +37,19 @@ describe("settings", () => {
     expect(readSettings(p)).toEqual({});
   });
 
-  it("keeps a known lead CLI and drops an unknown one", () => {
+  it("ignores keys older versions wrote, and drops them on the next write", () => {
     const p = join(dir, "settings.json");
-    writeSettings(p, { leadCli: "codex" });
-    expect(readSettings(p)).toEqual({ leadCli: "codex" });
-    writeFileSync(p, '{"leadCli":"nope"}');
-    expect(readSettings(p)).toEqual({});
+    writeFileSync(p, '{"leadCli":"codex","leadAnswersHelpers":true,"tools":["codex"]}');
+    expect(readSettings(p)).toEqual({ tools: ["codex"] });
+    writeSettings(p, { acpAdapterNpx: true });
+    expect(JSON.parse(readFileSync(p, "utf8"))).toEqual({ tools: ["codex"], acpAdapterNpx: true });
   });
 
-  it("keeps the worker choices, drops values it does not know, and has defaults", () => {
+  it("keeps the helper choices, drops values it does not know, and has defaults", () => {
     const p = join(dir, "settings.json");
     expect(workerAccessOf({})).toBe("full");
     expect(workerUnansweredOf({})).toBe("deny");
-    expect(workerAskTimeoutOf({})).toBe(120);
+    expect(workerAskTimeoutOf({})).toBe(1800);
     writeSettings(p, { workerAccess: "full", workerUnanswered: "allow", workerAskTimeoutSec: 300 });
     expect(readSettings(p)).toEqual({
       workerAccess: "full",
@@ -80,18 +81,35 @@ describe("settings", () => {
 
   it("removes a key written as null", () => {
     const p = join(dir, "settings.json");
-    writeSettings(p, { leadCli: "codex", tools: ["codex"] });
-    writeSettings(p, { leadCli: null });
+    writeSettings(p, { acpAdapterNpx: true, tools: ["codex"] });
+    writeSettings(p, { acpAdapterNpx: null });
     expect(readSettings(p)).toEqual({ tools: ["codex"] });
   });
 
-  it("reads the worker permission settings and ignores other values", () => {
+  it("reads the helper permission settings and ignores other values", () => {
     const p = join(dir, "settings.json");
     writeFileSync(p, '{"workerUnanswered":"allow","workerAskTimeoutSec":300}');
     expect(readSettings(p)).toEqual({ workerUnanswered: "allow", workerAskTimeoutSec: 300 });
     writeFileSync(p, '{"workerUnanswered":"maybe","workerAskTimeoutSec":90}');
     expect(readSettings(p)).toEqual({});
-    expect(workerAskTimeoutOf({})).toBe(120);
+    expect(workerAskTimeoutOf({})).toBe(1800);
     expect(workerAskTimeoutOf({ workerAskTimeoutSec: 60 })).toBe(60);
+  });
+});
+
+describe("limits and waiting settings", () => {
+  it("reads the limits and ignores a value that is not a choice", () => {
+    const p = join(dir, "settings.json");
+    writeSettings(p, { autoTurnsPerHour: 1000, autoHops: 0 });
+    expect(readSettings(p)).toEqual({ autoTurnsPerHour: 1000, autoHops: 0 });
+    writeFileSync(p, JSON.stringify({ autoTurnsPerHour: 7, autoHops: "50" }));
+    expect(readSettings(p)).toEqual({});
+  });
+
+  it("keeps 'until I answer' (0) as a wait choice", () => {
+    const p = join(dir, "settings.json");
+    expect(WORKER_ASK_TIMEOUT_CHOICES).toContain(0);
+    writeSettings(p, { workerAskTimeoutSec: 0 });
+    expect(workerAskTimeoutOf(readSettings(p))).toBe(0);
   });
 });

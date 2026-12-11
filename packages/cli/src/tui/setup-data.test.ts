@@ -16,9 +16,11 @@ import { problemsOf } from "./home/util.js";
 import {
   applyFix,
   checkFromRow,
+  deliveryWords,
   fixIdWith,
   getExtras,
   healthFrom,
+  loadCheckup,
   loadSetup,
   parseFixId,
   planFix,
@@ -75,6 +77,8 @@ describe("loadSetup", () => {
         status: "ready",
         chosen: true,
         connected: true,
+        // Nothing for Codex's ACP add-on is on this computer, and downloads are not allowed.
+        helperBlock: "adapter-missing",
       },
     ]);
     expect(s.health.map((h) => h.text)).toEqual([
@@ -114,7 +118,7 @@ describe("loadSetup", () => {
     });
     const s = await loadSetup(c);
     expect(s.clis[0]).toMatchObject({ status: "not-installed" });
-    expect(s.health.map((h) => h.text)).toContain("No supported CLI found on this machine");
+    expect(s.health.map((h) => h.text)).toContain("No supported AI tool found on this computer");
   });
 
   it("still shows a connected tool whose program is gone, and counts it ready", async () => {
@@ -151,11 +155,21 @@ describe("loadSetup", () => {
     expect((await loadSetup(c)).clis[0]).toMatchObject({ status: "blocked" });
   });
 
-  it("is blocked when the CLI is older than the minimum, and a bit newer is fine", async () => {
+  it("warns, never blocks, when the CLI is older than the minimum (as doctor does)", async () => {
     const { c } = await make(() => []);
-    c.compat = { codex: { minimum: "2.0.0", verified: "0.5.0" } } as never;
-    expect((await loadSetup(c)).clis[0]).toMatchObject({ status: "blocked" });
-    c.compat = { codex: { minimum: "0.1.0", verified: "0.5.0" } } as never;
+    c.compat = { codex: { minimum: "2.0.0" } } as never;
+    const old = await loadSetup(c);
+    expect(old.clis[0]).toMatchObject({ olderThan: "2.0.0" });
+    expect(old.clis[0]?.status).not.toBe("blocked");
+    expect(old.health.some((h) => h.level === "warn" && h.text.includes("older than 2.0.0"))).toBe(
+      true,
+    );
+    expect(old.health.some((h) => h.level === "error")).toBe(false);
+  });
+
+  it("a newer version than any known is fine, with no note", async () => {
+    const { c } = await make(() => []);
+    c.compat = { codex: { minimum: "0.1.0" } } as never;
     c.adapters = [
       fakeAdapter({
         cli: "codex",
@@ -163,10 +177,9 @@ describe("loadSetup", () => {
         detect: async () => ({ installed: true, version: "1.2.0", configPaths: [] }),
       }),
     ];
-    expect((await loadSetup(c)).clis[0]).toMatchObject({
-      status: "ready",
-      note: "a bit newer than we tested, should be fine",
-    });
+    const cli = (await loadSetup(c)).clis[0];
+    expect(cli).toMatchObject({ status: "ready" });
+    expect(cli?.note).toBeUndefined();
   });
 });
 
@@ -312,5 +325,55 @@ describe("optional setups in the Setup screen data", () => {
     });
     expect(fixIdWith("grok", ["a", "b"])).toBe("init:grok:a,b");
     expect(fixIdWith("grok", [])).toBe("init:grok");
+  });
+});
+
+describe("loadCheckup", () => {
+  const titles = (c: Awaited<ReturnType<typeof loadCheckup>>) => c.groups.map((g) => g.title);
+
+  it("groups Conveno, each tool and the helpers", async () => {
+    const { c } = await make(() => []);
+    const check = await loadCheckup(c);
+    expect(titles(check)).toEqual(["Conveno", "Codex", "Helpers"]);
+    const codex = check.groups.find((g) => g.title === "Codex");
+    expect(codex?.lines[0]).toEqual({ level: "ok", text: "Set up and working" });
+    expect(codex?.lines.every((l) => !l.fixId)).toBe(true);
+  });
+
+  it("grades an old version as a warning under a tool that is set up, as doctor does", async () => {
+    const { c } = await make(() => []);
+    c.compat = { codex: { minimum: "2.0.0" } } as never;
+    const codex = (await loadCheckup(c)).groups.find((g) => g.title === "Codex");
+    expect(codex?.lines[0]).toEqual({ level: "ok", text: "Set up and working" });
+    expect(codex?.lines).toContainEqual({
+      level: "warn",
+      text: "Codex is older than 2.0.0. Some features need that version, so update it when you can.",
+    });
+    expect(codex?.lines.some((l) => l.level === "error")).toBe(false);
+  });
+
+  it("puts a fix on what needs one", async () => {
+    const { c } = await make((f) => [change(f, "mcp", "add"), change(f, "hooks", "add")]);
+    const codex = (await loadCheckup(c)).groups.find((g) => g.title === "Codex");
+    expect(codex?.lines).toContainEqual({
+      level: "warn",
+      text: "Not set up yet",
+      fixId: "init:codex",
+    });
+  });
+
+  it("explains a plan that cannot be read, with no fix", async () => {
+    const { c } = await make(() => {
+      throw new Error("bad file");
+    });
+    const codex = (await loadCheckup(c)).groups.find((g) => g.title === "Codex");
+    expect(codex?.lines[0]?.level).toBe("error");
+    expect(codex?.lines.some((l) => l.fixId)).toBe(false);
+  });
+
+  it("says in plain words how messages arrive", () => {
+    expect(deliveryWords(["idle wake", "next turn"])).toBe("It wakes up when a message comes in.");
+    expect(deliveryWords(["next turn"])).toBe("Messages arrive at your next prompt.");
+    expect(deliveryWords(["inbox"])).toBe("It reads messages when it is asked to.");
   });
 });

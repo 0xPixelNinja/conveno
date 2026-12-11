@@ -1,10 +1,25 @@
 import type { Theme } from "@conveno/brand";
 
-/** Shorten the home directory to `~`. */
-export function tilde(path: string, home: string): string {
-  if (path === home) return "~";
+/**
+ * Shorten the home directory to `~`. Windows and macOS file names ignore letter case, so there
+ * `c:\\users\\Ann` is the home folder of `C:\\Users\\ann`; on Linux case counts. A trailing
+ * separator on `home` is ignored.
+ */
+export function tilde(
+  path: string,
+  home: string,
+  platform: NodeJS.Platform = process.platform,
+): string {
+  const base = home.length > 1 ? home.replace(/[\\/]+$/, "") : home;
+  if (base === "") return path;
+  const fold = platform === "win32" || platform === "darwin";
+  const same = (a: string, b: string): boolean =>
+    fold ? a.toLowerCase() === b.toLowerCase() : a === b;
+  if (same(path, base)) return "~";
   for (const sep of ["/", "\\"]) {
-    if (path.startsWith(home + sep)) return `~${sep}${path.slice(home.length + 1)}`;
+    if (path.length > base.length && same(path.slice(0, base.length + 1), base + sep)) {
+      return `~${sep}${path.slice(base.length + 1)}`;
+    }
   }
   return path;
 }
@@ -90,19 +105,51 @@ export interface Failure {
   didYouMean?: string;
 }
 
-/** Error block: what happened, detail, fix, then `exit N · ref e_code`. Goes to stderr. */
-export function errorBlock(theme: Theme, f: Failure): string {
-  const lines = [`${theme.status("error")} ${f.what}`];
-  for (const d of f.detail ?? []) lines.push(`  ${d}`);
-  if (f.fix) lines.push(`  ${theme.paint("quiet", "fix")}  ${f.fix}`);
-  if (f.didYouMean) lines.push(`  ${f.didYouMean}`);
+/**
+ * `text` after `prefix`, wrapped at spaces to `width` columns with the rows after the first
+ * indented to line up under it. A word longer than a row (a path, a URL, a command) is kept whole
+ * on a row of its own and left to the terminal. No `width`: one row, as before.
+ */
+export function hang(prefix: string, text: string, width?: number): string {
+  if (!width) return `${prefix}${text}`;
+  const indent = " ".repeat(visibleLength(prefix));
+  const rows: string[] = [];
+  let row = prefix;
+  let empty = true;
+  for (const word of text.split(" ")) {
+    if (!empty && visibleLength(`${row} ${word}`) > width) {
+      rows.push(row);
+      row = indent + word;
+    } else {
+      row = empty ? row + word : `${row} ${word}`;
+    }
+    empty = false;
+  }
+  rows.push(row);
+  return rows.join("\n");
+}
+
+/** Columns to wrap stderr text to: the terminal's width, or none when it is not a terminal. */
+function errWidth(): number | undefined {
+  return process.stderr.isTTY && process.stderr.columns ? process.stderr.columns : undefined;
+}
+
+/**
+ * Error block: what happened, detail, fix, then `exit N · ref e_code`. Goes to stderr. With a
+ * `width` the detail and fix lines wrap under themselves instead of running past the window.
+ */
+export function errorBlock(theme: Theme, f: Failure, width?: number): string {
+  const lines = [hang(`${theme.status("error")} `, f.what, width)];
+  for (const d of f.detail ?? []) lines.push(hang("  ", d, width));
+  if (f.fix) lines.push(hang(`  ${theme.paint("quiet", "fix")}  `, f.fix, width));
+  if (f.didYouMean) lines.push(hang("  ", f.didYouMean, width));
   lines.push("", theme.paint("quiet", `exit ${f.exit} ${theme.glyph("bullet")} ref ${f.ref}`));
   return `${lines.join("\n")}\n`;
 }
 
 /** Print an error block on stderr and return its exit code. */
 export function fail(ctx: { theme: Theme; err(text: string): void }, f: Failure): number {
-  ctx.err(errorBlock(ctx.theme, f));
+  ctx.err(errorBlock(ctx.theme, f, errWidth()));
   return f.exit;
 }
 
@@ -141,8 +188,6 @@ export function plainError(e: unknown): string {
   // Some daemon and client errors are worded for an AI agent; say the same thing to a person.
   return e.message
     .replace(/,? or enable autoStart\.?/i, ".")
-    .replace(/No session holds the orchestrator role/, "No session is the lead yet")
-    .replace(/Run orchestrate in the session you want to use/, "Run conveno lead <session>")
     .replace(/ Run list_sessions to see who is available\./, "")
     .replace(
       /^No Conveno daemon is listening at /,
@@ -151,12 +196,26 @@ export function plainError(e: unknown): string {
     .replace(/\.\.$/, ".");
 }
 
-export function warnBlock(theme: Theme, what: string, fix: string, why?: string): string {
-  const lines = [`${theme.status("warn")} ${what}`];
-  if (why) lines.push(`  ${theme.paint("quiet", "why")}  ${why}`);
-  lines.push(`  ${theme.paint("quiet", "fix")}  ${fix}`);
+export function warnBlock(
+  theme: Theme,
+  what: string,
+  fix: string,
+  why?: string,
+  width: number | undefined = errWidth(),
+): string {
+  const lines = [hang(`${theme.status("warn")} `, what, width)];
+  if (why) lines.push(hang(`  ${theme.paint("quiet", "why")}  `, why, width));
+  lines.push(hang(`  ${theme.paint("quiet", "fix")}  `, fix, width));
   return `${lines.join("\n")}\n`;
 }
 
 /** A command to run, in bold ink. */
 export const cmd = (theme: Theme, text: string): string => theme.bold(text);
+
+/** The person closed a prompt (Ctrl+C or Ctrl+D) instead of answering. The CLI exits 130, quietly. */
+export class PromptCancelled extends Error {
+  constructor() {
+    super("The prompt was closed.");
+    this.name = "PromptCancelled";
+  }
+}

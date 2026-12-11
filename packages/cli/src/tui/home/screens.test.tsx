@@ -1,6 +1,8 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
+import { ConvenoError } from "@conveno/core";
+import { RpcErrorCode } from "@conveno/protocol";
 import { Box, Text } from "ink";
 import { render } from "ink-testing-library";
 import { type ReactNode, useEffect } from "react";
@@ -13,7 +15,7 @@ import { flush, hubReady, pressUntil } from "../test-helpers.js";
 import { MouseProvider } from "../ui.js";
 import { WorkerAccessScreen } from "./access.js";
 import { AccountScreen, planText } from "./account.js";
-import { ComputersScreen, machinesOf, needsPro } from "./computers.js";
+import { ComputersScreen, machinesOf, needsSignIn } from "./computers.js";
 import type { HomeDeps } from "./deps.js";
 import { FixScreen } from "./fix.js";
 import { fakeStore } from "./fixtures.js";
@@ -105,7 +107,7 @@ describe("other computers", () => {
     expect(machinesOf({})).toEqual([]);
   });
 
-  it("pitches in two lines without Pro, with a Sign in button", () => {
+  it("asks to sign in when signed out, with a Sign in button", () => {
     const m = mount(
       (s) => <ComputersScreen store={s} deps={fakeDeps()} onBack={() => undefined} />,
       {
@@ -113,29 +115,78 @@ describe("other computers", () => {
       },
     );
     const f = m.frame().replace(/\s+/g, " ");
-    expect(f).toContain("Have another computer? Sign in and its tools join your team.");
-    expect(f).toContain("We only see computer names and message sizes");
+    expect(f).toContain("Link your other computers. Free links 2, Pro links up to 64.");
+    expect(f).toContain("We only see names");
     expect(f).toContain("[ Sign in ]");
     expect(f).not.toContain("this one");
   });
 
-  it("pitches when signed in without Pro, and opens the plans instead", async () => {
-    const openAccountPage = vi.fn(async () => undefined);
+  it("shows the list to a signed-in free account, which links 2 computers", () => {
     const state = {
       ...pro,
       account: { signedIn: true, plan: "free" },
-      relay: { state: "not_pro" } as never,
+      relay: { ...(pro.relay as object), state: "unpaired" } as never,
     };
-    expect(needsPro(fakeStore(state).getState())).toBe(true);
+    expect(needsSignIn(fakeStore(state).getState())).toBe(false);
     const m = mount(
       (s) => <ComputersScreen store={s} deps={fakeDeps()} onBack={() => undefined} />,
       state,
-      {
-        openAccountPage,
-      },
     );
-    expect(m.frame()).toContain("[ See plans ]");
-    await m.press("\r", () => expect(openAccountPage).toHaveBeenCalled());
+    const f = m.frame().replace(/\s+/g, " ");
+    expect(f).toContain("Signed in · Free, links 2 computers");
+    expect(f).toContain("Your computers");
+    expect(f).toContain("Add a computer");
+    expect(f).not.toContain("Start 14-day trial");
+  });
+
+  it("turns a third computer away with the plan's limit and offers the trial", async () => {
+    const startTrial = vi.fn(async () => undefined);
+    const state = {
+      ...pro,
+      account: { signedIn: true, plan: "free" },
+      relay: { ...(pro.relay as object), state: "connected" } as never,
+    };
+    const pair = vi.fn(async () => {
+      throw new ConvenoError(
+        RpcErrorCode.Conflict,
+        "Free links 2 computers. Pro links up to 64.",
+        "device_limit",
+      );
+    });
+    const m = mount(
+      (s) => <ComputersScreen store={s} deps={fakeDeps()} onBack={() => undefined} />,
+      state,
+      { startTrial, pair, refreshAccount: vi.fn(async () => undefined) },
+    );
+    expect(m.frame()).not.toContain("Start 14-day trial");
+    await m.press("a", () => expect(pair).toHaveBeenCalled());
+    await vi.waitFor(() =>
+      expect(m.frame().replace(/\s+/g, " ")).toContain(
+        "Free links 2 computers. Pro links up to 64.",
+      ),
+    );
+    expect(m.frame()).toContain("Start 14-day trial");
+  });
+
+  it("offers Subscribe, not a second trial, once a Pro plan has ended", async () => {
+    const openAccountPage = vi.fn(async () => undefined);
+    const startTrial = vi.fn(async () => undefined);
+    const state = {
+      ...pro,
+      account: { signedIn: true, plan: "free", status: "canceled" },
+      relay: { ...(pro.relay as object), state: "connected" } as never,
+    };
+    const pair = vi.fn(async () => {
+      throw new ConvenoError(RpcErrorCode.Conflict, "limit", "device_limit");
+    });
+    const m = mount(
+      (s) => <ComputersScreen store={s} deps={fakeDeps()} onBack={() => undefined} />,
+      state,
+      { openAccountPage, startTrial, pair, refreshAccount: vi.fn(async () => undefined) },
+    );
+    await m.press("a", () => expect(pair).toHaveBeenCalled());
+    await vi.waitFor(() => expect(m.frame()).toContain("Subscribe"));
+    expect(m.frame()).not.toContain("14-day");
   });
 
   it("signs in from the pitch: shows the code, then reads the account again", async () => {
@@ -159,7 +210,7 @@ describe("other computers", () => {
     expect(m.frame()).toContain("Approve in your browser");
     finish();
     await vi.waitFor(() => expect(refreshAccount).toHaveBeenCalled());
-    await vi.waitFor(() => expect(m.frame()).toContain("Have another computer?"));
+    await vi.waitFor(() => expect(m.frame()).toContain("Link your other computers"));
   });
 
   it("says why signing in failed and tries again on enter", async () => {
@@ -176,9 +227,7 @@ describe("other computers", () => {
         account: { signedIn: false },
       },
     );
-    await m.press("\r", () =>
-      expect(m.frame()).toContain("Can't reach Conveno. Check your internet."),
-    );
+    await m.press("\r", () => expect(m.frame()).toContain("Can't reach Conveno. Check"));
     await m.press("\r", () => expect(m.frame()).toContain("WXYZ-0000"));
     expect(signIn).toHaveBeenCalledTimes(2);
   });
@@ -211,13 +260,15 @@ describe("other computers", () => {
     expect(m.frame()).not.toContain("Remove laptop?");
   });
 
-  it("adds a computer with pairing words", async () => {
+  it("adds a computer with a pairing code", async () => {
     const confirmPair = vi.fn(async () => undefined);
     const pair = vi.fn(async () => ({
-      words: ["amber", "river", "stone"],
+      words: ["1234", "5678"],
       expiresAt: "2999-01-01T00:00:00Z",
     }));
-    const pairStatus = vi.fn(async () => ({ state: "done" }));
+    const pairStatus = vi.fn(async () => ({
+      state: confirmPair.mock.calls.length > 0 ? "done" : "confirm",
+    }));
     const m = mount(
       (s) => <ComputersScreen store={s} deps={fakeDeps()} onBack={() => undefined} />,
       pro,
@@ -228,18 +279,18 @@ describe("other computers", () => {
       },
     );
     await m.press("a", () => expect(m.frame()).toContain("╭─ Add a computer"));
-    expect(m.frame()).toContain("This computer shows: amber   river   stone");
+    expect(m.frame()).toContain("This computer shows: 1234   5678");
     expect(m.frame()).toContain("  Link  ");
-    await m.press("f", () => expect(m.frame()).toContain("› f"));
-    await type(m, "ox owl pine");
+    await m.press("8", () => expect(m.frame()).toContain("› 8"));
+    await type(m, "765 4321");
     m.r.stdin.write("\r");
-    await vi.waitFor(() => expect(confirmPair).toHaveBeenCalledWith("fox owl pine"));
+    await vi.waitFor(() => expect(confirmPair).toHaveBeenCalledWith("8765 4321"));
     await vi.waitFor(() => expect(m.frame()).toContain("Linked."));
     await m.press("\r", () => expect(m.frame()).toContain("Signed in"));
   });
 
   it("stops pairing on esc and says nothing got linked", async () => {
-    const cancelPair = vi.fn(async () => undefined);
+    const cancelPair = vi.fn(async () => "stopped" as const);
     const m = mount(
       (s) => <ComputersScreen store={s} deps={fakeDeps()} onBack={() => undefined} />,
       pro,
@@ -253,10 +304,10 @@ describe("other computers", () => {
     expect(m.frame()).not.toContain("╭─ Add a computer");
   });
 
-  it("closes the words prompt when the words run out, without stopping twice", async () => {
-    const cancelPair = vi.fn(async () => undefined);
+  it("closes the words prompt when the code runs out, without stopping twice", async () => {
+    const cancelPair = vi.fn(async () => "stopped" as const);
     const pair = vi.fn(async () => ({
-      words: ["amber", "river", "stone"],
+      words: ["1234", "5678"],
       expiresAt: new Date(Date.now() + 300).toISOString(),
     }));
     const m = mount(
@@ -272,7 +323,7 @@ describe("other computers", () => {
 
   it("shows a wrong code's reason and lets you type again", async () => {
     const confirmPair = vi.fn(async () => {
-      throw new Error("Those are not the words the other computer shows.");
+      throw new Error("That is not the code the other computer shows.");
     });
     const m = mount(
       (s) => <ComputersScreen store={s} deps={fakeDeps()} onBack={() => undefined} />,
@@ -285,14 +336,155 @@ describe("other computers", () => {
     await m.press("n", () => expect(m.frame()).toContain("› n"));
     await type(m, "ope");
     m.r.stdin.write("\r");
-    await vi.waitFor(() => expect(m.frame()).toContain("Those are not the words"));
-    // Still open, with the text, to fix and send again.
+    await vi.waitFor(() => expect(m.frame()).toContain("That is not the code"));
+    // Still open, with the box emptied for the next try.
     expect(m.frame()).toContain("╭─ Add a computer");
-    expect(m.frame()).toContain("› nope");
+    expect(m.frame()).not.toContain("› nope");
     // The box takes keys again once the submit is over, an effect after this frame.
-    await m.press("s", () => expect(m.frame()).toContain("› nopes"));
+    await m.press("1", () => expect(m.frame()).toContain("› 1"));
     m.r.stdin.write("\r");
-    await vi.waitFor(() => expect(confirmPair).toHaveBeenCalledWith("nopes"));
+    await vi.waitFor(() => expect(confirmPair).toHaveBeenCalledWith("1"));
+  });
+
+  it("tells the person what to do on the other computer, in the app", async () => {
+    const m2 = mount(
+      (s) => <ComputersScreen store={s} deps={fakeDeps()} onBack={() => undefined} />,
+      pro,
+      { pair: () => new Promise(() => undefined) },
+    );
+    await m2.press("a", () => expect(m2.frame()).toContain("Waiting for it"));
+    const f = m2.frame().replace(/\s+/g, " ");
+    expect(f).toContain("choose Other computers, then");
+    expect(f).not.toContain("conveno devices");
+  });
+
+  it("offers Join first when this computer is not linked to any yet", () => {
+    const alone = { ...pro, devices: { devices: [device("desk", { self: true })] } as never };
+    const m = mount(
+      (s) => <ComputersScreen store={s} deps={fakeDeps()} onBack={() => undefined} />,
+      alone,
+    );
+    const f = m.frame();
+    expect(f).toContain("[ Join with a code ]");
+    expect(f.indexOf("Join with a code")).toBeLessThan(f.indexOf("Add a computer"));
+    // With others linked, Add comes first.
+    const m2 = mount(
+      (s) => <ComputersScreen store={s} deps={fakeDeps()} onBack={() => undefined} />,
+      pro,
+    );
+    expect(m2.frame().indexOf("Add a computer")).toBeLessThan(
+      m2.frame().indexOf("Join with a code"),
+    );
+  });
+
+  it("joins with a code: joins as the joining side, shows the code, asks for the other's", async () => {
+    const confirmPair = vi.fn(async () => undefined);
+    const pair = vi.fn(async (_role?: "invite" | "join") => ({
+      words: ["1234", "5678"],
+      expiresAt: "2999-01-01T00:00:00Z",
+    }));
+    const pairStatus = vi.fn(async () => ({
+      state: confirmPair.mock.calls.length > 0 ? "done" : "confirm",
+    }));
+    // Only a computer that is not linked yet joins.
+    const alone = { ...pro, devices: { devices: [device("desk", { self: true })] } as never };
+    const m = mount(
+      (s) => <ComputersScreen store={s} deps={fakeDeps()} onBack={() => undefined} />,
+      alone,
+      { pair, confirmPair, pairStatus },
+    );
+    await m.press("j", () => expect(m.frame()).toContain("╭─ Join with a code"));
+    expect(pair.mock.calls[0]?.[0]).toBe("join");
+    expect(m.frame()).toContain("This computer shows: 1234   5678");
+    expect(m.frame()).toContain("Type the code the");
+    await m.press("8", () => expect(m.frame()).toContain("› 8"));
+    await type(m, "765 4321");
+    m.r.stdin.write("\r");
+    await vi.waitFor(() => expect(confirmPair).toHaveBeenCalledWith("8765 4321"));
+    await vi.waitFor(() => expect(m.frame()).toContain("Linked."));
+  });
+
+  it("joins from the Join button with enter, and adds from the Add button", async () => {
+    const pair = vi.fn(async (_role?: "invite" | "join") => ({
+      words: ["1234", "5678"],
+      expiresAt: "2999-01-01T00:00:00Z",
+    }));
+    const alone = { ...pro, devices: { devices: [device("desk", { self: true })] } as never };
+    const m = mount(
+      (s) => <ComputersScreen store={s} deps={fakeDeps()} onBack={() => undefined} />,
+      alone,
+      { pair },
+    );
+    await m.press("\r", () => expect(pair.mock.calls[0]?.[0]).toBe("join"));
+    await vi.waitFor(() => expect(m.frame()).toContain("╭─ Join with a code"));
+  });
+
+  it("join: a wrong code shows its reason and stays open; esc stops, nothing linked", async () => {
+    const cancelPair = vi.fn(async () => "stopped" as const);
+    const confirmPair = vi.fn(async () => {
+      throw new Error("That is not the code the other computer shows.");
+    });
+    const alone = { ...pro, devices: { devices: [device("desk", { self: true })] } as never };
+    const m = mount(
+      (s) => <ComputersScreen store={s} deps={fakeDeps()} onBack={() => undefined} />,
+      alone,
+      { confirmPair, cancelPair },
+    );
+    await m.press("j", () => expect(m.frame()).toContain("╭─ Join with a code"));
+    await m.press("n", () => expect(m.frame()).toContain("› n"));
+    await type(m, "ope");
+    m.r.stdin.write("\r");
+    await vi.waitFor(() => expect(m.frame()).toContain("That is not the code"));
+    expect(m.frame()).toContain("╭─ Join with a code");
+    await m.press(ESC, () => expect(cancelPair).toHaveBeenCalled());
+    await vi.waitFor(() => expect(m.frame()).toContain("Nothing got linked."));
+  });
+
+  it("join: says so when the code runs out", async () => {
+    const pair = vi.fn(async (_role?: "invite" | "join") => ({
+      words: ["1234", "5678"],
+      expiresAt: new Date(Date.now() + 300).toISOString(),
+    }));
+    const m = mount(
+      (s) => <ComputersScreen store={s} deps={fakeDeps()} onBack={() => undefined} />,
+      pro,
+      { pair },
+    );
+    await m.press("j", () => expect(m.frame()).toContain("╭─ Join with a code"));
+    await vi.waitFor(() => expect(m.frame()).toContain("Time ran out."));
+    expect(m.frame()).not.toContain("╭─ Join with a code");
+  });
+
+  it("join: shows why it could not start", async () => {
+    const pair = vi.fn(async (_role?: "invite" | "join") => {
+      throw new Error("Nobody joined in time. Start again on both computers.");
+    });
+    const m = mount(
+      (s) => <ComputersScreen store={s} deps={fakeDeps()} onBack={() => undefined} />,
+      pro,
+      { pair },
+    );
+    await m.press("j", () => expect(m.frame()).toContain("Nobody joined in time."));
+  });
+
+  it("says plainly when Conveno needs an update or the lists do not match", () => {
+    const m = mount(
+      (s) => <ComputersScreen store={s} deps={fakeDeps()} onBack={() => undefined} />,
+      {
+        ...pro,
+        relay: {
+          ...(pro.relay as object),
+          state: "upgrade_required",
+          detail: "min 9.9.9",
+        } as never,
+        devices: { devices: [device("desk", { self: true })], conflict: {} } as never,
+      },
+    );
+    const f = m.frame().replace(/\s+/g, " ");
+    expect(f).toContain("Update Conveno to keep");
+    expect(f).not.toContain("min 9.9.9");
+    expect(f).toContain("Your computers' lists don't");
+    expect(f).not.toMatch(/\bwords\b/);
   });
 
   it("goes back on esc", async () => {
@@ -336,22 +528,44 @@ describe("account", () => {
       66,
       24,
     );
-    await vi.waitFor(() => expect(m.frame()).toContain("join your team."));
+    await vi.waitFor(() => expect(m.frame()).toContain("to link more."));
     const row = m
       .frame()
       .split("\n")
-      .find((l) => l.includes("join your team."));
-    expect(row).toMatch(/│ computers join/);
+      .find((l) => l.includes("to link more."));
+    expect(row).toMatch(/│ \S/);
   });
 
-  it("opens the account page", async () => {
-    const openAccountPage = vi.fn(async () => undefined);
+  it("offers the trial when signed in without Pro, and reads the account again after", async () => {
+    const startTrial = vi.fn(async () => undefined);
+    const refreshAccount = vi.fn(async () => undefined);
     const m = mount(
       (s) => <AccountScreen store={s} deps={fakeDeps()} onBack={() => undefined} />,
       { account: { signedIn: true, plan: "free" } },
-      { openAccountPage },
+      { startTrial, refreshAccount },
     );
     expect(m.frame()).toContain("Plan: Free");
+    expect(m.frame()).toContain("[ Start 14-day trial ]");
+    expect(refreshAccount).toHaveBeenCalled();
+    await m.press("\r", () => expect(startTrial).toHaveBeenCalled());
+    await vi.waitFor(() => expect(m.frame()).toContain("Opened the trial page"));
+    const before = refreshAccount.mock.calls.length;
+    await m.press("r", () => expect(refreshAccount.mock.calls.length).toBeGreaterThan(before));
+    m.store.set({ account: { signedIn: true, plan: "pro", trialDaysLeft: 14 } });
+    await vi.waitFor(() => expect(m.frame()).toContain("Plan: Pro, 14 days of trial left"));
+    expect(m.frame()).not.toContain("Start 14-day trial");
+    expect(m.frame()).toContain("[ Open account page ]");
+  });
+
+  it("opens the account page on a trial or Pro", async () => {
+    const openAccountPage = vi.fn(async () => undefined);
+    const m = mount(
+      (s) => <AccountScreen store={s} deps={fakeDeps()} onBack={() => undefined} />,
+      { account: { signedIn: true, plan: "pro", trialDaysLeft: 3 } },
+      { openAccountPage },
+    );
+    expect(m.frame()).toContain("Plan: Pro, 3 days of trial left");
+    expect(m.frame()).not.toContain("Start 14-day trial");
     await m.press("\r", () => expect(openAccountPage).toHaveBeenCalled());
   });
 
@@ -469,8 +683,8 @@ const never = <T,>(): Promise<T> => new Promise<T>(() => undefined);
 const SCREENS: { name: string; title: string; ready: string; node: () => ReactNode }[] = [
   {
     name: "access",
-    title: "Worker access",
-    ready: "What may background workers do?",
+    title: "Helper access",
+    ready: "What may background helpers do?",
     node: () => (
       <WorkerAccessScreen
         actions={fakeStore().actions}
@@ -482,7 +696,7 @@ const SCREENS: { name: string; title: string; ready: string; node: () => ReactNo
   },
   {
     name: "models",
-    title: "Worker models",
+    title: "Helper models",
     ready: "Codex",
     node: () => (
       <WorkerModelsScreen
@@ -605,7 +819,7 @@ describe("the screens inside a dialog", () => {
         onSaved={() => undefined}
         onFailed={() => undefined}
       />,
-      "Worker access",
+      "Helper access",
       100,
       30,
       hub,
@@ -624,7 +838,7 @@ describe("the screens inside a dialog", () => {
     const x = lines[y]?.indexOf("esc back") ?? 0;
     await hubReady(hub, "click", x, y);
     hub.dispatch(click(x, y));
-    await vi.waitFor(() => expect(m.frame()).toContain("What may background workers do?"), {
+    await vi.waitFor(() => expect(m.frame()).toContain("What may background helpers do?"), {
       timeout: 5000,
     });
     expect(onBack).not.toHaveBeenCalled();
@@ -640,7 +854,7 @@ describe("the screens inside a dialog", () => {
         onSaved={() => undefined}
         onFailed={() => undefined}
       />,
-      "Worker access",
+      "Helper access",
       100,
       30,
       hub,

@@ -1,0 +1,2 @@
+# Known violations. CI tolerates these and fails on anything new. Fix one, delete its line.
+# path<TAB>rule<TAB>source line

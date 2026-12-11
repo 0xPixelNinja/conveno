@@ -1,6 +1,6 @@
 /** Account: who is signed in, the plan, and signing in or out. */
 import { Box, Text } from "ink";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { AppState, Store } from "../contract.js";
 import { Buttons, DialogConfirm, useDialog, useKeys } from "../kit/index.js";
 import { useKit } from "../kit/util.js";
@@ -23,6 +23,37 @@ export function planText(a: NonNullable<AppState["account"]>): string {
   return plan ? plan[0]?.toUpperCase() + plan.slice(1) : "Free";
 }
 
+/**
+ * Signed in, not on Pro, and never subscribed: the 14-day trial can start. A returning customer
+ * gets no second trial (Checkout charges at once), so an ended plan does not offer one.
+ */
+export function canStartTrial(a: AppState["account"]): boolean {
+  return a?.signedIn === true && !/pro/i.test(a.plan ?? "") && !a.status;
+}
+
+/** Signed in and the Pro subscription has ended. */
+export function proEnded(a: AppState["account"]): boolean {
+  return a?.signedIn === true && !/pro/i.test(a.plan ?? "") && a.status === "canceled";
+}
+
+/** How often the account is read again while the person may be in the browser. */
+const WATCH_MS = 4_000;
+
+/**
+ * Read the account again when the screen opens, so a trial started in the browser shows up
+ * without a restart. While `watching`, keep reading it every few seconds.
+ */
+export function useAccountRefresh(store: Store, watching: boolean): void {
+  useEffect(() => {
+    void store.actions.refreshAccount();
+  }, [store]);
+  useEffect(() => {
+    if (!watching) return;
+    const id = setInterval(() => void store.actions.refreshAccount(), WATCH_MS);
+    return () => clearInterval(id);
+  }, [store, watching]);
+}
+
 export interface AccountProps {
   store: Store;
   deps: HomeDeps;
@@ -35,13 +66,23 @@ export function AccountScreen({ store, deps, onBack }: AccountProps) {
   const dialog = useDialog();
   const account = useStoreState(store).account;
   const [button, setButton] = useState("");
+  const [trialOpened, setTrialOpened] = useState(false);
   const [phase, setPhase] = useState<"idle" | "signing-in" | "signing-out">("idle");
   const [note, setNote] = useState<{ text: string; ok: boolean } | undefined>();
   const signedIn = account?.signedIn === true;
-  useKeys((_input, key) => key.escape && onBack(), { isActive: phase === "idle" });
+  const trial = canStartTrial(account);
+  useAccountRefresh(store, trial && trialOpened);
+  useKeys(
+    (input, key) => {
+      if (key.escape) onBack();
+      else if (input === "r") void store.actions.refreshAccount();
+    },
+    { isActive: phase === "idle" },
+  );
   const items = signedIn
     ? [
-        { id: "page", label: "Open account page" },
+        ...(trial ? [{ id: "trial", label: "Start 14-day trial" }] : []),
+        ...(trial ? [] : [{ id: "page", label: "Open account page" }]),
         { id: "out", label: "Sign out" },
         { id: "back", label: "Back" },
       ]
@@ -66,6 +107,19 @@ export function AccountScreen({ store, deps, onBack }: AccountProps) {
         />,
         { title: "Sign out", size: "small" },
       );
+      return;
+    }
+    if (id === "trial") {
+      try {
+        await store.actions.startTrial();
+        setTrialOpened(true);
+        setNote({
+          text: "Opened the trial page in your browser. Come back here when you're done.",
+          ok: true,
+        });
+      } catch (e) {
+        setNote({ text: reasonOf(e, "That did not work."), ok: false });
+      }
       return;
     }
     try {
@@ -110,12 +164,16 @@ export function AccountScreen({ store, deps, onBack }: AccountProps) {
         <>
           <Text {...k.ink}>You're signed in.</Text>
           <Quiet>{`Plan: ${planText(account)}`}</Quiet>
+          {trial ? (
+            <Quiet>Free links 2 computers. Try Pro free for 14 days to link more.</Quiet>
+          ) : null}
         </>
       ) : (
         <>
           <Text {...k.ink}>You're not signed in.</Text>
           <Quiet>
-            Conveno works without an account. Signing in lets your other computers join your team.
+            Conveno works without an account. Sign in to link 2 computers free, or try Pro free for
+            14 days to link more.
           </Quiet>
         </>
       )}
@@ -143,6 +201,7 @@ export function AccountScreen({ store, deps, onBack }: AccountProps) {
         keys={[
           { k: "←→", label: "move" },
           { k: "enter", label: "choose", run: () => void act(current) },
+          { k: "r", label: "refresh", run: () => void store.actions.refreshAccount() },
           { k: "esc", label: "back", run: onBack },
         ]}
         width={room.width}

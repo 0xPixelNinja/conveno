@@ -15,7 +15,7 @@ import { clientProof, daemonProof, newAuthNonce } from "@conveno/core";
 import { PROTOCOL_VERSION, RpcErrorCode } from "@conveno/protocol";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DaemonAlreadyRunningError } from "./lifecycle.js";
-import { DAEMON_VERSION, OFFLINE_GRACE_MS, startDaemon } from "./server.js";
+import { DAEMON_VERSION, KEEP_WITHOUT_MAIL_MS, startDaemon } from "./server.js";
 import { MIGRATIONS, Store } from "./store.js";
 import { bodyOf, type Harness, RawClient, register, startHarness } from "./test-utils.js";
 
@@ -96,16 +96,16 @@ describe("handshake and auth", () => {
 
   it("closes a connection that does not finish the handshake in time", async () => {
     await h.stop();
-    h = await startHarness({ authTimeoutMs: 150 });
+    h = await startHarness({ authTimeoutMs: 50 });
     const c = await h.client();
     await c.waitClosed();
   });
 
   it("keeps a connection that finished the handshake open past the handshake timeout", async () => {
     await h.stop();
-    h = await startHarness({ authTimeoutMs: 150 });
+    h = await startHarness({ authTimeoutMs: 50 });
     const c = await h.authed();
-    await new Promise((r) => setTimeout(r, 400));
+    await new Promise((r) => setTimeout(r, 100));
     expect(c.closed).toBe(false);
     expect((await c.call("session.list", {})).sessions).toEqual([]);
   });
@@ -176,6 +176,9 @@ describe("protocol errors", () => {
       ["ticket.create", { sessionId: sid }],
       ["owner.inbox", {}],
       ["session.forget", {}],
+      ["orchestrator.claim", { sessionId: sid }],
+      ["orchestrator.clear", {}],
+      ["permission.answer", { sessionId: sid, requestId: "abc", answer: "allow_once" }],
     ];
     for (const [m, p] of calls) {
       expect((await c.rpc(m, p)).error?.code, m).toBe(RpcErrorCode.MethodNotFound);
@@ -233,7 +236,7 @@ describe("sessions", () => {
     }
   });
 
-  it("shows a worker's model label in session.list", async () => {
+  it("shows a helper's model label in session.list", async () => {
     const c = await h.authed();
     const { session } = await register(c, { cli: "claude", model: "sonnet · high" });
     expect(session.model).toBe("sonnet · high");
@@ -241,7 +244,7 @@ describe("sessions", () => {
     expect(sessions.find((x) => x.id === session.id)?.model).toBe("sonnet · high");
   });
 
-  it("learns a worker's model label again from its heartbeat", async () => {
+  it("learns a helper's model label again from its heartbeat", async () => {
     const c = await h.authed();
     const { session } = await register(c, { cli: "claude" });
     expect(session.model).toBeUndefined();
@@ -272,7 +275,6 @@ describe("sessions", () => {
       cli: "opencode",
       cliVersion: "1.2.3",
       status: "idle",
-      isOrchestrator: false,
       deliveryTier: "inbox",
       spawned: false,
       spawnDepth: 0,
@@ -286,15 +288,15 @@ describe("sessions", () => {
     expect((await register(c)).session.deliveryTier).toBe("next_turn");
   });
 
-  it("stores spawned and shows it in the list, with spawnedBy left unset for a person's spawn", async () => {
+  it("stores spawned and shows it in the list, with startedBy left unset for a person's spawn", async () => {
     const c = await h.authed();
-    const { session } = await register(c, { name: "worker-a", spawned: true });
+    const { session } = await register(c, { name: "helper-a", spawned: true });
     expect(session).toMatchObject({ spawned: true, spawnDepth: 0 });
-    expect(session.spawnedBy).toBeUndefined();
+    expect(session.startedBy).toBeUndefined();
     const listed = (await c.call("session.list", {})) as {
       sessions: { name: string; spawned: boolean }[];
     };
-    expect(listed.sessions.find((s) => s.name === "worker-a")?.spawned).toBe(true);
+    expect(listed.sessions.find((s) => s.name === "helper-a")?.spawned).toBe(true);
     expect((await register(c)).session.spawned).toBe(false);
   });
 
@@ -694,35 +696,34 @@ describe("session.remove", () => {
     );
   });
 
-  it("clears the lead role when the removed session held it", async () => {
-    const watcher = await h.authed();
-    const actor = await h.authed();
-    const w = (await register(watcher)).session;
-    await watcher.call("events.subscribe", { sessionId: w.id });
-    const x = (await register(actor)).session;
-    await actor.call("orchestrator.claim", { sessionId: x.id });
-    await actor.call("session.remove", { sessionId: x.id });
-    expect((await watcher.call("session.list", {})).sessions.map((s) => s.isOrchestrator)).toEqual([
-      false,
-    ]);
-    await vi.waitFor(() =>
-      expect(
-        watcher.events.some(
-          (e) =>
-            e.event === "orchestrator.changed" &&
-            e.data.orchestrator === null &&
-            e.data.previous === x.id,
-        ),
-      ).toBe(true),
-    );
-  });
-
   it("answers NotFound for a session that is not there", async () => {
     const c = await h.authed();
     const x = (await register(c)).session;
     await c.call("session.remove", { sessionId: x.id });
     const again = await c.rpc("session.remove", { sessionId: x.id });
     expect(again.error?.code).toBe(RpcErrorCode.NotFound);
+  });
+
+  it("gives a window that comes back its name again, even a renamed one", async () => {
+    const c = await h.authed();
+    const x = (await register(c, { pid: 4242 })).session;
+    await c.call("session.rename", { sessionId: x.id, name: "api-fix" });
+    await c.call("session.remove", { sessionId: x.id });
+    const back = (await register(c, { pid: 4242 })).session;
+    expect(back.id).not.toBe(x.id);
+    expect(back.name).toBe("api-fix");
+  });
+
+  it("keeps the name only for the same process, and only if it is free", async () => {
+    const c = await h.authed();
+    const x = (await register(c, { pid: 4242 })).session;
+    await c.call("session.rename", { sessionId: x.id, name: "api-fix" });
+    await c.call("session.remove", { sessionId: x.id });
+    const other = (await register(c, { pid: 5151 })).session;
+    expect(other.name).not.toBe("api-fix");
+    await c.call("session.rename", { sessionId: other.id, name: "api-fix" });
+    const back = (await register(c, { pid: 4242 })).session;
+    expect(back.name).not.toBe("api-fix");
   });
 
   it("lets a window that is still open register again", async () => {
@@ -735,89 +736,14 @@ describe("session.remove", () => {
   });
 });
 
-describe("orchestrator", () => {
-  it("claims the role, flags the session and sends a granted system message", async () => {
+describe("role names", () => {
+  it("delivers a handoff message by name with its body", async () => {
     const c = await h.authed();
-    const a = (await register(c)).session;
-    expect(await c.call("orchestrator.claim", { sessionId: a.id })).toEqual({
-      orchestrator: a.id,
-      previous: null,
-    });
-    const listed = (await c.call("session.list", {})).sessions[0];
-    expect(listed?.isOrchestrator).toBe(true);
-    const inbox = await c.call("message.inbox", { sessionId: a.id });
-    expect(inbox.messages).toHaveLength(1);
-    expect(inbox.messages[0]).toMatchObject({
-      kind: "system",
-      body: { event: "orchestrator.granted" },
-    });
-    expect(inbox.messages[0]?.fromName).toBeUndefined();
-  });
-
-  it("hands over: new holder granted, previous holder revoked, exactly one holder", async () => {
-    const c = await h.authed();
-    const a = (await register(c)).session;
-    const b = (await register(c)).session;
-    await c.call("orchestrator.claim", { sessionId: a.id });
-    const r = await c.call("orchestrator.claim", { sessionId: b.id });
-    expect(r).toEqual({ orchestrator: b.id, previous: a.id });
-    const flags = (await c.call("session.list", {})).sessions.map((s) => s.isOrchestrator);
-    expect(flags).toEqual([false, true]);
-    const aMsgs = (await c.call("message.inbox", { sessionId: a.id, unreadOnly: false })).messages;
-    expect(aMsgs.map((m) => bodyOf(m).event)).toEqual([
-      "orchestrator.granted",
-      "orchestrator.revoked",
-    ]);
-    expect(bodyOf(aMsgs[1]).detail).toContain(b.name);
-    const bMsgs = (await c.call("message.inbox", { sessionId: b.id })).messages;
-    expect(bMsgs).toHaveLength(1);
-    expect(bodyOf(bMsgs[0]).detail).toContain(a.name);
-  });
-
-  it("claiming while already the holder changes nothing", async () => {
-    const c = await h.authed();
-    const a = (await register(c)).session;
-    await c.call("orchestrator.claim", { sessionId: a.id });
-    await c.call("message.inbox", { sessionId: a.id });
-    expect(await c.call("orchestrator.claim", { sessionId: a.id })).toEqual({
-      orchestrator: a.id,
-      previous: null,
-    });
-    expect((await c.call("message.inbox", { sessionId: a.id })).messages).toEqual([]);
-  });
-
-  it("routes messages to orchestrator to whoever holds the role", async () => {
-    const c = await h.authed();
-    const a = (await register(c)).session;
-    const b = (await register(c)).session;
+    const a = (await register(c, { name: "planner" })).session;
     const s = (await register(c)).session;
-    await c.call("orchestrator.claim", { sessionId: a.id });
-    const first = await c.call("message.send", text("orchestrator", s.id, "one"));
-    expect(first.deliveredTo).toEqual({ id: a.id, name: a.name });
-    await c.call("orchestrator.claim", { sessionId: b.id });
-    const second = await c.call("message.send", text("orchestrator", s.id, "two"));
-    expect(second.deliveredTo.id).toBe(b.id);
-    expect(second.message.to).toBe("orchestrator");
-  });
-
-  it("routes messages to lead like orchestrator", async () => {
-    const c = await h.authed();
-    const a = (await register(c)).session;
-    const s = (await register(c)).session;
-    await c.call("orchestrator.claim", { sessionId: a.id });
-    const sent = await c.call("message.send", text("lead", s.id, "hi"));
-    expect(sent.deliveredTo.id).toBe(a.id);
-    expect(sent.message.to).toBe("lead");
-  });
-
-  it("delivers a handoff message with its body formatted", async () => {
-    const c = await h.authed();
-    const a = (await register(c)).session;
-    const s = (await register(c)).session;
-    await c.call("orchestrator.claim", { sessionId: a.id });
     const sent = await c.call("message.send", {
       sessionId: s.id,
-      to: "lead",
+      to: "planner",
       kind: "handoff",
       body: { goal: "ship", state: "half done", nextSteps: ["test"], filesTouched: ["a.ts"] },
     } as never);
@@ -825,87 +751,45 @@ describe("orchestrator", () => {
     expect(sent.deliveredTo.id).toBe(a.id);
   });
 
-  it("fails with NotFound and the documented text when nobody holds the role", async () => {
+  it("treats lead and orchestrator as unknown names, even from a helper", async () => {
     const c = await h.authed();
-    const s = (await register(c)).session;
-    const r = await c.rpc("message.send", text("orchestrator", s.id));
-    expect(r.error?.code).toBe(RpcErrorCode.NotFound);
-    expect(r.error?.message).toBe(
-      "No session holds the orchestrator role. Run orchestrate in the session you want to use.",
-    );
+    const main = (await register(c, { name: "main", hostPid: 50 })).session;
+    const helper = (
+      await register(c, {
+        name: "helper",
+        hostPid: 60,
+        spawned: true,
+        startedBy: main.id,
+        acp: true,
+      })
+    ).session;
+    for (const to of ["lead", "orchestrator"]) {
+      const r = await c.rpc("message.send", text(to, helper.id));
+      expect(r.error?.message, to).toBe(
+        `No session named "${to}". Run list_sessions to see who is available.`,
+      );
+    }
+    const r = await c.rpc("message.send", text("@reports-to", helper.id));
+    expect(r.error?.code).toBe(RpcErrorCode.InvalidParams);
+    expect(await c.call("message.inbox", { sessionId: main.id })).toMatchObject({ messages: [] });
   });
 
-  it("vacates the role when the holder unregisters, with no automatic pass", async () => {
+  it("shows a helper's starter by id and name", async () => {
     const c = await h.authed();
-    const a = (await register(c)).session;
-    const b = (await register(c)).session;
-    await c.call("orchestrator.claim", { sessionId: a.id });
-    await c.call("session.unregister", { sessionId: a.id });
-    const r = await c.rpc("message.send", text("orchestrator", b.id));
-    expect(r.error?.code).toBe(RpcErrorCode.NotFound);
-    expect(await c.call("orchestrator.claim", { sessionId: b.id })).toEqual({
-      orchestrator: b.id,
-      previous: null,
-    });
-  });
-
-  it("rejects a claim from an unknown or offline session", async () => {
-    const c = await h.authed();
-    expect(
-      (await c.rpc("orchestrator.claim", { sessionId: "01J0000000000000000000000A" })).error?.code,
-    ).toBe(RpcErrorCode.NotFound);
-    const a = (await register(c)).session;
-    await c.call("session.unregister", { sessionId: a.id });
-    expect((await c.rpc("orchestrator.claim", { sessionId: a.id })).error?.code).toBe(
-      RpcErrorCode.NotFound,
-    );
-  });
-});
-
-describe("preferred lead", () => {
-  const save = (leadCli: string) =>
-    writeFileSync(join(h.dir, "settings.json"), JSON.stringify({ leadCli }));
-
-  it("makes a session of the saved CLI the lead when nobody leads, with the usual notice", async () => {
-    save("codex");
-    const c = await h.authed();
-    const other = (await register(c)).session;
-    expect(other.isOrchestrator).toBe(false);
-    const a = (await register(c, { cli: "codex" })).session;
-    expect(a.isOrchestrator).toBe(true);
-    const inbox = await c.call("message.inbox", { sessionId: a.id });
-    expect(bodyOf(inbox.messages[0]).event).toBe("orchestrator.granted");
-  });
-
-  it("leaves an online lead alone", async () => {
-    save("codex");
-    const c = await h.authed();
-    const a = (await register(c)).session;
-    await c.call("orchestrator.claim", { sessionId: a.id });
-    const b = (await register(c, { cli: "codex" })).session;
-    expect(b.isOrchestrator).toBe(false);
-    const list = (await c.call("session.list", {})).sessions;
-    expect(list.find((s) => s.id === a.id)?.isOrchestrator).toBe(true);
-  });
-
-  it("does nothing for another CLI or with no saved choice, and reads the file at register time", async () => {
-    const c = await h.authed();
-    expect((await register(c, { cli: "codex" })).session.isOrchestrator).toBe(false);
-    save("codex");
-    expect((await register(c, { cli: "claude" })).session.isOrchestrator).toBe(false);
-    const again = (await register(c, { cli: "codex" })).session;
-    expect(again.isOrchestrator).toBe(true);
-  });
-});
-
-describe("preferred lead outside the chosen tools", () => {
-  it("does not lead when its tool is not among the chosen ones", async () => {
-    writeFileSync(
-      join(h.dir, "settings.json"),
-      JSON.stringify({ leadCli: "codex", tools: ["claude"] }),
-    );
-    const c = await h.authed();
-    expect((await register(c, { cli: "codex" })).session.isOrchestrator).toBe(false);
+    const main = (await register(c, { name: "main", hostPid: 50 })).session;
+    const helper = (
+      await register(c, {
+        name: "helper",
+        hostPid: 60,
+        spawned: true,
+        startedBy: main.id,
+        acp: true,
+      })
+    ).session;
+    expect(helper).toMatchObject({ helper: true, startedBy: main.id, startedByName: "main" });
+    expect(main.helper).toBeUndefined();
+    const listed = (await c.call("session.list", {})).sessions.find((s) => s.id === helper.id);
+    expect(listed).toMatchObject({ helper: true, startedBy: main.id, startedByName: "main" });
   });
 });
 
@@ -915,7 +799,7 @@ describe("messages", () => {
     const a = (await register(c, { name: "alpha", cli: "codex" })).session;
     const b = (await register(c, { name: "beta" })).session;
     const byName = await c.call("message.send", text("beta", a.id, "hello", { urgent: true }));
-    expect(byName.deliveredTo).toEqual({ id: b.id, name: "beta" });
+    expect(byName.deliveredTo).toEqual({ id: b.id, name: "beta", presence: "here" });
     // No listener waits for beta, so the message waits for its next turn.
     expect(byName.delivery).toBe("next_turn");
     expect(byName.message).toMatchObject({
@@ -979,25 +863,111 @@ describe("messages", () => {
     expect(bad.error?.message).toContain("01HZZZZZZZZZZZZZZZZZZZZZZZ");
   });
 
-  it("gives unknown, offline and missing recipients the documented errors", async () => {
+  describe("a session on another computer that cannot be reached", () => {
+    const stand = (u: unknown) =>
+      h.daemon.testRelay.set({
+        resolveRemote: () => undefined,
+        unreachable: () => u as never,
+        stop: () => undefined,
+      });
+
+    it("says the relay is down, naming the computer", async () => {
+      const c = await h.authed();
+      const a = (await register(c)).session;
+      stand({ why: "relay_down", computer: "desktop" });
+      const r = await c.rpc("message.send", text("desktop:api", a.id));
+      expect(r.error?.code).toBe(RpcErrorCode.NotFound);
+      expect(r.error?.message).toBe(
+        "Can't reach desktop right now, so the message wasn't sent. Try again when it's back online.",
+      );
+      expect((r.error?.data as { reason?: string } | undefined)?.reason).toBe("relay_offline");
+    });
+
+    it("says the computer is offline when the relay is up", async () => {
+      const c = await h.authed();
+      const a = (await register(c)).session;
+      stand({ why: "offline", computer: "desktop" });
+      const r = await c.rpc("message.send", text("desktop:api", a.id));
+      expect(r.error?.message).toBe("desktop is offline, so the message wasn't sent.");
+      expect((r.error?.data as { reason?: string } | undefined)?.reason).toBe("computer_offline");
+    });
+
+    it("says no linked computer has that name", async () => {
+      const c = await h.authed();
+      const a = (await register(c)).session;
+      stand({ why: "unknown", prefix: "laptop" });
+      const r = await c.rpc("message.send", text("laptop:api", a.id));
+      expect(r.error?.message).toBe(
+        'No linked computer is named "laptop". Run list_sessions to see who is available.',
+      );
+      expect((r.error?.data as { reason?: string } | undefined)?.reason).toBe("no_such_device");
+    });
+
+    it("keeps the plain not-found error for a local name and for an online computer", async () => {
+      const c = await h.authed();
+      const a = (await register(c)).session;
+      stand(undefined);
+      for (const to of ["ghost", "desktop:api"]) {
+        const r = await c.rpc("message.send", text(to, a.id));
+        expect(r.error?.message).toBe(
+          `No session named "${to}". Run list_sessions to see who is available.`,
+        );
+      }
+    });
+
+    it("does not touch a local session", async () => {
+      const c = await h.authed();
+      const a = (await register(c)).session;
+      const b = (await register(c, { name: "beta" })).session;
+      stand({ why: "relay_down", computer: "desktop" });
+      const ok = await c.call("message.send", text("beta", a.id));
+      expect(ok.deliveredTo.id).toBe(b.id);
+    });
+  });
+
+  it("sends to a tool's name when one other live session runs it, else lists them", async () => {
     const c = await h.authed();
     const a = (await register(c)).session;
-    const b = (await register(c, { name: "beta" })).session;
+    const cx = (await register(c, { cli: "codex", name: "codex@api-1", hostPid: 7101 })).session;
+    const ok = await c.call("message.send", text("Codex", a.id));
+    expect(ok.deliveredTo.id).toBe(cx.id);
+    // Itself does not count, and no other Claude Code window means the plain error.
+    const none = await c.rpc("message.send", text("claude", a.id));
+    expect(none.error?.message).toContain('No session named "claude"');
+    await register(c, { name: "claude@b-2", hostPid: 7102 });
+    await register(c, { name: "claude@c-3", hostPid: 7103 });
+    const two = await c.rpc("message.send", text("claude code", a.id));
+    expect(two.error?.message).toBe(
+      "There are 2 Claude Code windows: claude@b-2, claude@c-3. Pick one.",
+    );
+  });
+
+  it("gives unknown and ended recipients the documented errors, and keeps mail for offline ones", async () => {
+    const c = await h.authed();
+    const a = (await register(c)).session;
+    const b = (await register(c, { name: "beta", hostPid: 7001 })).session;
     const unknown = await c.rpc("message.send", text("ghost", a.id));
     expect(unknown.error?.code).toBe(RpcErrorCode.NotFound);
     expect(unknown.error?.message).toBe(
       'No session named "ghost". Run list_sessions to see who is available.',
     );
-    await c.call("session.unregister", { sessionId: b.id });
-    const offline = await c.rpc("message.send", text("beta", a.id));
-    expect(offline.error?.message).toBe(
-      'Session "beta" is offline. Run list_sessions to see who is available.',
+    // Its window closed: the message is kept for when it is resumed.
+    h.dead.add(7001);
+    h.daemon.sweep();
+    const offline = await c.call("message.send", text("beta", a.id));
+    expect(offline.deliveredTo).toEqual({ id: b.id, name: "beta", presence: "offline" });
+    // A background helper that ended for good: refused.
+    const w = (await register(c, { name: "worker", acp: true })).session;
+    await c.call("session.unregister", { sessionId: w.id });
+    const gone = await c.rpc("message.send", text("worker", a.id));
+    expect(gone.error?.message).toBe(
+      'Session "worker" has ended. Run list_sessions to see who is available.',
     );
-    const byId = await c.rpc("message.send", text(b.id, a.id));
+    const byId = await c.rpc("message.send", text(w.id, a.id));
     expect(byId.error?.code).toBe(RpcErrorCode.NotFound);
   });
 
-  it("refuses to send from an offline or unknown session", async () => {
+  it("refuses to send from an ended or unknown session", async () => {
     const c = await h.authed();
     const a = (await register(c)).session;
     const b = (await register(c)).session;
@@ -1153,31 +1123,32 @@ describe("messages", () => {
 });
 
 describe("events", () => {
-  it("sends session, orchestrator and message notifications to subscribers", async () => {
+  it("sends session and message notifications to subscribers", async () => {
     const watcher = await h.authed();
     const actor = await h.authed();
     const w = (await register(watcher)).session;
     const sub = await watcher.call("events.subscribe", { sessionId: w.id });
-    expect(sub.subscribed).toEqual(["message.received", "session.updated", "orchestrator.changed"]);
+    expect(sub.subscribed).toEqual([
+      "message.received",
+      "session.updated",
+      "needs.answered",
+      "message.state",
+    ]);
     const x = (await register(actor)).session;
     await actor.call("message.send", text(w.name, x.id, "ping"));
-    await actor.call("orchestrator.claim", { sessionId: x.id });
     await actor.call("session.rename", { sessionId: x.id, name: "renamed" });
     await actor.call("session.unregister", { sessionId: x.id });
-    // registered, message, orchestrator granted msg to x (not w), changed, updated(x), updated(rename), unregistered...
-    await watcher.waitForEvents(6);
+    // registered, message, updated(rename), unregistered.
+    await watcher.waitForEvents(4);
     const evs = watcher.events;
     expect(evs[0]).toMatchObject({ event: "session.updated", data: { change: "registered" } });
     expect(evs[1]).toMatchObject({
       event: "message.received",
       data: { message: { body: { text: "ping" } } },
     });
-    const names = evs.map((e) => e.event);
-    expect(names).toContain("orchestrator.changed");
     expect(evs.some((e) => e.event === "session.updated" && e.data.change === "unregistered")).toBe(
       true,
     );
-    // The orchestrator.granted system message went to x, not to the watcher.
     expect(
       evs.some((e) => e.event === "message.received" && e.data.message.kind === "system"),
     ).toBe(false);
@@ -1245,17 +1216,35 @@ describe("concurrent clients", () => {
 });
 
 describe("liveness", () => {
-  it("marks a session offline 45 s after its last heartbeat", async () => {
+  it("marks a session away 45 s after its last heartbeat, and changes nothing else", async () => {
     const c = await h.authed();
     const { session } = await register(c);
     h.clock.ms += 44_000;
     h.daemon.sweep();
-    expect((await c.call("session.list", {})).sessions).toHaveLength(1);
+    expect((await c.call("session.list", {})).sessions[0]?.awaySince).toBeUndefined();
     h.clock.ms += 1_000;
     h.daemon.sweep();
-    expect((await c.call("session.list", {})).sessions).toHaveLength(0);
-    // Still stored for the grace: a heartbeat brings it back while its host runs.
+    const [away] = (await c.call("session.list", {})).sessions;
+    expect(away?.id).toBe(session.id);
+    expect(away?.awaySince).toBeDefined();
+    expect(away?.status).toBe("idle");
+    // A heartbeat brings it back.
     expect((await c.call("session.heartbeat", { sessionId: session.id })).lastSeenAt).toBeDefined();
+    expect((await c.call("session.list", {})).sessions[0]?.awaySince).toBeUndefined();
+  });
+
+  it("closes a session away for 10 minutes while its host lives, and keeps it", async () => {
+    const c = await h.authed();
+    const { session } = await register(c, { hostPid: 5100 });
+    h.clock.ms += 45_000;
+    h.daemon.sweep();
+    h.clock.ms += 10 * 60_000;
+    h.daemon.sweep();
+    expect((await c.call("session.list", {})).sessions).toHaveLength(0);
+    const all = (await c.call("session.list", { includeOffline: true })).sessions;
+    expect(all.map((s) => [s.id, s.status])).toEqual([[session.id, "offline"]]);
+    // Its host still runs, so a heartbeat brings it back with the same id.
+    await c.call("session.heartbeat", { sessionId: session.id });
     expect((await c.call("session.list", {})).sessions.map((s) => s.id)).toEqual([session.id]);
   });
 
@@ -1281,71 +1270,70 @@ describe("liveness", () => {
     expect(online.map((s) => s.id)).toEqual([other.session.id]);
   });
 
-  it("frees the name of an offline session and vacates the orchestrator role", async () => {
+  it("keeps a closed session and queues messages for it", async () => {
     const c = await h.authed();
-    const a = (await register(c, { hostPid: 5001 })).session;
+    const a = (await register(c, { name: "alpha", hostPid: 5001 })).session;
     const b = (await register(c)).session;
-    await c.call("orchestrator.claim", { sessionId: a.id });
     h.dead.add(5001);
     h.daemon.sweep();
-    const err = await c.rpc("message.send", text("orchestrator", b.id));
-    expect(err.error?.message).toContain("No session holds the orchestrator role");
+    const queued = await c.call("message.send", text("alpha", b.id));
+    expect(queued.deliveredTo).toMatchObject({ id: a.id, presence: "offline" });
+    // A new window in its folder is a session of its own.
     const again = await register(c, { hostPid: 5003 });
-    expect(again.session.name).toBe(a.name);
-    const offline = await c.rpc("message.send", text(a.id, b.id));
-    expect(offline.error?.code).toBe(RpcErrorCode.NotFound);
+    expect(again.session.id).not.toBe(a.id);
+    const byId = await c.call("message.send", text(a.id, b.id));
+    expect(byId.deliveredTo.id).toBe(a.id);
   });
 
-  it("emits session.updated offline and orchestrator.changed", async () => {
+  it("emits only session.updated offline when a session's host dies", async () => {
     const w = await h.authed();
     const ws = (await register(w)).session;
     await w.call("events.subscribe", { sessionId: ws.id });
     const c = await h.authed();
-    const a = (await register(c, { hostPid: 5001 })).session;
-    await c.call("orchestrator.claim", { sessionId: a.id });
-    // Events for w travel on its own socket, so the claim's events can still be in flight here
-    // (seen on Windows). A reply on w arrives after every event written to it before the reply.
+    await register(c, { hostPid: 5001 });
     await w.call("session.list", {});
     const before = w.events.length;
     h.dead.add(5001);
     h.daemon.sweep();
-    await w.waitForEvents(before + 2);
+    await w.waitForEvents(before + 1);
+    await w.call("session.list", {});
     const tail = w.events.slice(before);
-    expect(tail.map((e) => e.event).sort()).toEqual(["orchestrator.changed", "session.updated"]);
-    const changed = tail.find((e) => e.event === "orchestrator.changed");
-    expect(changed?.data).toEqual({ orchestrator: null, previous: a.id });
+    expect(tail.map((e) => e.event)).toEqual(["session.updated"]);
   });
 
-  it("brings an offline session back on heartbeat when its host lives and its name is free", async () => {
-    const c = await h.authed();
-    const a = (await register(c, { hostPid: 5001 })).session;
-    h.clock.ms += 60_000;
-    h.daemon.sweep();
-    expect((await c.call("session.list", {})).sessions).toHaveLength(0);
-    await c.call("session.heartbeat", { sessionId: a.id });
-    expect((await c.call("session.list", {})).sessions.map((s) => s.id)).toEqual([a.id]);
-  });
-
-  it("refuses to revive a session whose name was taken or whose host died", async () => {
+  it("brings an away session back on heartbeat, renaming it if its name was taken", async () => {
     const c = await h.authed();
     const a = (await register(c, { name: "alpha", hostPid: 5001 })).session;
-    h.clock.ms += 60_000;
+    h.clock.ms += 45_000;
     h.daemon.sweep();
+    h.clock.ms += 10 * 60_000;
+    h.daemon.sweep();
+    expect((await c.call("session.list", {})).sessions).toHaveLength(0);
     await register(c, { name: "alpha" });
-    expect((await c.rpc("session.heartbeat", { sessionId: a.id })).error?.code).toBe(
-      RpcErrorCode.NotFound,
-    );
+    await c.call("session.heartbeat", { sessionId: a.id });
+    const back = (await c.call("session.list", {})).sessions.find((s) => s.id === a.id);
+    expect(back?.name).not.toBe("alpha");
   });
 
-  it("removes an offline session after the grace, with its messages, and keeps the others", async () => {
+  it("refuses to revive a session whose host died", async () => {
+    const c = await h.authed();
+    const a = (await register(c, { name: "alpha", hostPid: 5001 })).session;
+    h.dead.add(5001);
+    h.daemon.sweep();
+    const r = await c.rpc("session.heartbeat", { sessionId: a.id });
+    expect(r.error?.code).toBe(RpcErrorCode.NotFound);
+    expect((r.error?.data as { reason?: string } | undefined)?.reason).toBe("session_offline");
+  });
+
+  it("keeps a closed session without mail for 24 hours, then removes it", async () => {
     const c = await h.authed();
     const a = (await register(c)).session;
     const b = (await register(c, { name: "keeper" })).session;
-    const d = (await register(c, { name: "gone" })).session;
-    await c.call("message.send", text("gone", a.id, "to gone"));
+    const d = (await register(c, { name: "gone", hostPid: 5200 })).session;
     await c.call("message.send", text("keeper", a.id, "to keeper"));
-    await c.call("session.unregister", { sessionId: d.id });
-    h.clock.ms += OFFLINE_GRACE_MS - 1_000;
+    h.dead.add(5200);
+    h.daemon.sweep();
+    h.clock.ms += KEEP_WITHOUT_MAIL_MS - 1_000;
     await c.call("session.heartbeat", { sessionId: a.id });
     await c.call("session.heartbeat", { sessionId: b.id });
     h.daemon.sweep();
@@ -1354,7 +1342,9 @@ describe("liveness", () => {
     await c.call("session.heartbeat", { sessionId: a.id });
     await c.call("session.heartbeat", { sessionId: b.id });
     h.daemon.sweep();
-    const names = (await c.call("session.list", {})).sessions.map((s) => s.name);
+    const names = (await c.call("session.list", { includeOffline: true })).sessions.map(
+      (s) => s.name,
+    );
     expect(names).not.toContain("gone");
     expect(names).toContain("keeper");
     const mine = await c.call("message.inbox", { sessionId: b.id });
@@ -1370,8 +1360,9 @@ describe("liveness", () => {
     const c = await h.authed();
     await register(c, { hostPid: 6001 });
     h.dead.add(6001);
-    await new Promise((r) => setTimeout(r, 120));
-    expect((await c.call("session.list", {})).sessions).toHaveLength(0);
+    await vi.waitFor(async () =>
+      expect((await c.call("session.list", {})).sessions).toHaveLength(0),
+    );
   });
 });
 
@@ -1397,6 +1388,28 @@ describe("idle exit", () => {
     await expect(RawClient.connect(h.socketPath)).rejects.toThrow();
   });
 
+  it("does not exit while the app is connected, and does once it closes", async () => {
+    await h.stop();
+    let exited = 0;
+    h = await startHarness({ idleExitMs: 60_000, onIdleExit: () => exited++ });
+    // The app follows every event; a short command does not subscribe.
+    const app = await h.authed();
+    await app.call("events.subscribe", {});
+    const command = await h.authed();
+    await command.call("session.list", {});
+    for (let i = 0; i < 3; i++) {
+      h.clock.ms += 61_000;
+      h.daemon.sweep();
+    }
+    expect(exited).toBe(0);
+    app.close();
+    await new Promise((r) => setTimeout(r, 50));
+    h.clock.ms += 61_000;
+    h.daemon.sweep();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(exited).toBe(1);
+  });
+
   it("does not exit while a session is online", async () => {
     await h.stop();
     let exited = 0;
@@ -1413,11 +1426,10 @@ describe("idle exit", () => {
 });
 
 describe("persistence", () => {
-  it("keeps sessions, messages, mailbox state, orchestrator and device id across a restart", async () => {
+  it("keeps sessions, messages, mailbox state and device id across a restart", async () => {
     const c = await h.authed();
     const a = (await register(c, { name: "alpha" })).session;
     const b = (await register(c, { name: "beta" })).session;
-    await c.call("orchestrator.claim", { sessionId: b.id });
     await c.call("message.send", text("beta", a.id, "read me"));
     await c.call("message.send", text("beta", a.id, "inject me"));
     await c.call("message.send", text("beta", a.id, "leave me"));
@@ -1429,18 +1441,15 @@ describe("persistence", () => {
     await h.restart();
     const d = await h.authed();
     const sessions = (await d.call("session.list", {})).sessions;
-    expect(sessions.map((s) => [s.name, s.isOrchestrator])).toEqual([
-      ["alpha", false],
-      ["beta", true],
-    ]);
+    expect(sessions.map((s) => s.name)).toEqual(["alpha", "beta"]);
     expect(sessions[0]?.deviceId).toBe(deviceId);
     const rest = await d.call("message.inbox", { sessionId: b.id });
-    // "read me" was delivered by the hook, so it is no longer unread.
-    expect(rest.messages.map((m) => bodyOf(m).text)).toEqual(["inject me", "leave me"]);
+    // "read me" was read and "inject me" was delivered by the hook: neither is unread.
+    expect(rest.messages.map((m) => bodyOf(m).text)).toEqual(["leave me"]);
     const all = await d.call("message.inbox", { sessionId: b.id, unreadOnly: false });
-    expect(all.messages).toHaveLength(4);
-    // Messages still route to the persisted holder, and new messages queue after a restart.
-    const sent = await d.call("message.send", text("orchestrator", a.id, "after"));
+    expect(all.messages).toHaveLength(3);
+    // New messages queue after a restart.
+    const sent = await d.call("message.send", text("beta", a.id, "after"));
     expect(sent.deliveredTo.id).toBe(b.id);
   });
 
@@ -1456,7 +1465,7 @@ describe("persistence", () => {
     await d.call("session.heartbeat", { sessionId: a.id });
     h.clock.ms += 60_000;
     h.daemon.sweep();
-    expect((await d.call("session.list", {})).sessions).toHaveLength(0);
+    expect((await d.call("session.list", {})).sessions[0]?.awaySince).toBeDefined();
   });
 
   it("applies migrations once and survives reopening the database", async () => {
@@ -1636,14 +1645,26 @@ describe("daemon.shutdown", () => {
 });
 
 describe("store migrations", () => {
+  /**
+   * A database an older version left, at its first `upTo` migrations. Written without syncing to
+   * disk (a per-connection setting), which made the setup take seconds under load.
+   */
+  function oldDatabase(path: string, upTo: number): DatabaseSync {
+    const db = new DatabaseSync(path);
+    db.exec("PRAGMA journal_mode = MEMORY; PRAGMA synchronous = OFF");
+    db.exec("CREATE TABLE migrations (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL)");
+    for (const m of MIGRATIONS.slice(0, upTo)) {
+      db.exec(m.sql);
+      db.prepare("INSERT INTO migrations (name, applied_at) VALUES (?, 'then')").run(m.name);
+    }
+    return db;
+  }
+
   it("keeps host_pid and adds a one-entry hostPids chain from it", () => {
     const dir = mkdtempSync(join(tmpdir(), "convenod-mig-"));
     const path = join(dir, "conveno.db");
     try {
-      const old = new DatabaseSync(path);
-      old.exec(MIGRATIONS[0]?.sql ?? "");
-      old.exec("CREATE TABLE migrations (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL)");
-      old.prepare("INSERT INTO migrations (name, applied_at) VALUES ('001_initial', 'then')").run();
+      const old = oldDatabase(path, 1);
       old
         .prepare(
           `INSERT INTO sessions (id, name, cli, device_id, cwd, host_pid, status, delivery_tier, spawn_depth, started_at, last_seen_at)
@@ -1663,16 +1684,168 @@ describe("store migrations", () => {
     }
   });
 
+  it("opens a database at 011 with the lead's leftovers, and every entry parses", () => {
+    const dir = mkdtempSync(join(tmpdir(), "convenod-mig-"));
+    const path = join(dir, "conveno.db");
+    const M = (id: string, json: Record<string, unknown>) => ({
+      id,
+      json: JSON.stringify({ id, urgent: false, createdAt: "2026-11-27T09:00:00.000Z", ...json }),
+    });
+    const A = "01J000000000000000000000AA";
+    const B = "01J000000000000000000000BB";
+    const W = "01J000000000000000000000CC";
+    const ZERO = "0".repeat(26);
+    try {
+      const old = oldDatabase(path, 11);
+      const row = old.prepare(
+        `INSERT INTO sessions (id, name, cli, device_id, cwd, status, delivery_tier, spawned_by, spawn_depth, started_at, last_seen_at, reports_to, spawned_as_lead)
+         VALUES (?, ?, 'claude', 'D1', '/w', 'idle', ?, ?, 0, 't', 't', ?, ?)`,
+      );
+      row.run(A, "main", "next_turn", null, null, 0);
+      row.run(B, "peer", "next_turn", null, null, 0);
+      row.run(W, "w1", "acp", A, A, 1);
+      old.prepare("UPDATE orchestrator SET session_id = ?, epoch = 3 WHERE slot = 1").run(A);
+      old.prepare("INSERT INTO open_tasks (session_id, json) VALUES (?, '[]')").run(W);
+      const put = (box: string, m: { id: string; json: string }) => {
+        old.prepare("INSERT INTO messages (id, json) VALUES (?, ?)").run(m.id, m.json);
+        old
+          .prepare(
+            "INSERT INTO mailbox (session_id, message_id, state, queued_at) VALUES (?, ?, 'queued', 't')",
+          )
+          .run(box, m.id);
+      };
+      const text = (t: string) => ({ kind: "text", body: { text: t } });
+      put(
+        A,
+        M("01J00000000000000000000M01", {
+          from: B,
+          to: "lead",
+          ...text("to the lead"),
+          fromLead: false,
+        }),
+      );
+      put(
+        A,
+        M("01J00000000000000000000M02", { from: W, to: "@reports-to", ...text("to my starter") }),
+      );
+      put(
+        A,
+        M("01J00000000000000000000M03", {
+          from: W,
+          to: A,
+          ...text("Result."),
+          result: { task: "01J00000000000000000000M09", title: "t", outcome: "completed" },
+        }),
+      );
+      put(
+        A,
+        M("01J00000000000000000000M04", {
+          from: ZERO,
+          to: A,
+          kind: "system",
+          body: { event: "orchestrator.granted", detail: "x" },
+        }),
+      );
+      put(
+        A,
+        M("01J00000000000000000000M05", {
+          from: ZERO,
+          to: "lead",
+          kind: "system",
+          body: { event: "permission.asked", detail: "x" },
+        }),
+      );
+      put(
+        A,
+        M("01J00000000000000000000M06", {
+          from: ZERO,
+          to: "lead",
+          kind: "system",
+          body: { event: "needs.you", detail: "w1 waits" },
+        }),
+      );
+      put(
+        W,
+        M("01J00000000000000000000M07", {
+          from: W,
+          to: "you",
+          ...text("Kept for you."),
+          result: { task: "01J00000000000000000000M08", title: "t", outcome: "completed" },
+        }),
+      );
+      put(
+        B,
+        M("01J00000000000000000000M08", { from: A, to: "w1", ...text("plain"), fromLead: true }),
+      );
+      old
+        .prepare("INSERT INTO messages (id, json) VALUES ('01J00000000000000000000M00', ?)")
+        .run(
+          M("01J00000000000000000000M00", { from: B, to: "orchestrator", ...text("lost") }).json,
+        );
+      old.prepare("INSERT INTO needs (session_id, need_id, ord, json) VALUES (?, 'q1', 0, ?)").run(
+        W,
+        JSON.stringify({
+          id: "q1",
+          kind: "question",
+          text: "Which?",
+          answerable: "here",
+          since: "t",
+          askIn: A,
+        }),
+      );
+      old.close();
+
+      const store = new Store(path);
+      expect(store.migrationNames()).toEqual(MIGRATIONS.map((m) => m.name));
+      expect(store.getSession(W)).toMatchObject({ spawnedBy: A, deliveryTier: "acp" });
+      const ids = (id: string) =>
+        store.entries(id as never).map((e) => [e.message.id, e.message.to]);
+      expect(ids(A)).toEqual([
+        ["01J00000000000000000000M01", A],
+        ["01J00000000000000000000M02", A],
+        ["01J00000000000000000000M03", A],
+        ["01J00000000000000000000M06", A],
+      ]);
+      expect(ids(B)).toEqual([["01J00000000000000000000M08", "w1"]]);
+      expect(ids(W)).toEqual([]);
+      expect(store.allNeeds().map((n) => JSON.parse(n.json).askIn)).toEqual([undefined]);
+      store.saveAnswer(W, "{}");
+      expect(store.answerOf(W)).toBe("{}");
+      store.close();
+      const raw = new DatabaseSync(path);
+      const tables = raw
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
+        .all()
+        .map((r) => (r as { name: string }).name);
+      expect(tables).not.toContain("orchestrator");
+      expect(tables).not.toContain("open_tasks");
+      expect(tables).toContain("helper_answers");
+      const cols = raw
+        .prepare("SELECT name FROM pragma_table_info('sessions')")
+        .all()
+        .map((r) => (r as { name: string }).name);
+      expect(cols).not.toContain("reports_to");
+      expect(cols).not.toContain("spawned_as_lead");
+      expect(raw.prepare("SELECT id FROM messages ORDER BY id").all()).toEqual(
+        [
+          "01J00000000000000000000M01",
+          "01J00000000000000000000M02",
+          "01J00000000000000000000M03",
+          "01J00000000000000000000M06",
+          "01J00000000000000000000M08",
+        ].map((id) => ({ id })),
+      );
+      raw.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    }
+  });
+
   it("upgrades a 0.1.1 database (001 and 002) through every later migration", () => {
     const dir = mkdtempSync(join(tmpdir(), "convenod-mig-"));
     const path = join(dir, "conveno.db");
     try {
-      const old = new DatabaseSync(path);
-      old.exec("CREATE TABLE migrations (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL)");
-      for (const m of MIGRATIONS.slice(0, 2)) {
-        old.exec(m.sql);
-        old.prepare("INSERT INTO migrations (name, applied_at) VALUES (?, 'then')").run(m.name);
-      }
+      const old = oldDatabase(path, 2);
       old
         .prepare(
           `INSERT INTO sessions (id, name, cli, device_id, cwd, host_pid, host_pids, status, delivery_tier, spawn_depth, started_at, last_seen_at)
@@ -1696,6 +1869,10 @@ describe("store migrations", () => {
         "006_cleanup",
         "007_native_id",
         "008_variant",
+        "009_delivery_outcome",
+        "010_lead_identity",
+        "011_open_tasks",
+        "012_peer_model",
       ]);
       expect(store.getSession("S1")).toMatchObject({
         hostPids: [4321],

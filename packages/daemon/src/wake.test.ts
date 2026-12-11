@@ -55,14 +55,12 @@ describe("delivery tier", () => {
 
 describe("turn.end", () => {
   it("continues a session with waiting messages and keeps it busy", async () => {
-    const orch = (await register(c, { name: "orch" })).session;
+    const main = (await register(c, { name: "main" })).session;
     const w = (await register(c, { name: "w" })).session;
-    await c.call("orchestrator.claim", { sessionId: orch.id });
     await c.call("turn.start", { sessionId: w.id });
-    await send(orch.id, "w", "task one");
+    await send(main.id, "w", "task one");
     const r = await c.call("turn.end", { sessionId: w.id });
     expect(r.messages.map((m) => bodyOf(m).text)).toEqual(["task one"]);
-    expect(r.orchestrator).toBe(orch.id);
     expect((await sessionOf(w.id))?.status).toBe("busy");
     // Handed over means delivered: not again.
     const again = await c.call("turn.end", { sessionId: w.id });
@@ -79,10 +77,18 @@ describe("turn.end", () => {
     expect(r.remaining).toBe(1);
   });
 
-  it("never wakes a session with its own messages or daemon notices", async () => {
+  it("never wakes a session with its own messages or record-only ones", async () => {
     const a = (await register(c, { name: "a" })).session;
+    const b = (await register(c, { name: "b" })).session;
     await send(a.id, "a", "note to self");
-    await c.call("orchestrator.claim", { sessionId: a.id }); // a system notice to a
+    await c.call("message.send", {
+      sessionId: b.id,
+      to: "a",
+      kind: "text",
+      body: { text: "fyi" },
+      wake: false,
+    });
+    await c.call("turn.end", { sessionId: a.id });
     const r = await c.call("turn.end", { sessionId: a.id });
     expect(r.messages).toEqual([]);
     expect(r.remaining).toBe(2);
@@ -256,6 +262,24 @@ describe("turn.wake", () => {
     expect((await sessionOf(w.id))?.status).toBe("idle");
   });
 
+  it("gives the wake back when the tool holds or refuses what it handed over", async () => {
+    const a = (await register(c, { name: "a" })).session;
+    const w = (await register(c, { name: "w" })).session;
+    // The limit is 3 an hour: without the refund the fourth wake would be refused.
+    for (let i = 0; i < 4; i++) {
+      await send(a.id, "w", `try ${i}`);
+      const woke = await c.call("turn.wake", { sessionId: w.id, listenerId: "listener-1" });
+      expect(woke.messages).toHaveLength(1);
+      await c.call("message.report", {
+        sessionId: w.id,
+        ids: woke.messages.map((m) => m.id),
+        state: i % 2 === 0 ? "held" : "refused",
+      });
+      await c.call("session.setStatus", { sessionId: w.id, status: "idle" });
+    }
+    expect((await sessionOf(w.id))?.wakeStopped).toBeUndefined();
+  });
+
   it("supersedes an older listener and tells it through an event", async () => {
     const w = (await register(c, { name: "w" })).session;
     const old = await h.authed();
@@ -316,9 +340,7 @@ describe("maxChars", () => {
     await c.call("turn.start", { sessionId: w.id });
     const r = await c.call("turn.end", { sessionId: w.id, maxChars: 9_000 });
     expect(r.messages.map((m) => bodyOf(m).text)).toEqual([big(4_000, "x"), big(4_000, "y")]);
-    expect(formatContinuation(r.messages, r.orchestrator, r.remaining).length).toBeLessThanOrEqual(
-      9_000,
-    );
+    expect(formatContinuation(r.messages, r.remaining).length).toBeLessThanOrEqual(9_000);
     expect(r.remaining).toBe(1);
     await c.call("turn.end", { sessionId: w.id, allowContinue: false });
     await send(a.id, "w", big(30_000, "q"));
@@ -328,7 +350,7 @@ describe("maxChars", () => {
       maxChars: 2_000,
     });
     expect(woke.messages).toHaveLength(1);
-    const text = formatContinuation(woke.messages, woke.orchestrator, woke.remaining);
+    const text = formatContinuation(woke.messages, woke.remaining);
     expect(text.length).toBeLessThanOrEqual(2_000);
     expect(woke.messages.map((m) => bodyOf(m).text).join("")).toContain("[conveno] Cut:");
     expect((await sessionOf(w.id))?.status).toBe("busy");

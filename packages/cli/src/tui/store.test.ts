@@ -2,7 +2,7 @@ import type { RecentMessage } from "@conveno/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { testCtx } from "../test-utils.js";
 import type { Store } from "./contract.js";
-import { createStore } from "./store.js";
+import { billingUrl, createStore } from "./store.js";
 import { fakeClient, ID, session } from "./test-helpers.js";
 
 const stores: Store[] = [];
@@ -29,8 +29,8 @@ describe("store: first load", () => {
     const { store } = await make(client);
     const s = store.getState();
     expect(s.connection).toBe("ready");
-    expect(s.sessions.map((x) => x.name)).toEqual(["worker-1", "worker-3"]);
-    expect(client.calls["session.list"]).toHaveBeenCalledWith({});
+    expect(s.sessions.map((x) => x.name)).toEqual(["helper-1", "helper-3"]);
+    expect(client.calls["session.list"]).toHaveBeenCalledWith({ includeOffline: true });
   });
 
   it("subscribes to every event, without a session id", async () => {
@@ -49,10 +49,10 @@ describe("store: recent messages", () => {
   const recent = (n: number, from: number, to: number, text: string): RecentMessage => ({
     id: `msg_${String(n).padStart(22, "0")}` as RecentMessage["id"],
     from: ID(from) as RecentMessage["from"],
-    fromName: `worker-${from}`,
+    fromName: `helper-${from}`,
     fromCli: "claude" as const,
     to: ID(to) as RecentMessage["to"],
-    toName: `worker-${to}`,
+    toName: `helper-${to}`,
     toCli: "codex" as const,
     text,
     createdAt: `2026-11-27T12:0${n}:00.000Z`,
@@ -129,16 +129,7 @@ describe("store: events", () => {
       event: "session.updated",
       data: { session: session(1, { status: "offline" }), change: "offline" },
     });
-    expect(store.getState().sessions.map((s) => s.name)).toEqual(["worker-2"]);
-  });
-
-  it("moves the lead marker", async () => {
-    const { store, client } = await make(fakeClient({ sessions: [session(1), session(2)] }));
-    client.emit({
-      event: "orchestrator.changed",
-      data: { orchestrator: ID(2) as never, previous: null },
-    });
-    expect(store.getState().sessions.map((s) => s.isOrchestrator)).toEqual([false, true]);
+    expect(store.getState().sessions.map((s) => s.name)).toEqual(["helper-2"]);
   });
 
   it("tells listeners about changes", async () => {
@@ -152,23 +143,25 @@ describe("store: events", () => {
   });
 });
 
+describe("store: closed and away sessions", () => {
+  const away = { awaySince: "2026-11-27T14:02:00.000Z" } as never;
+
+  it("keeps an away row and drops every closed row", async () => {
+    const { store } = await make(
+      fakeClient({
+        sessions: [session(1, { status: "offline" }), session(2, away), session(3)],
+      }),
+    );
+    expect(store.getState().sessions.map((s) => s.name)).toEqual(["helper-2", "helper-3"]);
+    expect(store.getState().sessions[0]?.awaySince).toBeDefined();
+  });
+});
+
 describe("store: actions", () => {
   it("sends as the owner", async () => {
     const { store, client } = await make(fakeClient({ sessions: [session(1)] }));
-    await store.actions.send("worker-1", "hi there");
-    expect(client.calls["owner.send"]).toHaveBeenCalledWith({ to: "worker-1", text: "hi there" });
-  });
-
-  it("makes a session the lead, and clears the lead", async () => {
-    const { store, client } = await make(fakeClient({ sessions: [session(1), session(2)] }));
-    await store.actions.setLead(ID(2));
-    expect(client.calls["orchestrator.claim"]).toHaveBeenCalledWith({
-      sessionId: ID(2),
-      via: "home",
-    });
-    expect(store.getState().sessions.map((s) => s.isOrchestrator)).toEqual([false, true]);
-    await store.actions.clearLead();
-    expect(store.getState().sessions.some((s) => s.isOrchestrator)).toBe(false);
+    await store.actions.send("helper-1", "hi there");
+    expect(client.calls["owner.send"]).toHaveBeenCalledWith({ to: "helper-1", text: "hi there" });
   });
 
   it("renames a session", async () => {
@@ -182,6 +175,46 @@ describe("store: actions", () => {
     await store.actions.remove(ID(2));
     expect(client.calls["session.remove"]).toHaveBeenCalledWith({ sessionId: ID(2) });
     expect(store.getState().sessions.map((s) => s.id)).toEqual([ID(1)]);
+  });
+});
+
+describe("store: stop a helper", () => {
+  it("stops a helper through the daemon", async () => {
+    const { store, client } = await make(
+      fakeClient({ sessions: [session(1, { helper: true } as never)] }),
+    );
+    await store.actions.stop(ID(1));
+    expect(client.calls["helper.stop"]).toHaveBeenCalledWith({ target: ID(1) });
+  });
+
+  it("says why a session that is not a helper cannot be stopped", async () => {
+    const { store, client } = await make(fakeClient({ sessions: [session(1)] }));
+    await expect(store.actions.stop(ID(1))).rejects.toThrow("runs in its own window");
+    await expect(store.actions.stop(ID(9))).rejects.toThrow("gone already");
+    expect(client.calls["helper.stop"]).toBeUndefined();
+  });
+
+  it("will not stop a session on another computer", async () => {
+    const { store } = await make(
+      fakeClient({ sessions: [session(1, { helper: true, remote: true } as never)] }),
+    );
+    await expect(store.actions.stop(ID(1))).rejects.toThrow("on another computer");
+  });
+});
+
+describe("store: a helper's last answer", () => {
+  it("reads it through the daemon", async () => {
+    const answer = { text: "All done.", outcome: "completed", at: "2026-11-27T14:02:00.000Z" };
+    const client = fakeClient({ sessions: [session(1, { helper: true } as never)] });
+    const { store } = await make(client);
+    client.calls["helper.lastAnswer"] = vi.fn(async () => ({ answer }));
+    await expect(store.actions.lastAnswer(ID(1))).resolves.toEqual(answer);
+    expect(client.calls["helper.lastAnswer"]).toHaveBeenCalledWith({ sessionId: ID(1) });
+  });
+
+  it("is undefined before the helper has answered", async () => {
+    const { store } = await make(fakeClient({ sessions: [session(1, { helper: true } as never)] }));
+    await expect(store.actions.lastAnswer(ID(1))).resolves.toBeUndefined();
   });
 });
 
@@ -215,6 +248,33 @@ describe("store: the daemon goes away", () => {
     // Events from the new connection arrive.
     second.emit({ event: "session.updated", data: { session: session(3), change: "registered" } });
     expect(store.getState().sessions).toHaveLength(3);
+  });
+
+  it("says the service is stopped after an uninstall, and comes back once setup runs", async () => {
+    const first = fakeClient({ sessions: [session(1)] });
+    const second = fakeClient({ sessions: [session(1)] });
+    let uninstalled = true;
+    let opens = 0;
+    const { store } = await make(first, {
+      watchMs: 20,
+      backoffMs: [10],
+      connect: async () => {
+        opens++;
+        if (opens === 1) return first;
+        if (uninstalled)
+          throw Object.assign(new Error("stopped because Conveno was uninstalled"), {
+            kind: "uninstalled",
+          });
+        return second;
+      },
+    });
+    first.calls["session.list"]?.mockRejectedValue(
+      new Error("Connection to the Conveno daemon closed."),
+    );
+    await vi.waitFor(() => expect(store.getState().connection).toBe("stopped"));
+    await expect(store.actions.send("x", "y")).rejects.toThrow(/conveno setup/);
+    uninstalled = false;
+    await vi.waitFor(() => expect(store.getState().connection).toBe("ready"));
   });
 
   it("starts as daemon-down when the first connection fails", async () => {
@@ -272,7 +332,7 @@ describe("store: activity", () => {
     expect(s.lastMessage).toMatchObject({ from: ID(1), to: ID(2) });
   });
 
-  it("logs a wake-up after a message, and who is in charge", async () => {
+  it("logs a wake-up after a message", async () => {
     const client = fakeClient({
       sessions: [session(1, { cli: "claude" }), session(2, { cli: "codex" })],
     });
@@ -282,14 +342,9 @@ describe("store: activity", () => {
       event: "session.updated",
       data: { session: session(2, { cli: "codex", status: "busy" }), change: "updated" },
     });
-    client.emit({
-      event: "orchestrator.changed",
-      data: { orchestrator: ID(2), previous: null },
-    } as never);
     expect(store.getState().activity.map((a) => a.text)).toEqual([
       'Claude Code → Codex "go"',
       "Codex woke up",
-      "Codex is now in charge",
     ]);
   });
 
@@ -300,5 +355,14 @@ describe("store: activity", () => {
     const list = store.getState().activity;
     expect(list).toHaveLength(50);
     expect(list[49]?.text).toContain("m59");
+  });
+});
+
+describe("billingUrl", () => {
+  it("opens production billing by default and the configured app otherwise", () => {
+    expect(billingUrl({})).toBe("https://app.conveno.dev/billing");
+    expect(billingUrl({ CONVENO_APP_URL: "http://localhost:5173/" })).toBe(
+      "http://localhost:5173/billing",
+    );
   });
 });

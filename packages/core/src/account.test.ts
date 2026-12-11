@@ -5,18 +5,23 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   AccountError,
   type AccountTokens,
+  APP_URL,
+  appUrl,
   bindAccountDevice,
   clearAccountTokens,
   completeLogin,
   currentAccessToken,
+  devicePlatform,
   fetchAccountStatus,
   jwtClaim,
   jwtExpiry,
+  localDeviceDetails,
   loginAccountApi,
   logoutAccount,
   pollDeviceCode,
   readAccountTokens,
   relayUrl,
+  requestAccessToken,
   requestDeviceCode,
   signedInAccountApi,
   writeAccountTokens,
@@ -184,13 +189,14 @@ describe("relay device binding", () => {
     expect((await readAccountTokens(file))?.accessToken).toBe(bound);
   });
 
-  it("says session_expired for a revoked id or a login bound elsewhere", async () => {
+  it("says device_revoked for a revoked id, and session_expired for a login bound elsewhere", async () => {
     await writeAccountTokens(file, saved());
-    for (const status of [403, 409]) {
+    for (const [status, code] of [
+      [403, "device_revoked"],
+      [409, "session_expired"],
+    ] as const) {
       const fetch = (async () => reply(status, {})) as unknown as typeof globalThis.fetch;
-      await expect(bindAccountDevice(file, DID, { fetch })).rejects.toMatchObject({
-        code: "session_expired",
-      });
+      await expect(bindAccountDevice(file, DID, { fetch })).rejects.toMatchObject({ code });
     }
   });
 });
@@ -212,7 +218,11 @@ describe("device login", () => {
       return reply(200, code);
     }) as unknown as typeof fetch;
     const got = await requestDeviceCode({ fetch: fetchFn, apiBase: "https://account.test" });
-    expect(JSON.parse(body)).toEqual({ client_id: "conveno-cli" });
+    const platform = devicePlatform();
+    expect(JSON.parse(body)).toEqual({
+      client_id: "conveno-cli",
+      ...(platform ? { platform } : {}),
+    });
     expect(got).toMatchObject({ userCode: "ABCD1234", interval: 5, expiresIn: 900 });
   });
 
@@ -397,6 +407,36 @@ describe("device login", () => {
     });
     expect(await readAccountTokens(file)).toEqual(tokens);
   });
+
+  it("signing in again ends the old login on the server", async () => {
+    const access = jwt(NOW / 1000 + 900);
+    const calls: { url: string; auth: string | null }[] = [];
+    const fetchFn = (async (u: string, init?: RequestInit) => {
+      calls.push({ url: String(u), auth: new Headers(init?.headers).get("authorization") });
+      return String(u).endsWith("/sign-out") ? reply(200, {}) : reply(200, { token: access });
+    }) as unknown as typeof fetch;
+    await completeLogin(file, "session-old", { fetch: fetchFn, now: () => NOW });
+    expect(calls.some((c) => c.url.endsWith("/sign-out"))).toBe(false);
+    await completeLogin(file, "session-new", { fetch: fetchFn, now: () => NOW });
+    const out = calls.filter((c) => c.url.endsWith("/sign-out"));
+    expect(out).toEqual([
+      { url: "https://api.conveno.dev/api/auth/sign-out", auth: "Bearer session-old" },
+    ]);
+    expect((await readAccountTokens(file))?.refreshToken).toBe("session-new");
+  });
+
+  it("a failed sign-out of the old login does not fail the new one", async () => {
+    const access = jwt(NOW / 1000 + 900);
+    let fail = false;
+    const fetchFn = (async (u: string) => {
+      if (String(u).endsWith("/sign-out") && fail) throw new Error("offline");
+      return reply(200, { token: access });
+    }) as unknown as typeof fetch;
+    await completeLogin(file, "session-a", { fetch: fetchFn, now: () => NOW });
+    fail = true;
+    const tokens = await completeLogin(file, "session-b", { fetch: fetchFn, now: () => NOW });
+    expect(tokens.refreshToken).toBe("session-b");
+  });
 });
 
 describe("status and logout", () => {
@@ -524,5 +564,126 @@ describe("the account server a login came from", () => {
     expect(relayUrl({ CONVENO_RELAY_URL: "wss://relay.example.org/v1/connect" })).toBe(
       "wss://relay.example.org/v1/connect",
     );
+  });
+});
+
+describe("appUrl", () => {
+  it("defaults to production and follows CONVENO_APP_URL", () => {
+    expect(appUrl({})).toBe(APP_URL);
+    expect(appUrl({ CONVENO_APP_URL: "" })).toBe(APP_URL);
+    expect(appUrl({ CONVENO_APP_URL: "http://localhost:5173/" })).toBe("http://localhost:5173");
+  });
+});
+
+describe("localDeviceDetails", () => {
+  it("cleans the host name and names the platform", () => {
+    expect(localDeviceDetails("Studio's Mac!.local", "darwin")).toEqual({
+      name: "Studios Mac.local",
+      platform: "macos",
+    });
+    expect(localDeviceDetails("\u{1F600}", "freebsd")).toEqual({ name: "device" });
+    expect(localDeviceDetails("x".repeat(100), "win32").name).toHaveLength(64);
+  });
+});
+
+describe("the computer reports itself", () => {
+  const tokenReply = () => reply(200, { token: jwt(NOW / 1000 + 900) });
+  /** A fetch that records the URL and body of every request. */
+  const spy = (answer: () => Response) => {
+    const calls: { url: string; body?: unknown }[] = [];
+    const fetchFn = (async (url: string, init?: RequestInit) => {
+      calls.push({ url, ...(init?.body ? { body: JSON.parse(String(init.body)) } : {}) });
+      return answer();
+    }) as unknown as typeof fetch;
+    return { calls, fetchFn };
+  };
+  const api = "https://account.test";
+
+  it("maps process.platform to the platform names", () => {
+    expect(devicePlatform("darwin")).toBe("macos");
+    expect(devicePlatform("win32")).toBe("windows");
+    expect(devicePlatform("linux")).toBe("linux");
+    expect(devicePlatform("freebsd")).toBeUndefined();
+  });
+
+  it("sends name and platform as query parameters when it renews the token", async () => {
+    await writeAccountTokens(file, saved({ expiresAt: NOW - 1 }));
+    const s = spy(tokenReply);
+    await currentAccessToken(file, {
+      fetch: s.fetchFn,
+      apiBase: api,
+      now: () => NOW,
+      device: { name: "Work laptop", platform: "macos" },
+    });
+    expect(s.calls).toHaveLength(1);
+    const url = new URL(s.calls[0]?.url ?? "");
+    expect(url.pathname).toBe("/api/auth/token");
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      name: "Work laptop",
+      platform: "macos",
+    });
+  });
+
+  it("sends no query when there are no details (an older caller)", async () => {
+    const s = spy(tokenReply);
+    await requestAccessToken("r", { fetch: s.fetchFn, apiBase: api });
+    expect(s.calls[0]?.url).toBe(`${api}/api/auth/token`);
+  });
+
+  it("puts name and platform in the bind body next to the device id", async () => {
+    await writeAccountTokens(file, saved({ expiresAt: NOW - 1 }));
+    const s = spy(() => reply(200, { ok: true }));
+    // The bind answers 200 and the renewal then gets the same body: the token check fails after.
+    await bindAccountDevice(file, "01KB0000000000000000000001", {
+      fetch: s.fetchFn,
+      apiBase: api,
+      now: () => NOW,
+      device: { name: "Work laptop", platform: "windows" },
+    }).catch(() => undefined);
+    expect(s.calls[0]?.body).toEqual({
+      deviceId: "01KB0000000000000000000001",
+      name: "Work laptop",
+      platform: "windows",
+    });
+  });
+
+  it("binds with only the device id when there are no details", async () => {
+    await writeAccountTokens(file, saved({ expiresAt: NOW - 1 }));
+    const s = spy(() => reply(200, { ok: true }));
+    await bindAccountDevice(file, "01KB0000000000000000000001", {
+      fetch: s.fetchFn,
+      apiBase: api,
+    }).catch(() => undefined);
+    expect(s.calls[0]?.body).toEqual({ deviceId: "01KB0000000000000000000001" });
+  });
+
+  it("sends the platform with the device code, and lets io.device override it", async () => {
+    const code = {
+      device_code: "d",
+      user_code: "ABCD1234",
+      verification_uri: "https://account.test/device",
+    };
+    const s = spy(() => reply(200, code));
+    await requestDeviceCode({ fetch: s.fetchFn, apiBase: api, device: { platform: "windows" } });
+    expect(s.calls[0]?.body).toEqual({ client_id: "conveno-cli", platform: "windows" });
+    await requestDeviceCode({ fetch: s.fetchFn, apiBase: api, device: {} });
+    expect(s.calls[1]?.body).toEqual({ client_id: "conveno-cli" });
+  });
+
+  it("never sends an invalid name or platform", async () => {
+    const bad = {
+      name: "  \u0007bell ",
+      platform: "beos" as unknown as "linux",
+    };
+    const s = spy(tokenReply);
+    await requestAccessToken("r", { fetch: s.fetchFn, apiBase: api, device: bad });
+    expect(s.calls[0]?.url).toBe(`${api}/api/auth/token`);
+    for (const name of ["", "   ", "x".repeat(65)]) {
+      await requestAccessToken("r", { fetch: s.fetchFn, apiBase: api, device: { name } });
+      expect(s.calls.at(-1)?.url).toBe(`${api}/api/auth/token`);
+    }
+    // A name with spaces around it is sent trimmed.
+    await requestAccessToken("r", { fetch: s.fetchFn, apiBase: api, device: { name: " Mac " } });
+    expect(new URL(s.calls.at(-1)?.url ?? "").searchParams.get("name")).toBe("Mac");
   });
 });

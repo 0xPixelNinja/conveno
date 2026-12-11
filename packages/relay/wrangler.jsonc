@@ -1,4 +1,4 @@
-// Cloudflare configuration for the Conveno relay.
+// Wrangler configuration for a self-hosted Conveno relay.
 // https://developers.cloudflare.com/workers/wrangler/configuration/
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
@@ -7,30 +7,19 @@
   "main": "dist/index.js",
   "no_bundle": true,
   "compatibility_date": "2026-07-30",
-  "workers_dev": false,
-  "routes": [{ "pattern": "relay.conveno.dev", "custom_domain": true }],
   "durable_objects": {
     "bindings": [{ "name": "ACCOUNT_ROOM", "class_name": "AccountRoom" }]
   },
-  // SQLite-backed Durable Objects: an envelope row can be up to 512 KiB, above the 128 KiB value
-  // limit of the key-value storage API.
-  // https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/
+  // SQLite storage: an envelope row can be up to 512 KiB, above the key-value API's value limit.
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["AccountRoom"] }],
-  // The account service's internal entrypoint: the relay tells it which devices a device list
-  // revoked. Named entrypoints are reachable only through a binding, never over the internet.
-  // https://developers.cloudflare.com/workers/runtime-apis/bindings/service-bindings/rpc/
-  "services": [{ "binding": "ACCOUNT", "service": "conveno-account", "entrypoint": "RelayHooks" }],
   "vars": {
-    // The account service's JSON Web Key Set, issuer and audience. The access token contract is in
-    // README.md.
-    "ACCOUNT_JWKS_URL": "https://api.conveno.dev/api/auth/jwks",
-    "ACCOUNT_ISSUER": "https://api.conveno.dev",
-    "ACCOUNT_AUDIENCE": "conveno",
-    // The oldest Conveno version the relay lets in, such as "0.3.0". Empty: every version. An
-    // older device, or one that sends no version (0.2.0-rc.16 and before), gets
-    // `upgrade_required` and stops reconnecting. See PROTOCOL.md, relay versions.
+    // Where access tokens come from. Empty: the Conveno account service. See README.md.
+    "ACCOUNT_JWKS_URL": "",
+    "ACCOUNT_ISSUER": "",
+    "ACCOUNT_AUDIENCE": "",
+    // The oldest Conveno version allowed to connect, such as "0.3.0". Empty: every version.
     "MIN_CLIENT_VERSION": ""
   },
-  // No Workers Logs: invocation logs record request metadata the relay has no need to keep.
+  // Invocation logs would record request metadata the relay does not need.
   "observability": { "enabled": false }
 }

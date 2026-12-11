@@ -1,5 +1,5 @@
 import { hostname } from "node:os";
-import { dataPaths, relayUrl } from "@conveno/core";
+import { dataPaths, devicePlatform, relayUrl } from "@conveno/core";
 import {
   type ChainEntry,
   type ChainState,
@@ -25,16 +25,18 @@ import {
 } from "@conveno/protocol";
 import type { DaemonLog } from "../log.js";
 import { type ConnectionOptions, RelayConnection } from "./connection.js";
-import { accountAccessToken } from "./hub-account.js";
+import { accountAccessToken, accountRenewToken } from "./hub-account.js";
 import { accept, loadChain, type PendingList, reset, revoke } from "./hub-chain.js";
 import { type SentMessage, sendRemote } from "./hub-envelopes.js";
 import { evaluate, start, stop } from "./hub-link.js";
-import { type Pairing, pairConfirm, pairStart, pairStatus } from "./hub-pairing.js";
+import { type Pairing, pairConfirm, pairingActive, pairStart, pairStatus } from "./hub-pairing.js";
 import {
   type RemoteDevice,
   remoteSessions,
   resolveRemote,
   sessionsChanged,
+  type Unreachable,
+  unreachable,
 } from "./hub-sessions.js";
 import { devices, rename, sanitizeName, status } from "./hub-status.js";
 import { loadIdentity, RelayState } from "./state.js";
@@ -77,10 +79,26 @@ export interface RelayHubOptions {
    * `deviceId` (its `did` claim), to connect. Default: @conveno/core on `account.json`, which
    * binds the login to this device on first use (`bindAccountDevice`).
    */
-  accessToken?: (refresh: boolean, deviceId: DeviceId) => Promise<string | null>;
+  accessToken?: (
+    refresh: boolean,
+    deviceId: DeviceId,
+    minValidMs?: number,
+  ) => Promise<string | null>;
+  /**
+   * Renews the stored access token over the network without binding the login to a device, so a
+   * plan bought after the relay refused this device for its device limit shows up. Returns the new token, or
+   * null when not logged in; throws `AccountError`. Default: @conveno/core on `account.json`.
+   */
+  renewToken?: () => Promise<string | null>;
+  /** Least time between two such renewals, and between retries after a device limit refusal. Default 5 min. */
+  renewIntervalMs?: number;
   connect?: (o: ConnectionOptions) => RelayLink;
-  /** How often sessions are republished, and the check period for login and pairing. */
+  /** Check period for login, pairing and expiry. */
   publishIntervalMs?: number;
+  /** How often sessions are republished with no change. Default 10 min. */
+  keepAliveIntervalMs?: number;
+  /** Changes within this time are sent as one publish. Default 1.5 s. */
+  changeDebounceMs?: number;
   /** Resend period for pairing messages until the next step arrives. */
   pairResendMs?: number;
   /** How long to wait for the relay to accept a new device list. */
@@ -103,18 +121,31 @@ export interface RelayHubOptions {
  * sends nothing until the owner accepts the relay's head (`devices.accept`).
  */
 export class RelayHub {
-  readonly identity: DeviceIdentity;
+  /** This device's keys. Replaced only by a reset that starts over as a new device. */
+  identity: DeviceIdentity;
   /** Where the identity is kept, and whether it is there yet. */
   readonly identityPath: string;
   identitySaved: boolean;
   readonly state: RelayState;
   readonly now: () => Date;
   readonly url: string;
-  readonly accessToken: (refresh: boolean, deviceId: DeviceId) => Promise<string | null>;
+  readonly accessToken: (
+    refresh: boolean,
+    deviceId: DeviceId,
+    minValidMs?: number,
+  ) => Promise<string | null>;
+  readonly renewToken: () => Promise<string | null>;
+  readonly renewMs: number;
+  /** When the plan was last looked up on the account server after a device limit refusal. */
+  lastRenewAt = Number.NEGATIVE_INFINITY;
   evaluating?: Promise<void>;
   evaluateAgain = false;
   readonly connectImpl: (o: ConnectionOptions) => RelayLink;
   readonly publishMs: number;
+  readonly keepAliveMs: number;
+  readonly changeDebounceMs: number;
+  /** The last list sent to any peer, to skip publishes when nothing changed. */
+  lastPublished?: string;
   readonly pairResendMs: number;
   readonly listTimeoutMs: number;
 
@@ -140,12 +171,24 @@ export class RelayHub {
   publishSeq = 0;
   link?: RelayLink;
   linkReady = false;
+  /** The access token `link` connected with. */
+  linkToken?: string;
+  /** A second connection with a fresher token, opened before `link`'s token runs out. */
+  nextLink?: RelayLink;
+  /** `link` was closed by the relay while `nextLink` was connecting (it replaces older sockets). */
+  linkReplaced = false;
+  rotateTimer?: NodeJS.Timeout;
   connState: RelayStateName = "logged_out";
   detail?: string;
   failures = 0;
   /** The code of the last `error` frame, for the close that usually follows it. */
   lastErrorCode?: string;
   lastErrorMin?: string;
+  lastErrorMax?: number;
+  /** Unix ms until which the relay refuses this account's envelopes (free plan, daily cap). */
+  dailyLimitUntil = 0;
+  /** The relay refused this device for the plan's device limit, and it has not connected since. */
+  deviceLimit = false;
   readonly online = new Set<DeviceId>();
   readonly remote = new Map<DeviceId, RemoteDevice>();
   pairing?: Pairing;
@@ -166,9 +209,22 @@ export class RelayHub {
     this.state = new RelayState(paths.relayDatabase);
     this.now = o.now ?? (() => new Date());
     this.url = o.relayUrl ?? relayUrl();
-    this.accessToken = o.accessToken ?? accountAccessToken(dataPaths(platform, o.dataDir).account);
+    const accountFile = paths.account;
+    const details = () => {
+      const p = devicePlatform(platform);
+      return {
+        // The name in the signed device list wins once this device is in one.
+        name: this.chainState?.members.get(this.identity.deviceId)?.name ?? this.deviceName(),
+        ...(p ? { platform: p } : {}),
+      };
+    };
+    this.accessToken = o.accessToken ?? accountAccessToken(accountFile, details);
+    this.renewToken = o.renewToken ?? accountRenewToken(accountFile, details);
+    this.renewMs = o.renewIntervalMs ?? 5 * 60_000;
     this.connectImpl = o.connect ?? ((c) => new RelayConnection(c));
     this.publishMs = o.publishIntervalMs ?? 60_000;
+    this.keepAliveMs = o.keepAliveIntervalMs ?? 600_000;
+    this.changeDebounceMs = o.changeDebounceMs ?? 1_500;
     this.pairResendMs = o.pairResendMs ?? 2_000;
     this.listTimeoutMs = o.listTimeoutMs ?? 15_000;
     this.conflict = this.state.conflict();
@@ -222,6 +278,11 @@ export class RelayHub {
     return resolveRemote(this, to);
   }
 
+  /** Why a `<computer>:<name>` that matched no remote session cannot be reached, if it can't. */
+  unreachable(to: string): Unreachable | undefined {
+    return unreachable(this, to);
+  }
+
   /** Send a message to a session on another device. Throws when that cannot be done now. */
   sendRemote(target: Session, message: Message, hops = 0): void {
     sendRemote(this, target, message, hops);
@@ -256,8 +317,9 @@ export class RelayHub {
   }
 
   /**
-   * Forget this device's copy of the list after the owner reset the account's devices, or when
-   * the relay's list no longer includes it. The device is then unpaired and can pair again.
+   * Forget this device's copy of the list after the owner reset the account's devices, when the
+   * relay's list no longer includes it, or after it was revoked. The device is then unpaired and
+   * can pair again, under a new identity unless its id is known to be free in the relay's list.
    */
   reset(): IpcResult<"devices.reset"> {
     return reset(this);
@@ -273,5 +335,10 @@ export class RelayHub {
 
   pairConfirm(q: IpcParams<"devices.pairConfirm">): PairStatus {
     return pairConfirm(this, q);
+  }
+
+  /** A pairing is running: the daemon must not exit for being idle meanwhile. */
+  pairingActive(): boolean {
+    return pairingActive(this);
   }
 }

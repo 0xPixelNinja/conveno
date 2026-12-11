@@ -7,8 +7,8 @@
 //            is unavailable one PowerShell call (see `readTable` for why cscript goes first)
 // The OS access is injected (`ProcessIo`) so tests feed in process tables.
 import { type ChildProcessWithoutNullStreams, execFile, spawn } from "node:child_process";
-import { randomBytes } from "node:crypto";
-import { readFile, rm, writeFile } from "node:fs/promises";
+import { createHash, randomBytes } from "node:crypto";
+import { readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { planSpawn } from "./win-spawn.js";
@@ -20,6 +20,11 @@ export interface ProcessIo {
   platform: NodeJS.Platform;
   /** Read a text file. Rejects when it cannot be read. */
   readFile(path: string): Promise<string>;
+  /**
+   * Linux only: the names in a folder. With it the process list is read from /proc, where each
+   * argument of a command line is kept apart (`ps` joins them with spaces).
+   */
+  readDir?(path: string): Promise<string[]>;
   /** Run a program without a shell. Resolves with its stdout, or null when it failed or timed out. */
   run(file: string, args: string[], timeoutMs: number): Promise<string | null>;
   /**
@@ -58,20 +63,82 @@ function exec(file: string, args: string[], timeoutMs: number): Promise<string |
 export const defaultProcessIo: ProcessIo = {
   platform: process.platform,
   readFile: (path) => readFile(path, "utf8"),
+  readDir: (path) => readdir(path),
   run: exec,
   jscript: async (source, timeoutMs) => {
-    // cscript needs a file; a fresh name per call keeps concurrent callers apart.
-    const file = join(tmpdir(), `conveno-wmi-${process.pid}-${randomBytes(4).toString("hex")}.js`);
     try {
-      await writeFile(file, source, { flag: "wx" });
-      return await exec("cscript.exe", ["//nologo", "//E:JScript", file], timeoutMs);
+      return await exec(
+        "cscript.exe",
+        ["//nologo", "//E:JScript", await wmiScriptFile(source)],
+        timeoutMs,
+      );
     } catch {
       return null;
-    } finally {
-      await rm(file, { force: true }).catch(() => undefined);
     }
   },
 };
+
+/**
+ * cscript needs a file. One file per script, named by a hash of its content, written once and
+ * kept: callers (hooks that are killed mid-run) never leave a new file behind each time.
+ */
+export async function wmiScriptFile(source: string, dir: string = tmpdir()): Promise<string> {
+  const hash = createHash("sha256").update(source).digest("hex").slice(0, 16);
+  const file = join(dir, `conveno-wmi-${hash}.js`);
+  if (
+    await readFile(file, "utf8").then(
+      (t) => t === source,
+      () => false,
+    )
+  )
+    return file;
+  // Write beside it and rename, so a concurrent reader never sees half a script.
+  const part = `${file}.${process.pid}-${randomBytes(4).toString("hex")}.tmp`;
+  try {
+    await writeFile(part, source, { flag: "wx" });
+    await rename(part, file);
+  } catch (e) {
+    await rm(part, { force: true }).catch(() => undefined);
+    // Another process won the rename and has the script open: its copy is the same content.
+    if (
+      !(await readFile(file, "utf8").then(
+        (t) => t === source,
+        () => false,
+      ))
+    )
+      throw e;
+  }
+  return file;
+}
+
+/**
+ * Delete query scripts that older versions left in the temp folder (`conveno-wmi-<pid>-<hash>.js`,
+ * one per call) and half-written ones. The current content-named scripts stay. Never throws.
+ */
+export async function cleanStaleWmiScripts(dir: string = tmpdir()): Promise<number> {
+  let names: string[];
+  try {
+    names = await readdir(dir);
+  } catch {
+    return 0;
+  }
+  const stale = names.filter(
+    (n) =>
+      /^conveno-wmi-\d+-[0-9a-f]{8}\.js$/.test(n) ||
+      /^conveno-wmi-[0-9a-f]{16}\.js\..+\.tmp$/.test(n),
+  );
+  let removed = 0;
+  for (const n of stale) {
+    if (
+      await rm(join(dir, n), { force: true }).then(
+        () => true,
+        () => false,
+      )
+    )
+      removed++;
+  }
+  return removed;
+}
 
 /** Windows: the whole process table as `<pid> <ppid> <command line>` lines, in one query. */
 export const WINDOWS_TABLE_SCRIPT =
@@ -160,6 +227,20 @@ export interface ProcessEntry {
   pid: number;
   /** Command line, when the OS gave one. */
   command?: string;
+  /** Its arguments one by one, when the OS keeps them apart (Linux). */
+  argv?: string[];
+}
+
+/**
+ * The arguments of a command line. Exact when the OS gave them apart (`argv`). Otherwise split on
+ * spaces, keeping a quoted part together: right for Windows, where each argument with a space is
+ * quoted, and a best guess on macOS, where `ps` joins them with plain spaces.
+ */
+export function argsOf(entry: { command?: string; argv?: string[] }): string[] {
+  if (entry.argv) return entry.argv;
+  const out: string[] = [];
+  for (const m of (entry.command ?? "").matchAll(/"([^"]*)"|(\S+)/g)) out.push(m[1] ?? m[2] ?? "");
+  return out;
 }
 
 export interface Ancestry {
@@ -263,13 +344,36 @@ export function isConvenoLauncher(command: string, launcherPaths: string[] = [])
   );
 }
 
-/** The first entry that is not a Conveno launcher. An entry without a command line counts as host. */
+/**
+ * Grok Build 2 runs every hook and MCP server under its own agent host: `grok` starts a supervisor
+ * shell (its command line holds the word `grok-agent-host-supervisor`), which starts a node running
+ * `<GROK_HOME>/runtime/<hash>/host-dist/bin/xai-grok-agent-host.cjs`. Neither is the CLI, so both
+ * are skipped and the host is the `grok` process above them. A shell is skipped only for that
+ * word, a node only for that script.
+ */
+export function isGrokAgentHost(command: string): boolean {
+  const line = norm(command);
+  const [exe, ...rest] = tokens(line);
+  const name = exe
+    ?.split("/")
+    .pop()
+    ?.replace(/\.exe$/, "");
+  if (name === undefined) return false;
+  if (/^(?:ba|z|da|a|fi|k|c|tc)?sh$/.test(name))
+    return /(?:^|\s)grok-agent-host-supervisor(?:\s|$)/.test(line);
+  if (name !== "node" && name !== "nodejs") return false;
+  return rest.some((t) => /(?:^|\/)host-dist\/bin\/xai-grok-agent-host\.cjs$/.test(t));
+}
+
+/** The first entry that is neither a Conveno launcher nor a Grok agent host. An entry without a command line counts as host. */
 export function pickHostPid(
   entries: ProcessEntry[],
   launcherPaths: string[] = [],
 ): number | undefined {
   return entries.find(
-    (e) => e.command === undefined || !isConvenoLauncher(e.command, launcherPaths),
+    (e) =>
+      e.command === undefined ||
+      !(isConvenoLauncher(e.command, launcherPaths) || isGrokAgentHost(e.command)),
   )?.pid;
 }
 
@@ -412,6 +516,10 @@ export async function readProcessList(
   timeoutMs = 5_000,
 ): Promise<ProcessEntry[] | null> {
   try {
+    if (io.platform === "linux" && io.readDir) {
+      const list = await procList(io, io.readDir);
+      if (list !== null) return list;
+    }
     const table = await readTable(io, timeoutMs);
     if (!table || table.size === 0) return null;
     return [...table].map(([pid, row]) =>
@@ -420,6 +528,46 @@ export async function readProcessList(
   } catch {
     return null;
   }
+}
+
+/** Linux: every process from /proc, with its arguments kept apart. Null when /proc cannot be read. */
+async function procList(
+  io: ProcessIo,
+  readDir: (path: string) => Promise<string[]>,
+): Promise<ProcessEntry[] | null> {
+  const names = await readDir("/proc").catch(() => null);
+  if (names === null) return null;
+  const pids = names.filter((n) => /^\d+$/.test(n)).map(Number);
+  if (pids.length === 0) return null;
+  return Promise.all(
+    pids.map(async (pid): Promise<ProcessEntry> => {
+      const raw = await io.readFile(`/proc/${pid}/cmdline`).catch(() => "");
+      const argv = raw.split("\0");
+      if (argv[argv.length - 1] === "") argv.pop();
+      // A kernel thread, or a process that left meanwhile: no command line.
+      if (argv.length === 0) return { pid };
+      return { pid, command: argv.join(" "), argv };
+    }),
+  );
+}
+
+/**
+ * A process list that several checks in a row share: it is read once, and kept for `ttlMs`. A
+ * sweep that looks at many folders then reads the process table once (on Windows each read starts
+ * a Script Host or a PowerShell).
+ */
+export function sharedProcessList(
+  io: ProcessIo = defaultProcessIo,
+  ttlMs = 2_000,
+  timeoutMs = 5_000,
+  now: () => number = Date.now,
+): () => Promise<ProcessEntry[] | null> {
+  let last: { at: number; list: Promise<ProcessEntry[] | null> } | undefined;
+  return () => {
+    const t = now();
+    if (!last || t - last.at > ttlMs) last = { at: t, list: readProcessList(io, timeoutMs) };
+    return last.list;
+  };
 }
 
 /**

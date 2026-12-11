@@ -1,4 +1,5 @@
 /** The app: the onboarding or home, whichever the entry picked, and the mouse and theme around them. */
+import type { EventEmitter } from "node:events";
 import { useApp, useInput, useStdin } from "ink";
 import { useEffect, useRef, useState } from "react";
 import type { Ctx } from "../ctx.js";
@@ -7,6 +8,7 @@ import type { Start } from "./entry.js";
 import { createHomeDeps, type HomeDeps } from "./home/deps.js";
 import { Home } from "./home/Home.js";
 import { DialogProvider, type Ticker, TickerProvider } from "./kit/index.js";
+import { joinSplitKeys } from "./kit/split-keys.js";
 import { MouseHub, MouseParser } from "./mouse.js";
 import { createOnboardingDeps, Onboarding, type OnboardingDeps } from "./onboarding/index.js";
 import { MouseProvider, ThemeProvider, type UiTheme } from "./ui.js";
@@ -18,8 +20,11 @@ export interface AppProps {
   theme?: UiTheme;
   /** The mouse hub fed by the stream in front of Ink. Without it the app makes its own. */
   mouse?: MouseHub;
-  /** Called once when the app ends, with a last line to print, if any. */
-  onQuit?: (farewell?: string) => void;
+  /**
+   * Called once when the app ends, with a last line to print, if any. `stopped` says the person
+   * stopped the setup in the middle, so the process must not wait for work still in the air.
+   */
+  onQuit?: (farewell?: string, stopped?: boolean) => void;
   /** Fixed size for tests. Otherwise the terminal's. */
   size?: { columns: number; rows: number };
   /** Replaced in tests. */
@@ -45,7 +50,13 @@ export function App(props: AppProps) {
 
 function Shell({ ctx, store, start, mouse, onQuit, size, homeDeps, onboardingDeps }: AppProps) {
   const { exit } = useApp();
-  const { stdin } = useStdin();
+  const stdinApi = useStdin();
+  const { stdin } = stdinApi;
+  // A key whose bytes arrive apart (slow link) is joined, not typed as "[B". The emitter is
+  // Ink's own, not in its public types.
+  const keys = (stdinApi as unknown as { internal_eventEmitter?: EventEmitter })
+    .internal_eventEmitter;
+  useEffect(() => (keys ? joinSplitKeys(keys) : undefined), [keys]);
   const stdinRef = useRef(stdin);
   stdinRef.current = stdin;
   // Without a hub from outside (tests), read mouse reports from the same stream Ink reads.
@@ -84,15 +95,28 @@ function Shell({ ctx, store, start, mouse, onQuit, size, homeDeps, onboardingDep
     return setup.current;
   };
 
-  const quit = (farewell?: string): void => {
-    onQuit?.(farewell);
+  const quit = (farewell?: string, stopped?: boolean): void => {
+    onQuit?.(farewell, stopped);
     exit();
   };
 
-  // The onboarding handles its own keys; ctrl+c leaves from there.
+  // The onboarding handles its own keys; ctrl+c leaves from there, but while the tools are being
+  // set up it first stops the work and says what happened.
+  const stopSetup = useRef<(() => Promise<string | undefined>) | undefined>(undefined);
+  const stopping = useRef(false);
   useInput(
     (input, key) => {
-      if (key.ctrl && input === "c") quit();
+      if (!(key.ctrl && input === "c")) return;
+      const stop = stopSetup.current;
+      if (!stop) return quit();
+      if (stopping.current) return;
+      stopping.current = true;
+      void stop().then((line) => {
+        if (line === undefined) {
+          stopping.current = false;
+          quit();
+        } else quit(line, true);
+      });
     },
     { isActive: screen === "onboarding" },
   );
@@ -104,6 +128,7 @@ function Shell({ ctx, store, start, mouse, onQuit, size, homeDeps, onboardingDep
           <Onboarding
             deps={setupDepsNow()}
             start={from}
+            stopRef={stopSetup}
             onDone={(result) => {
               if (result === "quit") return quit();
               void store.actions.refreshSetup();
