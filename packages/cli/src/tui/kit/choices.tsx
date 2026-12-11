@@ -168,7 +168,7 @@ export function Choices({
       {items.map((item, i) => {
         const focused = showFocus && i === focus && !item.disabled;
         const picked = value.includes(item.id);
-        const lead = focused ? pointer : " ";
+        const cursor = focused ? pointer : " ";
         const label = cut(item.label, labelW, k.ascii);
         const hintRows = item.hint ? wrapRows(item.hint, layout.hintW) : [];
         const labelProps = item.disabled
@@ -191,7 +191,7 @@ export function Choices({
             <Box flexDirection="column">
               <Box>
                 <Text wrap="truncate">
-                  <Text {...(focused ? tint(k.c.entry) : k.quiet)}>{`${lead} `}</Text>
+                  <Text {...(focused ? tint(k.c.entry) : k.quiet)}>{`${cursor} `}</Text>
                   {mark ? (
                     <Text
                       {...(item.disabled

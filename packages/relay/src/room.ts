@@ -32,6 +32,13 @@ export const EXPIRY_HEADER = "X-Conveno-Token-Expires";
 export const ISSUED_HEADER = "X-Conveno-Token-Issued";
 /** The access token's relay epoch (`rep`), also set by the Worker; and the reset's new epoch. */
 export const EPOCH_HEADER = "X-Conveno-Relay-Epoch";
+/**
+ * How many devices the account may link, from the access token's `mdv` claim or its plan; also
+ * set by the Worker.
+ */
+export const MAX_DEVICES_HEADER = "X-Conveno-Max-Devices";
+/** The access token's `plan` (`free` or `pro`), also set by the Worker. */
+export const PLAN_HEADER = "X-Conveno-Plan";
 /** Room paths only the AccountAdmin entrypoint calls. */
 export const RESET_PATH = "/reset";
 export const DELETE_PATH = "/delete";
@@ -62,8 +69,27 @@ interface RoomEnv {
 /** `exp` is when the connection's access token expires; the connection is closed then. */
 /** `epoch`: the relay epoch of the access token the connection was opened with. */
 type Attachment =
-  | { state: "pending"; nonce: string; since: number; exp: number; did: string; epoch: number }
-  | { state: "ready"; deviceId: DeviceId; since: number; exp: number; epoch: number };
+  | {
+      state: "pending";
+      nonce: string;
+      since: number;
+      exp: number;
+      did: string;
+      epoch: number;
+      /** The token's device limit. Absent on a connection from before the limit existed. */
+      max?: number;
+      /** Envelopes the account may send per UTC day, from its plan. */
+      cap?: number;
+    }
+  | {
+      state: "ready";
+      deviceId: DeviceId;
+      since: number;
+      exp: number;
+      epoch: number;
+      max?: number;
+      cap?: number;
+    };
 
 /** What the room keeps of the stored device list besides the list itself. */
 interface ListState {
@@ -90,6 +116,7 @@ interface ListState {
 export class AccountRoom implements DurableObject {
   private readonly sql: SqlStorage;
   private readonly buckets = new Map<string, TokenBucket>();
+  private daily?: { day: string; n: number };
   private listCache?: { chain: ChainEntry[]; state: ListState; members: Set<string> } | null;
 
   constructor(
@@ -180,6 +207,16 @@ export class AccountRoom implements DurableObject {
     if (pending.length >= LIMITS.maxPendingConnections) {
       return new Response("Too many connections.", { status: 429 });
     }
+    const limit = Number(req.headers.get(MAX_DEVICES_HEADER));
+    const max =
+      Number.isSafeInteger(limit) && limit >= 1 ? Math.min(limit, LIMITS.maxDevices) : undefined;
+    const plan = req.headers.get(PLAN_HEADER);
+    const cap =
+      plan === "free"
+        ? LIMITS.freeDailyEnvelopes
+        : plan === "pro"
+          ? LIMITS.proDailyEnvelopes
+          : undefined;
     const pair = new WebSocketPair();
     const [client, server] = [pair[0], pair[1]];
     this.ctx.acceptWebSocket(server);
@@ -191,6 +228,8 @@ export class AccountRoom implements DurableObject {
       exp,
       did,
       epoch,
+      ...(max !== undefined ? { max } : {}),
+      ...(cap !== undefined ? { cap } : {}),
     } satisfies Attachment);
     send(server, { t: "challenge", v: RELAY_FRAME_VERSION, nonce });
     await this.scheduleAlarm(Math.min(Date.now() + LIMITS.helloTimeoutMs, exp + 1_000));
@@ -225,7 +264,7 @@ export class AccountRoom implements DurableObject {
     }
     switch (frame.t) {
       case "envelope":
-        return this.envelope(ws, att.deviceId, frame, raw.length);
+        return this.envelope(ws, att, frame, raw.length);
       case "ack":
         this.sql.exec("DELETE FROM queue WHERE id = ? AND to_device = ?", frame.id, att.deviceId);
         return;
@@ -346,6 +385,16 @@ export class AccountRoom implements DurableObject {
     }
     if (!stored && !next.members.has(from)) {
       return void refuse("The first device list must include the device that publishes it.");
+    }
+    // A list may always shrink. It may grow only up to what the plan links.
+    const max = attachment(ws)?.max ?? LIMITS.maxDevices;
+    if (next.members.size > max && next.members.size > (stored?.members.size ?? 0)) {
+      return void send(ws, {
+        t: "error",
+        code: "device_limit",
+        message: `This account can link ${max} ${max === 1 ? "computer" : "computers"}.`,
+        maxDevices: max,
+      });
     }
     const keys: Record<string, string> = {};
     for (const [id, m] of next.members) keys[id] = m.signingKey;
@@ -576,10 +625,32 @@ export class AccountRoom implements DurableObject {
       send(ws, err("device_key_mismatch", "This device id is bound to a different key."));
       return void ws.close(1008, "device key mismatch");
     }
+    if (known && this.isPaused(hello.deviceId, att.max ?? LIMITS.maxDevices, now)) {
+      // The plan links fewer computers than this account has (Pro ended): only the most recently
+      // used ones connect. Nothing is deleted, and the others return when the limit allows.
+      const max = att.max ?? LIMITS.maxDevices;
+      send(ws, {
+        t: "error",
+        code: "device_limit",
+        message: `This account can link ${max} ${max === 1 ? "computer" : "computers"}, and this one is paused. Remove a computer or subscribe to bring it back.`,
+        maxDevices: max,
+      });
+      return void ws.close(1008, "device limit");
+    }
     if (!known) {
       // A new device takes a place: idle ones give theirs up (and their queues) first.
       this.pruneIdle(now);
-      if (this.activeDeviceCount(now) >= LIMITS.maxDevices) {
+      const max = att.max ?? LIMITS.maxDevices;
+      if (this.activeDeviceCount(now) >= max) {
+        if (max < LIMITS.maxDevices) {
+          send(ws, {
+            t: "error",
+            code: "device_limit",
+            message: `This account can link ${max} ${max === 1 ? "computer" : "computers"}.`,
+            maxDevices: max,
+          });
+          return void ws.close(1008, "device limit");
+        }
         send(
           ws,
           err("too_many_devices", `An account can connect at most ${LIMITS.maxDevices} devices.`),
@@ -602,14 +673,18 @@ export class AccountRoom implements DurableObject {
         hello.deviceId,
       );
     }
-    // A device has one connection: a new one replaces the old.
-    for (const other of this.socketsOf(hello.deviceId)) other.close(1000, "replaced");
+    // A device has one connection: a new one replaces the old. The old ones are closed only after
+    // the new one has its `ready`, so a client that switches connections before its token runs
+    // out has the new connection before it loses the old one.
+    const replaced = this.socketsOf(hello.deviceId);
     ws.serializeAttachment({
       state: "ready",
       deviceId: hello.deviceId,
       since: now,
       exp: att.exp,
       epoch: att.epoch ?? 0,
+      ...(att.max !== undefined ? { max: att.max } : {}),
+      ...(att.cap !== undefined ? { cap: att.cap } : {}),
     } satisfies Attachment);
     // Which devices are online is the members' business: a device outside the list learns none.
     const online = this.seesAccount(hello.deviceId)
@@ -631,12 +706,39 @@ export class AccountRoom implements DurableObject {
       online: true,
     });
     this.flush(ws, hello.deviceId);
+    for (const other of replaced) other.close(1000, "replaced");
   }
 
   /**
    * Bound devices that take a place: not revoked and seen within `deviceIdleMs`. Idle bindings
    * stay (with their key) but do not count.
    */
+  /**
+   * True when more computers are active than `max` and this one is not among the `max` most
+   * recently connected. Ties go to the earlier-linked computer, then the lower id, so the choice
+   * is the same every time.
+   */
+  private isPaused(deviceId: string, max: number, now: number): boolean {
+    const rows = this.sql
+      .exec<{ device_id: string; first_seen: number; last_seen: number }>(
+        "SELECT device_id, first_seen, last_seen FROM devices",
+      )
+      .toArray()
+      .filter(
+        (r) =>
+          !this.isRevoked(r.device_id) &&
+          (r.device_id === deviceId || r.last_seen >= now - LIMITS.deviceIdleMs),
+      );
+    if (rows.length <= max) return false;
+    rows.sort(
+      (x, y) =>
+        y.last_seen - x.last_seen ||
+        x.first_seen - y.first_seen ||
+        (x.device_id < y.device_id ? -1 : 1),
+    );
+    return !rows.slice(0, max).some((r) => r.device_id === deviceId);
+  }
+
   private activeDeviceCount(now: number): number {
     const rows = this.sql
       .exec<{ device_id: string }>(
@@ -647,7 +749,39 @@ export class AccountRoom implements DurableObject {
     return rows.filter((r) => !this.isRevoked(r.device_id)).length;
   }
 
-  private envelope(ws: WebSocket, from: string, env: RelayEnvelope, size: number): void {
+  /**
+   * Count one envelope against the account's day, in memory with the count saved to the one
+   * `kv` row every few envelopes (so a room evicted meanwhile may forget a few). False: the
+   * free plan's cap for the UTC day is used up.
+   */
+  private takeDaily(now: number, cap: number): boolean {
+    const day = new Date(now).toISOString().slice(0, 10);
+    if (!this.daily) {
+      const v = this.sql
+        .exec<{ value: string }>("SELECT value FROM kv WHERE key = 'daily'")
+        .toArray()[0]?.value;
+      const [d, n] = (v ?? "").split(":");
+      this.daily = { day: d ?? day, n: Number(n) || 0 };
+    }
+    if (this.daily.day !== day) this.daily = { day, n: 0 };
+    if (this.daily.n >= cap) return false;
+    this.daily.n++;
+    if (this.daily.n % LIMITS.dailyCountSaveEvery === 0 || this.daily.n >= cap) {
+      this.sql.exec(
+        "INSERT INTO kv (key, value) VALUES ('daily', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+        `${day}:${this.daily.n}`,
+      );
+    }
+    return true;
+  }
+
+  private envelope(
+    ws: WebSocket,
+    att: Extract<Attachment, { state: "ready" }>,
+    env: RelayEnvelope,
+    size: number,
+  ): void {
+    const from = att.deviceId;
     if (env.fromDevice !== from) {
       return void send(ws, err("wrong_sender", "fromDevice must be this connection's device."));
     }
@@ -656,6 +790,18 @@ export class AccountRoom implements DurableObject {
       return void send(
         ws,
         err("not_member", "Sender and recipient must be active members of the device list."),
+      );
+    }
+    if (env.eph) {
+      // Live only: an offline recipient gets nothing, and nothing is stored or counted.
+      const frame = JSON.stringify(env);
+      for (const r of this.socketsOf(env.toDevice)) safeSend(r, frame);
+      return;
+    }
+    if (att.cap !== undefined && !this.takeDaily(Date.now(), att.cap)) {
+      return void send(
+        ws,
+        err("daily_limit", "Daily message limit reached. Resets at midnight UTC."),
       );
     }
     const q = this.sql
@@ -685,6 +831,11 @@ export class AccountRoom implements DurableObject {
     }
     const frame = JSON.stringify(env);
     const now = Date.now();
+    // Online recipients get it before it is stored: a storage write holds back everything sent
+    // after it until the write is durable. The copy in the queue stays until the recipient acks
+    // it (and is sent again on its next connection if it never does), so nothing is lost. A
+    // sender's repeat of an id is sent again; the recipient drops it as a replay.
+    for (const r of this.socketsOf(env.toDevice)) safeSend(r, frame);
     const inserted = this.sql.exec(
       `INSERT INTO queue (id, to_device, from_device, size, enqueued_at, frame)
          VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING`,
@@ -696,7 +847,6 @@ export class AccountRoom implements DurableObject {
       frame,
     ).rowsWritten;
     if (!inserted) return;
-    for (const r of this.socketsOf(env.toDevice)) safeSend(r, frame);
     void this.scheduleAlarm(now + LIMITS.queueTtlMs + 1_000);
   }
 

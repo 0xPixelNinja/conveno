@@ -159,7 +159,7 @@ export async function runLogout(
   ctx.out(`${ctx.theme.status("ok")} Signed out.\n`);
   if (!r.revoked) {
     ctx.err(
-      `${ctx.theme.status("warn")} The account server could not be reached, so the login was only removed from this machine. Sign out everywhere at ${server}/account.\n`,
+      `${ctx.theme.status("warn")} The account server could not be reached, so the login was only removed from this computer. Sign out everywhere at ${server}/account.\n`,
     );
   }
   return 0;
@@ -180,7 +180,9 @@ export async function runAccount(
   if (!tokens) {
     return fail(ctx, {
       what: "You are not signed in",
-      detail: ["Conveno works without an account. Pro adds the encrypted relay."],
+      detail: [
+        "Conveno works without an account. An account links your computers: 2 free, up to 64 with Pro.",
+      ],
       fix: `Run ${cmd(t, "conveno login")}.`,
       exit: 1,
       ref: "e_account_not_logged_in",

@@ -1,4 +1,4 @@
-import type { EventPayload, Session } from "@conveno/protocol";
+import { type EventPayload, OWNER_SESSION_ID, type Session } from "@conveno/protocol";
 import { describe, expect, it } from "vitest";
 import {
   ACTIVITY_MAX,
@@ -10,7 +10,7 @@ import {
 import { sessionLabel, shortName, toolName } from "./names.js";
 import { session } from "./test-helpers.js";
 
-const claude = session(1, { name: "boss", cli: "claude", status: "idle" });
+const claude = session(1, { name: "main", cli: "claude", status: "idle" });
 const codex = session(2, { name: "api-fix", cli: "codex", status: "idle" });
 const grok = session(3, { name: "docs", cli: "grok", status: "idle" });
 
@@ -84,11 +84,19 @@ describe("activity: messages", () => {
     expect(r.message).toMatchObject({ from: claude.id, to: codex.id, at: 1000 });
   });
 
-  it("resolves a name, and lead", () => {
+  it("resolves a name, and leaves a word that names no session as it is", () => {
     const t = createActivityTracker();
-    const lead = { ...claude, isOrchestrator: true } as Session;
-    expect(t.handle(text(codex, "boss", "hi"), [lead, codex], 1).message?.to).toBe(claude.id);
-    expect(t.handle(text(codex, "lead", "hi"), [lead, codex], 2).message?.to).toBe(claude.id);
+    const named = { ...claude, name: "main" } as Session;
+    expect(t.handle(text(codex, "main", "hi"), [named, codex], 1).message?.to).toBe(claude.id);
+    expect(t.handle(text(codex, "lead", "hi"), [named, codex], 2).message?.to).toBeUndefined();
+  });
+
+  it("shows the start of a helper's answer in its finished note", () => {
+    const note = "opencode@proj-1 finished:\n\nRobin, sparrow, eagle\nand more";
+    const r = createActivityTracker().handle(text(codex, claude.id, note), [claude, codex], 1);
+    expect(r.entries[0]?.text).toBe(
+      'Codex → Claude Code "opencode@proj-1 finished: Robin, sparrow, eagle"',
+    );
   });
 
   it("names two sessions of one tool apart", () => {
@@ -161,7 +169,7 @@ describe("activity: waking up", () => {
   });
 });
 
-describe("activity: joining, leaving and the lead", () => {
+describe("activity: joining and leaving", () => {
   it("logs joined, once", () => {
     const t = createActivityTracker();
     expect(t.handle(updated(grok, "registered"), [claude], 1).entries[0]?.text).toBe(
@@ -181,20 +189,6 @@ describe("activity: joining, leaving and the lead", () => {
     ).toBe("Codex left");
     expect(t.handle(updated(codex, "unregistered"), [claude], 3).entries).toEqual([]);
   });
-
-  it("logs who is now in charge", () => {
-    const t = createActivityTracker();
-    const e = {
-      event: "orchestrator.changed",
-      data: { orchestrator: codex.id, previous: null },
-    } as EventPayload;
-    expect(t.handle(e, [claude, codex], 1).entries[0]?.text).toBe("Codex is now in charge");
-    const none = {
-      event: "orchestrator.changed",
-      data: { orchestrator: null, previous: codex.id },
-    } as EventPayload;
-    expect(t.handle(none, [claude, codex], 2).entries).toEqual([]);
-  });
 });
 
 describe("appendActivity", () => {
@@ -210,5 +204,91 @@ describe("appendActivity", () => {
   it("returns the same list when nothing is added", () => {
     const list = [{ id: 1, at: 1, text: "x" }];
     expect(appendActivity(list, [])).toBe(list);
+  });
+});
+
+describe("activity: delivery", () => {
+  const state = (s: string, from = claude.id, to = codex.id): EventPayload =>
+    ({
+      event: "message.state",
+      data: { id: "01m1".padEnd(26, "0"), from, to, state: s },
+    }) as unknown as EventPayload;
+
+  it("says when a message is held, refused or not sure", () => {
+    const t = createActivityTracker();
+    const line = (s: string) => t.handle(state(s), [claude, codex], 1).entries.map((e) => e.text);
+    expect(line("held")).toEqual(["Claude Code → Codex: Waiting until it's free"]);
+    expect(line("refused")).toEqual(["Claude Code → Codex: Couldn't deliver"]);
+    expect(line("unknown")).toEqual(["Claude Code → Codex: Not sure it arrived"]);
+  });
+
+  it("says delivered only after a message was held", () => {
+    const t = createActivityTracker();
+    expect(t.handle(state("delivered"), [claude, codex], 1).entries).toEqual([]);
+    const heldLine = t.handle(state("held"), [claude, codex], 2).entries[0]?.id;
+    const r = t.handle(state("delivered"), [claude, codex], 3);
+    expect(r.entries.map((e) => e.text)).toEqual(["Claude Code → Codex: Delivered"]);
+    // The held line was wrong after all: it goes.
+    expect(r.retract).toEqual([heldLine]);
+    expect(t.handle(state("delivered"), [claude, codex], 4).entries).toEqual([]);
+  });
+
+  it("says why a message is on hold", () => {
+    const t = createActivityTracker();
+    const ev = {
+      event: "message.state",
+      data: {
+        id: "01m2".padEnd(26, "0"),
+        from: claude.id,
+        to: codex.id,
+        state: "held",
+        detail: "Codex has it queued",
+      },
+    } as unknown as EventPayload;
+    expect(t.handle(ev, [claude, codex], 1).entries.map((e) => e.text)).toEqual([
+      "Claude Code → Codex: On hold (Codex has it queued)",
+    ]);
+  });
+
+  it("names the owner as you", () => {
+    const t = createActivityTracker();
+    const r = t.handle(state("held", OWNER_SESSION_ID), [codex], 1);
+    expect(r.entries.map((e) => e.text)).toEqual(["you → Codex: Waiting until it's free"]);
+  });
+});
+
+describe("activity: a wake the tool turned down", () => {
+  const stateOf = (s: string): EventPayload =>
+    ({
+      event: "message.state",
+      data: { id: "01m1".padEnd(26, "0"), from: claude.id, to: codex.id, state: s },
+    }) as unknown as EventPayload;
+
+  it.each([
+    ["held", "Waiting until it's free"],
+    ["refused", "Couldn't deliver"],
+  ])("takes back woke up when the message turns out %s", (state, words) => {
+    const t = createActivityTracker();
+    t.handle(text(claude, codex.id, "go"), [claude, codex], 10);
+    const woke = t.handle(
+      updated({ ...codex, status: "busy" } as Session, "updated"),
+      [claude, codex],
+      11,
+    );
+    const wokeId = woke.entries[0]?.id;
+    const r = t.handle(stateOf(state), [claude, codex], 12);
+    expect(r.retract).toEqual([wokeId]);
+    expect(r.entries.map((e) => e.text)).toEqual([`Claude Code → Codex: ${words}`]);
+    // Said once: a second report does not take back woke up again (a second held line replaces
+    // the first).
+    const again = t.handle(stateOf(state), [claude, codex], 13).retract;
+    expect(again).toEqual(state === "held" ? [r.entries[0]?.id] : undefined);
+  });
+
+  it("leaves woke up alone when the message was delivered", () => {
+    const t = createActivityTracker();
+    t.handle(text(claude, codex.id, "go"), [claude, codex], 10);
+    t.handle(updated({ ...codex, status: "busy" } as Session, "updated"), [claude, codex], 11);
+    expect(t.handle(stateOf("delivered"), [claude, codex], 12).retract).toBeUndefined();
   });
 });

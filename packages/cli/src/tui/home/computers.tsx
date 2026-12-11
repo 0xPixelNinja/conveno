@@ -28,7 +28,7 @@ import { strong, useKit } from "../kit/util.js";
 import { canStartTrial, planText, proEnded, useAccountRefresh } from "./account.js";
 import type { HomeDeps } from "./deps.js";
 import { useStoreState } from "./hooks.js";
-import { Keys, Lead, PickList, Quiet, useRoom } from "./parts.js";
+import { Keys, Lede, PickList, Quiet, useRoom } from "./parts.js";
 import { SignIn } from "./signin.js";
 import { reasonOf } from "./util.js";
 
@@ -53,14 +53,12 @@ export function machinesOf(state: Pick<AppState, "devices" | "relay">): Device[]
   ] as Device[];
 }
 
-/** True when the pitch shows instead of the list: not signed in, or not on Pro. */
-export function needsPro(state: AppState): boolean {
+/** True when the sign-in prompt shows instead of the list: not signed in. */
+export function needsSignIn(state: AppState): boolean {
   const relay = state.relay?.state;
   return (
     state.connection === "ready" &&
-    ((state.account ? !state.account.signedIn : false) ||
-      relay === "logged_out" ||
-      relay === "not_pro")
+    ((state.account ? !state.account.signedIn : false) || relay === "logged_out")
   );
 }
 
@@ -122,6 +120,7 @@ const TITLE: Record<Role, string> = { invite: "Add a computer", join: "Join with
 const REMOVED_NOTE =
   "This computer was removed from your linked computers. Press f to start over, then link it again.";
 const CONFLICT_NOTE = "Your computers' lists don't match, so linking is paused. Press f to fix it.";
+const LIMIT_NOTE = "Free links 2 computers. Pro links up to 64.";
 const LINKED_NOTE = "This computer is already linked. Choose Add a computer to add another one.";
 const NAME_LOCKED_NOTE =
   "Its name can't change while it's linked. To rename it, remove it on another computer, start over here, rename it, then link again.";
@@ -130,7 +129,7 @@ const NAME_LOCKED_NOTE =
  * Why something failed, in words for this screen: the person is already on Other computers, so
  * the fix is a key here, not "open Other computers".
  */
-export function hereText(e: unknown, fallback?: string): string {
+function hereText(e: unknown, fallback?: string): string {
   if (e instanceof ConvenoError) {
     switch (e.reason) {
       case "device_removed":
@@ -143,6 +142,8 @@ export function hereText(e: unknown, fallback?: string): string {
         return NAME_LOCKED_NOTE;
       case "signed_out":
         return "Sign in again on this computer first.";
+      case "device_limit":
+        return LIMIT_NOTE;
       case "device_not_in_list":
         return "This computer isn't in that list, so it can't use it. Choose Start over on this computer instead.";
       case "list_reset":
@@ -172,6 +173,8 @@ export function ComputersScreen({ store, deps, onBack }: ComputersProps) {
   const [role, setRole] = useState<Role>("invite");
   const [actionButton, setActionButton] = useState("");
   const [trialOpened, setTrialOpened] = useState(false);
+  // The last Add a computer was turned away because the plan links no more: offer the upgrade.
+  const [limitHit, setLimitHit] = useState(false);
   const cancelled = useRef(false);
   const startCount = useRef(0);
   // The prompt for the other computer's words is open over this screen.
@@ -184,8 +187,8 @@ export function ComputersScreen({ store, deps, onBack }: ComputersProps) {
   // In a signed list (members carry when they were added), and linked with another computer.
   const inList = machines.some((d) => d.self && d.addedAt !== undefined);
   const linked = inList && machines.length > 1;
-  const pitch = needsPro(state);
-  useAccountRefresh(store, pitch && state.account?.signedIn === true && trialOpened);
+  const pitch = needsSignIn(state);
+  useAccountRefresh(store, limitHit && trialOpened);
   const at = Math.min(focus, Math.max(0, machines.length - 1));
   const pairing = phase.k === "waiting" || phase.k === "confirm" || phase.k === "finishing";
 
@@ -202,6 +205,7 @@ export function ComputersScreen({ store, deps, onBack }: ComputersProps) {
       return;
     }
     cancelled.current = false;
+    setLimitHit(false);
     startCount.current = state.devices?.devices.length ?? 0;
     const since = Date.now();
     setNote(undefined);
@@ -225,6 +229,7 @@ export function ComputersScreen({ store, deps, onBack }: ComputersProps) {
       if (e instanceof ConvenoError && e.reason) {
         setPhase({ k: "idle" });
         setNote({ text, ok: false });
+        if (e.reason === "device_limit") setLimitHit(true);
       } else setPhase({ k: "failed", error: text });
     }
   };
@@ -291,6 +296,13 @@ export function ComputersScreen({ store, deps, onBack }: ComputersProps) {
           if (asking.current) {
             asking.current = false;
             dialog.pop();
+          }
+          if (s.reason === "device_limit") {
+            // Back to the list, where the note and the upgrade button are.
+            setLimitHit(true);
+            setNote({ text: s.error ?? LIMIT_NOTE, ok: false });
+            setPhase({ k: "idle" });
+            return;
           }
           setPhase({ k: "failed", error: s.error ?? "The other computer stopped linking." });
         }
@@ -573,67 +585,21 @@ export function ComputersScreen({ store, deps, onBack }: ComputersProps) {
   }
 
   if (pitch) {
-    const signedIn = state.account?.signedIn === true;
-    const trial = canStartTrial(state.account);
-    const ended = proEnded(state.account);
     const choose = (id: string): void => {
       if (id === "back") onBack();
-      else if (!signedIn) setPhase({ k: "signing-in" });
-      else if (ended) {
-        void (async () => {
-          try {
-            await actions.openAccountPage();
-            setTrialOpened(true);
-            setNote({ text: "Opened your account page in the browser.", ok: true });
-          } catch (e) {
-            setNote({ text: reasonOf(e, "That did not work."), ok: false });
-          }
-        })();
-      } else if (trial) {
-        void (async () => {
-          try {
-            await actions.startTrial();
-            setTrialOpened(true);
-            setNote({ text: "Opened the trial page in your browser.", ok: true });
-          } catch (e) {
-            setNote({ text: reasonOf(e, "That did not work."), ok: false });
-          }
-        })();
-      } else void actions.openAccountPage();
+      else setPhase({ k: "signing-in" });
     };
     return frame(
       <>
         <Text wrap="wrap" {...k.ink}>
-          {wrapWords(
-            trial
-              ? "Linking computers is part of Pro. Try it free for 14 days."
-              : ended
-                ? "Your Pro plan has ended, so your computers can't reach each other."
-                : "Have another computer? Sign in and its tools join your team.",
-            room.width,
-          )}
+          {wrapWords("Link your other computers. Free links 2, Pro links up to 64.", room.width)}
         </Text>
-        <Quiet>
-          {trial
-            ? "Start the trial in your browser, then come back here. This page updates by itself."
-            : ended
-              ? "Subscribe in your browser to link them again. This page updates by itself."
-              : "Setting up a new one? Sign in with the same account there."}
-        </Quiet>
+        <Quiet>Sign in with the same account on each computer.</Quiet>
         <Quiet>{PRIVACY_LINE}</Quiet>
         <Box marginTop={1}>
           <Buttons
             items={[
-              {
-                id: "go",
-                label: !signedIn
-                  ? "Sign in"
-                  : trial
-                    ? "Start 14-day trial"
-                    : ended
-                      ? "Subscribe"
-                      : "See plans",
-              },
+              { id: "go", label: "Sign in" },
               { id: "back", label: "Back" },
             ]}
             value={pitchButton}
@@ -641,19 +607,8 @@ export function ComputersScreen({ store, deps, onBack }: ComputersProps) {
             onSubmit={choose}
           />
         </Box>
-        {note ? (
-          <Text wrap="wrap" color={note.ok ? k.c.ok : k.c.error}>
-            {note.text}
-          </Text>
-        ) : null}
       </>,
-      [
-        { k: "enter", label: "choose", run: () => choose(pitchButton) },
-        ...(signedIn
-          ? [{ k: "r", label: "refresh", run: () => void actions.refreshAccount() }]
-          : []),
-        back,
-      ],
+      [{ k: "enter", label: "choose", run: () => choose(pitchButton) }, back],
     );
   }
 
@@ -662,7 +617,7 @@ export function ComputersScreen({ store, deps, onBack }: ComputersProps) {
     const idle: KeyHint = { k: "enter", label: "back", run: () => setPhase({ k: "idle" }) };
     return frame(
       <>
-        <Lead>{TITLE[role]}</Lead>
+        <Lede>{TITLE[role]}</Lede>
         <Text wrap="wrap" {...k.ink}>
           {wrapWords(
             role === "invite"
@@ -710,7 +665,9 @@ export function ComputersScreen({ store, deps, onBack }: ComputersProps) {
   }
 
   const a = state.account;
-  const line = a?.signedIn ? `Signed in · ${planText(a)}` : "Checking…";
+  const line = a?.signedIn
+    ? `Signed in · ${planText(a)}${/pro/i.test(a.plan ?? "") ? "" : ", links 2 computers"}`
+    : "Checking…";
   const rows = machines.map((d) => ({
     id: d.deviceId,
     label: d.self ? `${d.name} (this one)` : d.name,
@@ -719,7 +676,7 @@ export function ComputersScreen({ store, deps, onBack }: ComputersProps) {
     }`,
   }));
   const inner = boxed ? room.width - 4 : room.width;
-  // Lead line, blank, box border (2), conflict line, blank, the bottom part (3-4), key bar (2).
+  // Lede line, blank, box border (2), conflict line, blank, the bottom part (3-4), key bar (2).
   // The rows under the list: the buttons, the privacy line, the key bar, and any warning (which
   // wraps when the room is narrow).
   const warnRows =
@@ -735,16 +692,41 @@ export function ComputersScreen({ store, deps, onBack }: ComputersProps) {
     { id: "add", label: "Add a computer" },
     { id: "join", label: "Join with a code" },
   ];
+  const pro = /pro/i.test(state.account?.plan ?? "");
+  const trial = canStartTrial(state.account);
+  const upgradeLabel = trial
+    ? "Start 14-day trial"
+    : proEnded(state.account)
+      ? "Subscribe"
+      : "See plans";
+  const upgradeItem = limitHit && !pro ? [{ id: "upgrade", label: upgradeLabel }] : [];
   const actionItems = removed
     ? [{ id: "reset", label: "Start over on this computer" }]
     : machines.length <= 1
-      ? [...actions2].reverse()
-      : actions2;
+      ? [...[...actions2].reverse(), ...upgradeItem]
+      : [...actions2, ...upgradeItem];
   const actionNow = actionItems.some((i) => i.id === actionButton)
     ? actionButton
     : (actionItems[0]?.id ?? "add");
+  const upgrade = (): void => {
+    void (async () => {
+      try {
+        if (trial) {
+          await actions.startTrial();
+          setNote({ text: "Opened the trial page in your browser.", ok: true });
+        } else {
+          await actions.openAccountPage();
+          setNote({ text: "Opened your account page in the browser.", ok: true });
+        }
+        setTrialOpened(true);
+      } catch (e) {
+        setNote({ text: reasonOf(e, "That did not work."), ok: false });
+      }
+    })();
+  };
   const runAction = (id: string): void => {
-    if (id === "reset") forget();
+    if (id === "upgrade") upgrade();
+    else if (id === "reset") forget();
     else void startPairing(id === "join" ? "join" : "invite");
   };
   return frame(

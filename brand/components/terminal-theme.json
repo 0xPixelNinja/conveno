@@ -15,7 +15,7 @@
   },
   "roles": {
     "entry": {
-      "use": "The accent, reserved for: orchestrator dot, live tier, links, and the spinner's point (the mark's point). Not commands and not the prompt.",
+      "use": "The accent, reserved for: lead dot, live tier, links, and the spinner's point (the mark's point). Not commands and not the prompt.",
       "truecolor": {
         "dark": "#8CA6FF",
         "light": "#2346D9"
@@ -273,7 +273,7 @@
       "error": "x",
       "orchestrator": "●"
     },
-    "note": "Orchestrator is the only blue status. Same five shapes as the status-* icons and the UI chips."
+    "note": "Lead is the only blue status. Same five shapes as the status-* icons and the UI chips."
   },
   "spinner": {
     "name": "entry-write",

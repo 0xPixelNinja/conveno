@@ -9,12 +9,11 @@ const ISO = "2026-11-27T14:00:00.000Z";
 export function session(n: number, over: Partial<Session> = {}): Session {
   return {
     id: ID(n),
-    name: `worker-${n}`,
+    name: `helper-${n}`,
     cli: "claude",
     deviceId: "dev",
     cwd: "/work",
     status: "idle",
-    isOrchestrator: false,
     deliveryTier: "live",
     spawned: false,
     spawnDepth: 0,
@@ -44,11 +43,11 @@ export function fakeClient(
       delivery: "live",
       deliveredTo: { id: ID(1), name: p.to },
     }),
-    "orchestrator.claim": (p: { sessionId: string }) => ({
-      orchestrator: p.sessionId,
-      previous: null,
+    "helper.stop": (p: { target: string }) => ({
+      target: { id: ID(2), name: p.target },
+      stopped: true,
     }),
-    "orchestrator.clear": () => ({ previous: null }),
+    "helper.lastAnswer": () => ({}),
     "session.remove": () => ({ ok: true }),
     "session.rename": (p: { sessionId: string; name: string }) => ({
       session: { ...(data.sessions ?? []).find((s) => s.id === p.sessionId), name: p.name },

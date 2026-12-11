@@ -27,7 +27,6 @@ export interface WakeBatch {
   text: string;
   /** Messages still queued after this batch. */
   remaining: number;
-  orchestrator: SessionId | null;
 }
 
 export type WakeResult = { ok: true; batch: WakeBatch } | { ok: false; reason: WakeStop };
@@ -57,6 +56,8 @@ export interface WaitForWakeOptions {
    * `maxChars`). The rest stays queued for the next batch. Default: no budget.
    */
   maxChars?: number;
+  /** The batch is posted to Claude Code's inbox: frame the user's messages for that (`formatContinuation`). */
+  claudeInbox?: boolean;
 }
 
 export interface RunWakerOptions extends WaitForWakeOptions {
@@ -75,9 +76,11 @@ export interface RunWakerOptions extends WaitForWakeOptions {
  * What came of a daemon wake. `queued`: the CLI took the text, the messages stay delivered.
  * `unknown`: no answer in time, so the CLI may have taken it; the messages stay delivered rather
  * than risk a second copy. `unsupported`: this CLI cannot be woken this way (missing or too old),
- * so the daemon stops asking. `failed`: the daemon tries again later.
+ * so the daemon stops asking. `failed`: the daemon tries again later. `closed`: the window is gone
+ * (the CLI's server still holds the conversation): the daemon takes the session offline and the
+ * messages wait for the window to come back.
  */
-export type WakeOutcome = "queued" | "unknown" | "unsupported" | "failed";
+export type WakeOutcome = "queued" | "unknown" | "unsupported" | "failed" | "closed";
 
 /**
  * What runs a CLI's idle wake from inside the daemon, for a CLI woken by running a command (Codex
@@ -88,6 +91,17 @@ export type DaemonWake = (a: {
   text: string;
   messages: Message[];
   nativeId?: string;
+  /**
+   * Chosen by the daemon for this wake ([A-Za-z0-9_-], up to 64). A waker that can tag the text
+   * with it (Codex: `clientUserMessageId`) lets the CLI's observer confirm the turn started
+   * (`ObserverSink.wakeStarted`).
+   */
+  wakeId?: string;
+  /**
+   * The person interrupted the session's last turn, so the CLI keeps queued input until the person
+   * types (Codex). A waker that can start a turn another way does that.
+   */
+  interrupted?: boolean;
 }) => Promise<WakeOutcome>;
 
 const DEFAULT_POLL_MS = 30_000;
@@ -179,9 +193,12 @@ function openWatch(o: WaitForWakeOptions) {
             ok: true,
             batch: {
               messages: r.messages,
-              text: formatContinuation(r.messages, r.orchestrator, r.remaining),
+              text: formatContinuation(
+                r.messages,
+                r.remaining,
+                o.claudeInbox ? { claudeInbox: true } : {},
+              ),
               remaining: r.remaining,
-              orchestrator: r.orchestrator,
             },
           };
         }

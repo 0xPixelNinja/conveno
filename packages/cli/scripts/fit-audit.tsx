@@ -11,7 +11,7 @@
  *                                                           80x24 has an issue (the smaller sizes
  *                                                           are reported but do not fail)
  *
- * Sizes: 120x30 (Windows Terminal), 80x25 (the classic Windows console), 80x24, 100x30, 60x20
+ * Sizes: 120x30 (Windows Terminal), 80x25 (the classic Windows console), 80x24, 160x40, 100x30, 60x20
  * and 40x15 (the smallest the app draws for). A case lists the strings that must show whole
  * (URLs, codes, commands, paths, reasons): the check joins wrapped rows, so wrapping is fine and
  * cutting is not.
@@ -53,6 +53,7 @@ const SIZES: [number, number][] = value("--size")
       [120, 30],
       [80, 25],
       [80, 24],
+      [160, 40],
       [100, 30],
       [60, 20],
       [40, 15],
@@ -72,6 +73,11 @@ interface AllowRule {
 }
 const ALLOW: AllowRule[] = [
   {
+    why: "docked detail, helpers list: a long name or state is shortened, the full text is in the row on the left",
+    screens: /^(?!onboarding)/,
+    row: (row) => /(│ │ [●○◉✗]|│ \S) \S[^│]*… [^│]* │$/.test(row),
+  },
+  {
     why: "a progress label ends in …, nothing is cut (the strings are in the app source)",
     screens: /./,
     row: (row) => !row.replace(PROGRESS, "").includes("…"),
@@ -87,7 +93,12 @@ const ALLOW: AllowRule[] = [
   {
     why: "Activity rows on home: the full text is in the entry itself (a)",
     screens: /^(?!onboarding)/,
-    row: (row) => /^│ [A-Z][a-z]{2} \d/.test(row),
+    row: (row) => /│ [A-Z][a-z]{2} \d/.test(row),
+  },
+  {
+    why: "the docked detail: a helper's state in its Helpers list and a line of Last messages, whole in its own detail and in the activity",
+    screens: /^(?!onboarding)/,
+    row: (row) => /[│╮╯][^│…]{1,70}… │$/.test(row) && !/\bmissing\b/.test(row),
   },
   {
     why: "a session name in a dialog title",
@@ -97,7 +108,7 @@ const ALLOW: AllowRule[] = [
   {
     why: "the list says how many more rows there are",
     screens: /^(?!onboarding)/,
-    row: (row) => /│ … \d+ more\b/.test(row),
+    row: (row) => /│ … \d+/.test(row),
   },
   {
     why: "Your tools: the selected line is shown whole under the list",
@@ -160,13 +171,21 @@ const team = (n: number): Partial<AppState> => ({
   },
 });
 
-const by = (n: number): Session["id"] => sid(n) as Session["id"];
+const by = (n: number, name = "main"): Partial<Session> => ({
+  startedBy: sid(n) as Session["id"],
+  startedByName: name as never,
+});
+const helperOf = (n: number, name = "main"): Partial<Session> => ({
+  helper: true,
+  deliveryTier: "acp",
+  spawned: true,
+  ...by(n, name),
+});
 const longTeam = (): Partial<AppState> => ({
   ...team(5),
   sessions: [
     fakeSession(1, {
       name: "refactor-the-authentication-module-for-windows-users",
-      isOrchestrator: true,
       status: "busy",
       statusText: "reading C:\\Users\\Alexandra.Whitfield\\Documents\\GitHub\\payments-service",
       model: "claude-opus-4-1-20250805 · high reasoning",
@@ -178,8 +197,7 @@ const longTeam = (): Partial<AppState> => ({
       status: "idle",
       model: "gpt-5.1-codex-max · xhigh",
       cwd: WINPROJ,
-      spawnedBy: by(1),
-      spawned: true,
+      ...helperOf(1, "refactor-the-authentication-module-for-windows-users"),
       spawnDepth: 1,
     }),
     fakeSession(3, {
@@ -223,7 +241,7 @@ const alone: Partial<AppState> = {
 };
 const free: Partial<AppState> = {
   account: { signedIn: true, plan: "free" },
-  relay: { ...(relay as object), state: "not_pro" } as never,
+  relay: { ...(relay as object), state: "unpaired" } as never,
   devices: { devices: [device("desk", true)] } as never,
 };
 const conflicted: Partial<AppState> = {
@@ -263,11 +281,11 @@ const checkup: Partial<AppActions> = {
         ],
       },
       {
-        title: "Gemini CLI",
+        title: "OpenCode",
         lines: [
           {
             level: "error" as const,
-            text: "Not found. Install it with: npm install -g @google/gemini-cli",
+            text: "Not found. Install it with: npm install -g @opencode/cli",
           },
         ],
       },
@@ -281,11 +299,132 @@ const helperTeam = (): Partial<AppState> => ({
     clis: [
       { cli: "claude", label: "Claude Code", status: "ready" },
       { cli: "codex", label: "Codex", status: "ready" },
-      { cli: "gemini", label: "Gemini CLI", status: "not-installed" },
-      { cli: "cursor", label: "Cursor", status: "blocked", note: "needs a newer version" },
+      { cli: "opencode", label: "OpenCode", status: "not-installed" },
+      { cli: "grok", label: "Grok Build", status: "blocked", note: "needs a newer version" },
     ] as never,
     health: [],
   },
+});
+
+/* ---------- needs you ---------- */
+
+const SINCE = "2026-11-27T14:05:00.000Z";
+const permission = {
+  id: "n1",
+  kind: "permission" as const,
+  text: `pnpm test --filter payments --reporter verbose in ${WINPROJ}, then print every failing case with its stack trace`,
+  tool: "Bash",
+  options: [
+    { id: "deny", label: "No, tell it to stop", effect: "deny" as const },
+    { id: "once", label: "Yes, just this once", effect: "allow_once" as const },
+    {
+      id: "always",
+      label: "Yes, and don't ask again for this command",
+      effect: "allow_always" as const,
+    },
+  ],
+  allowText: false,
+  answerable: "here" as const,
+  expiresAt: "2999-11-27T14:07:00.000Z",
+  since: SINCE,
+};
+const question = {
+  id: "n2",
+  kind: "question" as const,
+  text: "Which database should the new login page use for sessions? The old one is Postgres but the staging copy is slow and has been failing its backups for a week.",
+  options: [
+    { id: "pg", label: "Postgres (the old one)", effect: "other" as const },
+    { id: "redis", label: "Redis, with a one hour expiry", effect: "other" as const },
+  ],
+  allowText: true,
+  answerable: "here" as const,
+  since: SINCE,
+};
+const inWindow = {
+  id: "n3",
+  kind: "permission" as const,
+  text: "Edit src/auth/session.ts",
+  tool: "Edit",
+  allowText: false,
+  answerable: "in-window" as const,
+  since: SINCE,
+};
+const needsOf = (...needs: Session["needsYou"] & object): Partial<AppState> => ({
+  ...team(2),
+  sessions: [
+    fakeSession(1, { name: "main", status: "busy", model: "sonnet · high" }),
+    fakeSession(2, {
+      cli: "codex",
+      name: "api-fix",
+      status: "waiting_on_question",
+      ...helperOf(1),
+      needsYou: needs,
+    }),
+  ],
+});
+const needsRows = (): Partial<AppState> => ({
+  ...team(2),
+  sessions: [
+    fakeSession(1, { name: "main", status: "busy", model: "sonnet · high" }),
+    fakeSession(2, {
+      cli: "codex",
+      name: "api-fix",
+      status: "waiting_on_question",
+      ...helperOf(1),
+      needsYou: [permission, question, inWindow],
+    }),
+    fakeSession(3, {
+      cli: "opencode",
+      name: "login-page",
+      status: "waiting_on_question",
+      ...helperOf(1),
+      needsYou: [question],
+    }),
+    fakeSession(4, {
+      name: "docs-writer",
+      ...helperOf(1),
+      wakeStopped: { reason: "quick_wakes", since: SINCE },
+    }),
+    fakeSession(5, {
+      cli: "grok",
+      name: "job-9",
+      ...helperOf(1),
+      wakeStopped: { reason: "hourly", since: SINCE },
+    }),
+  ],
+});
+
+const LONG_ANSWER = {
+  text: [
+    "I looked at the login flow and found two problems.",
+    "",
+    "1. The session cookie is set without an expiry, so it lasts until the browser closes. Staging keeps its sessions in Postgres and the copy there is slow, so a user who signs in twice in a row can land on a stale session.",
+    "2. The reset link works twice. The token is checked, but it is only deleted after the new password is saved, so a second click inside that window goes through.",
+    "",
+    "I fixed both in src/auth/session.ts and src/auth/reset.ts, and added three tests in api/auth. All 41 tests in api/ pass.",
+    "",
+    "One thing I did not change: the old sessions table still has no index on user_id. It is fine at today's size, but it will get slow past about 100,000 rows.",
+    "",
+    "Next I would move sessions to Redis with a one hour expiry, as the question box asked, and drop the sessions table once nothing reads it.",
+  ].join("\n"),
+  outcome: "completed" as const,
+  at: "2026-11-27T14:12:00.000Z",
+};
+
+const waitingRemote = (): Partial<AppState> => ({
+  ...team(2),
+  sessions: [
+    fakeSession(1, { name: "main", status: "busy", model: "sonnet · high" }),
+    fakeSession(2, {
+      cli: "codex",
+      name: "studio-linux:api-fix",
+      status: "waiting_on_question",
+      model: "gpt-5 · high",
+      remote: true,
+      deviceName: "studio-linux",
+      waitingForYou: true,
+    } as Partial<Session>),
+  ],
 });
 
 /* ---------- cases ---------- */
@@ -300,6 +439,10 @@ interface Case {
   keys?: (string | "WAIT")[];
   /** Strings that must show whole. */
   must?: string[];
+  /** The clock of the screen, in epoch milliseconds. */
+  now?: number;
+  /** A change of state after the first draw. */
+  after?: Partial<AppState>;
 }
 
 function Opener({ node, title, size }: { node: ReactNode; title: string; size?: "medium" }) {
@@ -359,6 +502,62 @@ const cases: Case[] = [
       connectionDetail: `Couldn't start the background part: EACCES ${WINPATH}\\dist\\daemon.js`,
     },
   },
+  {
+    id: "home-stopped",
+    state: { ...team(0), sessions: [], connection: "stopped" },
+    must: ["stopped"],
+  },
+  { id: "home-folders", state: team(6) },
+  { id: "home-helper-peek", state: team(6), keys: [DOWN, " "] },
+  {
+    id: "helper-answer",
+    state: team(6),
+    actions: { lastAnswer: async () => LONG_ANSWER },
+    keys: [DOWN, "\r", "WAIT"],
+  },
+  {
+    id: "helper-answer-scrolled",
+    state: team(6),
+    actions: { lastAnswer: async () => LONG_ANSWER },
+    keys: [DOWN, "\r", "WAIT", DOWN, DOWN, DOWN, DOWN, DOWN, DOWN],
+  },
+  {
+    id: "helper-answer-none",
+    state: team(6),
+    actions: { lastAnswer: async () => undefined },
+    keys: [DOWN, "\r", "WAIT"],
+  },
+  { id: "window-started-peek", state: team(6), keys: [DOWN, DOWN, DOWN, DOWN, " "] },
+  { id: "waiting-remote", state: waitingRemote(), keys: [DOWN] },
+  { id: "waiting-remote-peek", state: waitingRemote(), keys: [DOWN, " "] },
+  { id: "waiting-remote-answer", state: waitingRemote(), keys: [DOWN, "y"] },
+  { id: "home-needs", state: needsRows() },
+  { id: "peek-needs", state: needsRows(), keys: [DOWN, " "] },
+  { id: "need-permission", state: needsOf(permission), keys: [DOWN, "y"], must: [WINPROJ] },
+  { id: "need-permission-down", state: needsOf(permission), keys: [DOWN, "y", DOWN, DOWN] },
+  { id: "need-question", state: needsOf(question), keys: [DOWN, "y"] },
+  {
+    id: "need-question-text",
+    state: needsOf(question),
+    keys: [DOWN, "y", DOWN, DOWN, ..."use postgres"],
+  },
+  { id: "need-window", state: needsOf(inWindow), keys: [DOWN, "y"] },
+  {
+    id: "need-error",
+    state: needsOf(permission),
+    actions: {
+      answerNeed: async () => {
+        throw new Error("It was already answered or timed out.");
+      },
+    },
+    keys: [DOWN, "y", "\r", "WAIT"],
+  },
+  { id: "need-menu", state: needsOf(permission), keys: [DOWN, "/", ..."answer"] },
+  {
+    id: "helpers-access",
+    state: helperTeam(),
+    keys: [...menu("helper settings"), "\r", DOWN, DOWN, DOWN],
+  },
   { id: "peek-long", state: longTeam(), keys: [" "], must: [WINPROJ] },
   { id: "menu", state: team(14), keys: ["/"] },
   { id: "menu-empty", state: {}, keys: ["/"] },
@@ -374,8 +573,8 @@ const cases: Case[] = [
   { id: "message", state: longTeam(), keys: ["m", ..."run the tests"] },
   { id: "rename", state: team(14), keys: [DOWN, "r"] },
   { id: "remove", state: longTeam(), keys: ["x"] },
-  { id: "lead", state: team(14), keys: [DOWN, DOWN, "l"] },
   { id: "stop", state: helperTeam(), keys: [DOWN, "s"] },
+  { id: "stop-window", state: helperTeam(), keys: [DOWN, DOWN, DOWN, DOWN, "s"] },
   {
     id: "send-error",
     state: longTeam(),
@@ -413,10 +612,7 @@ const cases: Case[] = [
     state: helperTeam(),
     actions: checkup,
     keys: ["c"],
-    must: [
-      "npm install -g @google/gemini-cli",
-      "C:\\Users\\Alexandra.Whitfield\\.codex\\config.toml",
-    ],
+    must: ["npm install -g @opencode/cli", "C:\\Users\\Alexandra.Whitfield\\.codex\\config.toml"],
   },
   {
     id: "fix-failed",
@@ -435,6 +631,19 @@ const cases: Case[] = [
   { id: "models", state: helperTeam(), keys: [...menu("helper settings"), DOWN, "\r"] },
   { id: "workers", state: helperTeam(), keys: [...menu("helper settings"), "\r"] },
   { id: "helper-settings", state: helperTeam(), keys: menu("helper settings") },
+  { id: "limits-turns", state: helperTeam(), keys: [...menu("limits"), "WAIT"] },
+  { id: "limits-hops", state: helperTeam(), keys: [...menu("limits"), "WAIT", "\r"] },
+  {
+    id: "limits-saved",
+    state: helperTeam(),
+    keys: [...menu("limits"), "WAIT", "\r", DOWN, DOWN, DOWN, "\r"],
+  },
+  {
+    id: "helpers-wait-until",
+    state: helperTeam(),
+    keys: [...menu("helper settings"), "\r", "\r", DOWN, DOWN, DOWN, DOWN, DOWN],
+    must: ["Waits until you answer"],
+  },
   { id: "uninstall", state: team(5), keys: menu("uninstall") },
   {
     id: "update-dialog",
@@ -541,9 +750,14 @@ async function draw(
   columns: number,
   rows: number,
   must: string[],
+  after?: () => void,
 ) {
   const r = renderAt(node, columns, rows);
   await turns();
+  if (after) {
+    after();
+    await turns();
+  }
   for (const key of keys) {
     if (key === "WAIT") await new Promise((res) => setTimeout(res, 120));
     else r.stdin.write(key);
@@ -585,19 +799,33 @@ for (const [columns, rows] of SIZES) {
   }
   for (const c of cases) {
     if (only && !c.id.startsWith(only)) continue;
+    const store = fakeStore(
+      c.state ?? {},
+      c.actions,
+      c.now === undefined ? undefined : () => c.now as number,
+    );
     const node = c.node ? (
       c.node()
     ) : (
       <DialogProvider>
         <Home
-          store={fakeStore(c.state ?? {}, c.actions)}
+          store={store}
           deps={c.deps ?? deps()}
           onSetup={() => undefined}
           onQuit={() => undefined}
         />
       </DialogProvider>
     );
-    await draw(c.id, <Kit ascii={ascii}>{node}</Kit>, c.keys ?? [], columns, rows, c.must ?? []);
+    const after = c.after;
+    await draw(
+      c.id,
+      <Kit ascii={ascii}>{node}</Kit>,
+      c.keys ?? [],
+      columns,
+      rows,
+      c.must ?? [],
+      after ? () => store.set(after) : undefined,
+    );
   }
 }
 

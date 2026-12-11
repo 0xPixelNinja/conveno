@@ -5,7 +5,7 @@ import { isNewer } from "../../update.js";
 import type { AppActions, AppState } from "../contract.js";
 import { cutCells, Spinner, useKeys, WholeText } from "../kit/index.js";
 import { tint, useKit } from "../kit/util.js";
-import { Keys, Lead, Quiet, useRoom } from "./parts.js";
+import { Keys, Lede, Quiet, useRoom } from "./parts.js";
 import { reasonOf } from "./util.js";
 
 export interface UpdateScreenProps {
@@ -123,7 +123,7 @@ export function UpdateScreen({ actions, update, onBack }: UpdateScreenProps) {
   if (phase.at === "done") {
     return (
       <Box flexDirection="column" width={w}>
-        <Lead>{`Conveno ${phase.latest} is installed.`}</Lead>
+        <Lede>{`Conveno ${phase.latest} is installed.`}</Lede>
         <Quiet>Close Conveno and open it again to use it. Your AI tools keep running.</Quiet>
         <Keys keys={[{ k: "enter", label: "ok", run: onBack }]} width={w} />
       </Box>
@@ -132,7 +132,7 @@ export function UpdateScreen({ actions, update, onBack }: UpdateScreenProps) {
   if (phase.at === "current") {
     return (
       <Box flexDirection="column" width={w}>
-        <Lead>Conveno is up to date.</Lead>
+        <Lede>Conveno is up to date.</Lede>
         <Quiet>{`You have ${phase.version}, the newest one.`}</Quiet>
         <Keys keys={[{ k: "enter", label: "ok", run: onBack }]} width={w} />
       </Box>
@@ -141,7 +141,7 @@ export function UpdateScreen({ actions, update, onBack }: UpdateScreenProps) {
   if (phase.at === "offline") {
     return (
       <Box flexDirection="column" width={w}>
-        <Lead>Couldn't check for updates.</Lead>
+        <Lede>Couldn't check for updates.</Lede>
         <Quiet>Check your internet connection and try again.</Quiet>
         <Keys keys={[{ k: "enter", label: "ok", run: onBack }]} width={w} />
       </Box>
@@ -150,7 +150,7 @@ export function UpdateScreen({ actions, update, onBack }: UpdateScreenProps) {
   if (phase.at === "manual") {
     return (
       <Box flexDirection="column" width={w}>
-        <Lead>{`Conveno ${phase.latest} is out.`}</Lead>
+        <Lede>{`Conveno ${phase.latest} is out.`}</Lede>
         <Quiet>
           Conveno can't tell how it was installed. Run this in a terminal, then open Conveno again:
         </Quiet>
@@ -163,7 +163,7 @@ export function UpdateScreen({ actions, update, onBack }: UpdateScreenProps) {
   }
   return (
     <Box flexDirection="column" width={w}>
-      <Lead>{`Couldn't update Conveno to ${phase.latest}.`}</Lead>
+      <Lede>{`Couldn't update Conveno to ${phase.latest}.`}</Lede>
       <Text wrap="wrap" {...tint(k.c.error)}>
         {phase.reason}
       </Text>

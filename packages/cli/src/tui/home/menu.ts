@@ -7,8 +7,10 @@ export interface MenuContext {
   session?: {
     /** On another computer: it cannot be stopped from here. */
     remote: boolean;
-    /** Conveno started it in the background: it can be stopped. */
-    spawned: boolean;
+    /** It is a helper in the background: it can be stopped. */
+    helper: boolean;
+    /** It has something waiting on you, so "Answer" shows. */
+    needs: boolean;
   };
   /** The detail is docked on the right, so "Show details" has nothing to open. */
   docked: boolean;
@@ -33,12 +35,12 @@ export function menuItems(ctx: MenuContext): ChoiceItem[] {
   return [
     ...(s
       ? [
-          item(here, "send", "Send a message", "enter"),
+          ...(s.needs ? [item(here, "answer", "Answer what it asks", "y")] : []),
+          item(here, "send", "Send a message", s.helper && !s.remote ? "m" : "enter"),
           ...(ctx.docked ? [] : [item(here, "peek", "Show details", "space")]),
-          item(here, "lead", "Put in charge", "l"),
           item(here, "rename", "Rename", "r"),
-          // Stop is for helpers this computer started. Remove works for any session here.
-          ...(s.remote || !s.spawned ? [] : [item(here, "stop", "Stop this helper", "s")]),
+          // Stop is for helpers on this computer. Remove works for any session here.
+          ...(s.remote || !s.helper ? [] : [item(here, "stop", "Stop this helper", "s")]),
           item(here, "remove", "Remove this session", "x"),
         ]
       : []),
@@ -46,6 +48,7 @@ export function menuItems(ctx: MenuContext): ChoiceItem[] {
     item("Team", "activity", "Show all the activity", "a"),
     item("Settings", "check", "Your tools", "c"),
     item("Settings", "helpers", "Helper settings"),
+    item("Settings", "limits", "Limits"),
     item("Settings", "account", "Account"),
     item("Settings", "computers", "Other computers"),
     ...(ctx.update ? [item("Conveno", "update", "Update Conveno", "u")] : []),
@@ -56,22 +59,23 @@ export function menuItems(ctx: MenuContext): ChoiceItem[] {
 
 /** Helper settings: the three screens that used to sit in the menu. */
 export const HELPER_SETTINGS: ChoiceItem[] = [
-  { id: "workers", label: "Worker access" },
-  { id: "models", label: "Worker models" },
+  { id: "workers", label: "Helper access" },
+  { id: "models", label: "Helper models" },
   { id: "downloads", label: "Helper downloads" },
 ];
 
 /** The key list. Picking a row does what the key does. */
 export const KEY_ITEMS: ChoiceItem[] = [
   { id: "move", label: "↑ ↓", hint: "move between your sessions (or click one)" },
-  { id: "send", label: "enter or m", hint: "send a message to the one you picked" },
+  { id: "send", label: "m", hint: "send a message to the one you picked" },
+  { id: "enter", label: "enter", hint: "helper: its last answer. Others: a message" },
   { id: "peek", label: "space", hint: "show its details" },
   { id: "activity", label: "a", hint: "all the activity between your sessions" },
-  { id: "lead", label: "l", hint: "put it in charge" },
   { id: "rename", label: "r", hint: "rename it" },
   { id: "start", label: "n", hint: "start a new helper" },
-  { id: "stop", label: "s", hint: "stop a helper you started" },
+  { id: "stop", label: "s", hint: "stop a helper" },
   { id: "remove", label: "x", hint: "take it off the list" },
+  { id: "answer", label: "y", hint: "answer what it asks" },
   { id: "check", label: "c", hint: "check your tools" },
   { id: "fix", label: "f", hint: "fix a tool that needs it" },
   { id: "update", label: "u", hint: "update Conveno" },

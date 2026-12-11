@@ -1,6 +1,6 @@
 {
   "name": "@conveno/protocol",
-  "version": "0.2.4",
+  "version": "0.2.6-rc.7",
   "private": true,
   "description": "Wire protocol for Conveno: zod schemas, framing and IPC helpers.",
   "license": "Apache-2.0",

@@ -322,16 +322,16 @@ describe("DialogConfirm", () => {
     const onYes = vi.fn();
     const onNo = vi.fn();
     const r = mountOpener((d) =>
-      d.push(<DialogConfirm message="Make Codex the lead?" onYes={onYes} onNo={onNo} />, {
-        title: "Lead",
+      d.push(<DialogConfirm message="Stop Codex api-fix?" onYes={onYes} onNo={onNo} />, {
+        title: "Stop",
       }),
     );
     await flush();
-    await pressUntil(r.stdin, "o", () => expect(r.lastFrame()).toContain("Make Codex the lead?"));
+    await pressUntil(r.stdin, "o", () => expect(r.lastFrame()).toContain("Stop Codex api-fix?"));
     expect(r.lastFrame()).toContain("[ Yes (y) ]");
     await pressUntil(r.stdin, "y", () => expect(onYes).toHaveBeenCalledTimes(1));
     expect(onNo).not.toHaveBeenCalled();
-    await vi.waitFor(() => expect(r.lastFrame()).not.toContain("Make Codex the lead?"));
+    await vi.waitFor(() => expect(r.lastFrame()).not.toContain("Stop Codex api-fix?"));
   });
 
   it("answers No with a click on the button", async () => {
@@ -418,16 +418,16 @@ describe("DialogPrompt", () => {
   });
 
   it("keeps an error under the box without closing, and starts from the initial text", async () => {
-    const onSubmit = vi.fn(async (t: string) => (t === "boss" ? "Pick a new name." : undefined));
-    const r = prompt(onSubmit, vi.fn(), undefined, "boss");
+    const onSubmit = vi.fn(async (t: string) => (t === "main" ? "Pick a new name." : undefined));
+    const r = prompt(onSubmit, vi.fn(), undefined, "main");
     await flush();
-    await pressUntil(r.stdin, "o", () => expect(r.lastFrame()).toContain("› boss"));
+    await pressUntil(r.stdin, "o", () => expect(r.lastFrame()).toContain("› main"));
     await pressUntil(r.stdin, "\r", () => expect(r.lastFrame()).toContain("Pick a new name."));
     expect(r.lastFrame()).toContain("Message Codex");
     // The box takes keys again once the submit is over, an effect after this frame.
     await pressUntil(r.stdin, "2", () => expect(r.lastFrame()).not.toContain("Pick a new name."));
     r.stdin.write("\r");
-    await vi.waitFor(() => expect(onSubmit).toHaveBeenLastCalledWith("boss2"));
+    await vi.waitFor(() => expect(onSubmit).toHaveBeenLastCalledWith("main2"));
     await vi.waitFor(() => expect(r.lastFrame()).not.toContain("Message Codex"));
   });
 

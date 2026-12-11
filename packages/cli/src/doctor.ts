@@ -6,16 +6,19 @@ import {
   compatStatus,
   type DeliveryCapabilities,
   type Detection,
+  type DoctorWarning,
+  versionLabel,
 } from "@conveno/core";
 import { acpDoctorLines } from "./acp-doctor.js";
 import { COMMANDS, parseFlags } from "./args.js";
 import { adapterEnv, type Ctx, connectOpts } from "./ctx.js";
 import { daemonProblem } from "./daemonError.js";
 import { cmd, columns, errorBlock, fail, plainError, plural, warnBlock } from "./fmt.js";
+import { workerAccessLine } from "./helper-access.js";
 import { cliListExample, parseCliList } from "./init.js";
-import { chosenTools } from "./tools.js";
+import { chosenTools, isUninstalled, NOT_SET_UP } from "./tools.js";
 import { VERSION } from "./version.js";
-import { workerAccessLine } from "./worker-access.js";
+import { flagged, loadRules, versionBlock } from "./versions.js";
 
 /** `ok`: set up. `missing`: not set up. `outdated`: set up by an older Conveno and needs `init`. */
 export type Part = "ok" | "missing" | "outdated";
@@ -35,6 +38,9 @@ export interface Row {
   idleWake?: boolean;
   /** What the adapter's `doctorNotes` returned. */
   adapterNotes?: string[];
+  adapterWarnings?: DoctorWarning[];
+  /** The adapter's own words for how it wakes idle sessions (`wakeNote`). */
+  wakeNote?: string;
 }
 
 /** What the plan says about one part: nothing to do, an addition, or an update to what is there. */
@@ -46,6 +52,9 @@ export function partState(changes: ConfigChange[], component: ConfigComponent): 
 
 /** Time allowed for the one process-table query. */
 const ANCESTRY_TIMEOUT_MS = 5_000;
+
+const versionShown = (cli: Adapter["cli"], v: string | undefined): string =>
+  v === undefined ? "" : versionLabel(cli, v);
 
 const tierWord = (t: Adapter["deliveryTier"]): string => (t === "next_turn" ? "next turn" : t);
 
@@ -84,12 +93,13 @@ export function activeTiers(
 export function toolStatus(
   r: Row,
   compatTable: Parameters<typeof compatStatus>[2],
+  platform: string = process.platform,
 ): { good: boolean; compat: CompatStatus; tiers: string[]; note: string } {
   const good = r.mcp === "ok" && (r.hooks === null || r.hooks === "ok") && !r.planError;
-  const compat = compatStatus(r.adapter.cli, r.detection.version, compatTable);
+  const compat = compatStatus(r.adapter.cli, r.detection.version, compatTable, platform);
   const tiers = activeTiers(r);
   let note = tiers.includes("idle wake")
-    ? "wakes idle sessions"
+    ? (r.wakeNote ?? "wakes idle sessions")
     : tiers.includes("end of turn")
       ? "wakes at the end of a turn, no idle wake"
       : tiers.includes("next turn")
@@ -102,7 +112,8 @@ export function toolStatus(
         ? "needs an update"
         : "not fully configured";
   }
-  if (compat.kind === "older") note = `older than ${compat.minimum}, which Conveno needs`;
+  if (compat.kind === "older") note = `too old, needs ${compat.minimum} or newer`;
+  if (compat.kind === "broken") note = "known problem, update it";
   return { good, compat, tiers, note };
 }
 
@@ -126,6 +137,13 @@ export async function inspect(ctx: Ctx, adapter: Adapter): Promise<Row> {
     }
   }
   const adapterNotes = await adapter.doctorNotes?.(env).catch(() => [] as string[]);
+  const adapterWarnings = await adapter.doctorWarnings?.(env).catch(() => [] as DoctorWarning[]);
+  const wakeNote = await adapter.wakeNote?.(env, detection).catch(() => undefined);
+  const extra = {
+    ...(wakeNote ? { wakeNote } : {}),
+    ...(adapterNotes?.length ? { adapterNotes } : {}),
+    ...(adapterWarnings?.length ? { adapterWarnings } : {}),
+  };
   try {
     const changes = await adapter.plan(env);
     return {
@@ -135,7 +153,7 @@ export async function inspect(ctx: Ctx, adapter: Adapter): Promise<Row> {
       hooks: hasHooks ? partState(changes, "hooks") : null,
       changes,
       ...(idleWake === undefined ? {} : { idleWake }),
-      ...(adapterNotes?.length ? { adapterNotes } : {}),
+      ...extra,
     };
   } catch (e) {
     return {
@@ -145,30 +163,9 @@ export async function inspect(ctx: Ctx, adapter: Adapter): Promise<Row> {
       hooks: hasHooks ? "missing" : null,
       planError: plainError(e),
       ...(idleWake === undefined ? {} : { idleWake }),
-      ...(adapterNotes?.length ? { adapterNotes } : {}),
+      ...extra,
     };
   }
-}
-
-/**
- * A warning for a CLI older than a known-broken floor: a version that lacks something Conveno
- * needs. Nothing else is flagged: a newer or untested version gets no warning, and doctor never
- * exits 1 for a version.
- */
-function versionBlock(
-  t: Ctx["theme"],
-  adapter: Adapter,
-  version: string | undefined,
-  status: CompatStatus,
-): string | undefined {
-  if (status.kind !== "older") return undefined;
-  const name = adapter.displayName;
-  return warnBlock(
-    t,
-    `${name} ${version} is older than ${status.minimum}, which Conveno needs.`,
-    `Upgrade ${name}, then run ${cmd(t, "conveno doctor")} again.`,
-    `Some features need ${name} ${status.minimum} or newer. Conveno still works with what this version supports.`,
-  );
 }
 
 export async function runDoctor(ctx: Ctx, argv: string[] = []): Promise<number> {
@@ -196,11 +193,19 @@ export async function runDoctor(ctx: Ctx, argv: string[] = []): Promise<number> 
     adapters = picked;
     if (typeof parsed.values.cli === "string") chosen = new Set(picked.map((a) => a.cli));
   }
+  if (isUninstalled(ctx)) {
+    ctx.out(`${t.status("info")} ${NOT_SET_UP.replace("conveno", cmd(t, "conveno"))}\n`);
+    return 0;
+  }
   chosen ??= new Set(await chosenTools(ctx));
   let ok = 0;
   let warnings = 0;
   let problems = 0;
   const notes: string[] = [];
+
+  // The version rules: the one the test gave, else the public copy (3 s at most), else the
+  // cached or bundled one. Doctor is the one command that may wait for the fetch.
+  const rules = await loadRules(ctx);
 
   // Daemon.
   let daemonLine: string[];
@@ -286,7 +291,15 @@ export async function runDoctor(ctx: Ctx, argv: string[] = []): Promise<number> 
   const rows = await Promise.all(adapters.map((a) => inspect(ctx, a)));
   const q = (w: string) => t.paint("quiet", w);
   const table: string[][] = [
-    [`    ${q("CLI")}`, q("NAME"), q("VERSION"), q("MCP"), q("HOOKS"), q("DELIVERY"), q("NOTE")],
+    [
+      `    ${q("CLI")}`,
+      q("NAME"),
+      q("VERSION"),
+      q("TOOLS"),
+      q("WAKE-UP"),
+      q("MESSAGES"),
+      q("NOTE"),
+    ],
   ];
   const yesNo = (v: Part | null): string =>
     v === null
@@ -313,7 +326,7 @@ export async function runDoctor(ctx: Ctx, argv: string[] = []): Promise<number> 
       table.push([
         `  ${t.glyph("offline")} ${adapter.cli}`,
         adapter.displayName,
-        detection.version ?? "",
+        versionShown(adapter.cli, detection.version),
         "",
         "",
         "",
@@ -321,18 +334,23 @@ export async function runDoctor(ctx: Ctx, argv: string[] = []): Promise<number> 
       ]);
       continue;
     }
-    const { good, compat, tiers, note } = toolStatus(r, ctx.compat);
-    const glyph = good && compat.kind !== "older" ? t.status("ok") : t.status("warn");
+    const { good, compat, tiers, note } = toolStatus(r, rules, ctx.platform);
+    const isFlagged = flagged(compat);
+    const glyph = good && !isFlagged ? t.status("ok") : t.status("warn");
     table.push([
       `  ${glyph} ${adapter.cli}`,
       adapter.displayName,
-      detection.version ?? "",
+      versionShown(adapter.cli, detection.version),
       yesNo(r.mcp),
       yesNo(r.hooks),
       tiers.join(", "),
       q(note),
     ]);
     for (const line of r.adapterNotes ?? []) notes.push(`${q(`${adapter.displayName}:`)} ${line}`);
+    for (const w of r.adapterWarnings ?? []) {
+      warnings++;
+      notes.push(warnBlock(t, w.what, w.fix, w.why));
+    }
     if (r.planError) {
       problems++;
       notes.push(
@@ -345,12 +363,12 @@ export async function runDoctor(ctx: Ctx, argv: string[] = []): Promise<number> 
         }),
       );
     } else if (good) {
-      if (compat.kind !== "older") ok++;
+      if (!isFlagged) ok++;
     } else {
       warnings++;
       const named = [
-        ["the MCP server", r.mcp],
-        ["the hooks", r.hooks],
+        ["the tools", r.mcp],
+        ["the wake-up hooks", r.hooks],
       ] as const;
       const list = (state: Part) =>
         named
@@ -378,7 +396,7 @@ export async function runDoctor(ctx: Ctx, argv: string[] = []): Promise<number> 
               ),
       );
     }
-    const versionNote = versionBlock(t, adapter, detection.version, compat);
+    const versionNote = versionBlock(t, adapter, detection.version, compat, "conveno doctor");
     if (versionNote) {
       notes.push(versionNote);
       warnings++;
@@ -388,6 +406,13 @@ export async function runDoctor(ctx: Ctx, argv: string[] = []): Promise<number> 
   const acpLines = acpDoctorLines(
     ctx,
     rows.filter((r) => r.detection.installed).map((r) => r.adapter.cli),
+    new Set(
+      rows
+        .filter((r) =>
+          flagged(compatStatus(r.adapter.cli, r.detection.version, rules, ctx.platform)),
+        )
+        .map((r) => r.adapter.cli),
+    ),
   );
   if (acpLines.length > 0) ctx.out(`${acpLines.join("\n")}\n`);
   ctx.out(`${t.paint("quiet", workerAccessLine(ctx))}\n`);

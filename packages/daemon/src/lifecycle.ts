@@ -9,7 +9,10 @@ import {
   writeFileSync,
 } from "node:fs";
 import { connect } from "node:net";
-import { writePrivateFileSync } from "@conveno/core";
+import { defaultIsAlive, writePrivateFileSync } from "@conveno/core";
+
+// Lives in core so the CLI can use it without loading the daemon.
+export { defaultIsAlive };
 
 /** Thrown when another Conveno daemon already owns the lock file or answers on the socket. */
 export class DaemonAlreadyRunningError extends Error {
@@ -18,16 +21,6 @@ export class DaemonAlreadyRunningError extends Error {
       `The Conveno daemon is already running (${detail}). Run "conveno daemon status" to see it.`,
     );
     this.name = "DaemonAlreadyRunningError";
-  }
-}
-
-/** `kill(pid, 0)` liveness: EPERM means the process exists but belongs to someone else. */
-export function defaultIsAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (e) {
-    return (e as NodeJS.ErrnoException).code === "EPERM";
   }
 }
 

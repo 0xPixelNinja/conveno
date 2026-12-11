@@ -1,7 +1,7 @@
 import { AccountError, ConvenoError } from "@conveno/core";
 import { ERROR_REASONS, RELAY_STATES, RpcErrorCode } from "@conveno/protocol";
 import { describe, expect, it } from "vitest";
-import { ACCOUNT_TEXT, REASON_TEXT, reasonOf, relayReason } from "./util.js";
+import { ACCOUNT_TEXT, needsYou, REASON_TEXT, reasonOf, relayReason, stateText } from "./util.js";
 
 const noCommands = (text: string): void => {
   expect(text).not.toMatch(/\bconveno [a-z]/);
@@ -52,5 +52,22 @@ describe("relayReason", () => {
   it("falls back to the daemon's own detail for other states", () => {
     const other = RELAY_STATES.find((s) => s === "disconnected");
     expect(relayReason(other ?? "disconnected", "Retrying.")).toBe("Retrying.");
+  });
+});
+
+describe("stateText for a session on another computer", () => {
+  it("says it waits for you on that computer", () => {
+    expect(
+      stateText({
+        status: "waiting_on_question",
+        waitingForYou: true,
+        deviceName: "studio-linux",
+      } as never),
+    ).toBe("waiting for you on studio-linux");
+  });
+
+  it("counts it as waiting for you", () => {
+    expect(needsYou({ status: "idle", waitingForYou: true } as never)).toBe(true);
+    expect(needsYou({ status: "idle" } as never)).toBe(false);
   });
 });

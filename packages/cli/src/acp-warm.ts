@@ -123,6 +123,6 @@ export async function warmAcpAdapters(
     status: "failed",
     packages,
     failed,
-    reason: "It will download the first time a worker starts.",
+    reason: "It will download the first time a helper starts.",
   };
 }

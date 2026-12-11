@@ -37,6 +37,21 @@ export const ERROR_REASONS = [
   "signed_out",
   /** The device is in a device list, so its name cannot change. */
   "name_locked",
+  /** The account's plan links no more computers than it has now. */
+  "device_limit",
+  /** The relay refused the message: the free plan's envelopes for the UTC day are used up. */
+  "daily_limit",
+  /** The session missed its heartbeats and its host process is gone; it can be resumed. */
+  "session_offline",
+  /** The daemon has no session with that id (removed, pruned, or merged into another). */
+  "session_gone",
+  /** The session ended for good (a Codex SessionEnd, an ACP host that exited). */
+  "session_ended",
+  /**
+   * The daemon does not know that question box (it restarted, or the window's connection to it
+   * did), though the question is still open: show it again.
+   */
+  "box_lost",
 ] as const;
 export type ErrorReason = (typeof ERROR_REASONS)[number];
 export const isErrorReason = (v: unknown): v is ErrorReason =>

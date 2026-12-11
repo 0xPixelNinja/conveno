@@ -140,7 +140,7 @@ describe("the app", () => {
 
   it("opens the tool list from Your tools in the menu and comes back to home", async () => {
     const m = await mount("home");
-    await m.press("/", () => expect(m.frame()).toContain("What would you like to do?"));
+    await m.press("/", () => expect(m.frame()).toContain("What would you like"));
     for (const ch of "your tools") {
       m.r.stdin.write(ch);
       await new Promise((r) => setTimeout(r, 15));
@@ -154,9 +154,8 @@ describe("the app", () => {
   });
 
   it("picks a session with a click and moves with the wheel", async () => {
-    const lead = fakeSession(1, { isOrchestrator: true });
     const m = await mount("home", [
-      lead,
+      fakeSession(1),
       fakeSession(2, { cli: "codex", name: "api-fix" }),
       fakeSession(3, { cli: "grok", name: "docs" }),
     ]);

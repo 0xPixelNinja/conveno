@@ -57,8 +57,10 @@ export {
   DialogProvider,
   DialogSelect,
   type DialogSize,
+  DraftContext,
   dialogBox,
   useDialog,
+  useDialogEntry,
   useDialogRoom,
 } from "./dialog.js";
 export { HeaderBar, type HeaderCount, type Tone } from "./header-bar.js";

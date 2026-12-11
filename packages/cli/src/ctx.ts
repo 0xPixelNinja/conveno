@@ -1,6 +1,14 @@
 import type { Theme } from "@conveno/brand";
 import type { connect } from "@conveno/client";
-import type { Adapter, AdapterEnv, Ancestry, CliCompat, Launcher, ProcessIo } from "@conveno/core";
+import type {
+  Adapter,
+  AdapterEnv,
+  Ancestry,
+  CliCompat,
+  Launcher,
+  ProcessIo,
+  Usage,
+} from "@conveno/core";
 import type { CliKind } from "@conveno/protocol";
 
 /** Everything a command touches outside its own arguments. Tests build one with fakes. */
@@ -19,8 +27,10 @@ export interface Ctx {
   /** Node and this install's script, which terminals opened by `conveno spawn` run. */
   spawnRunner?: string[];
   adapters: Adapter[];
-  /** Tested and minimum CLI versions. Undefined means the table that ships with Conveno. */
+  /** Version rules per CLI. Undefined means doctor reads the public copy, the cache or the bundled one. */
   compat?: Partial<Record<CliKind, CliCompat>>;
+  /** The fetch doctor uses for the version rules. Default: the global fetch. For tests. */
+  compatFetch?: typeof fetch;
   exec: AdapterEnv["exec"];
   theme: Theme;
   /** Standard output: results. */
@@ -64,6 +74,8 @@ export interface Ctx {
   runMcp(opts: { cli: CliKind; daemonEntry?: string }): Promise<void>;
   /** Run a hook within this many ms or give up. */
   hookTimeoutMs: number;
+  /** Anonymous usage data. Undefined (tests): nothing is sent. */
+  usage?: Usage;
 }
 
 export const adapterEnv = (ctx: Ctx): AdapterEnv => ({

@@ -9,7 +9,11 @@ import {
 } from "@conveno/core";
 import type { DeviceId } from "@conveno/protocol";
 
-export const NOT_PRO = "The relay is part of Conveno Pro. This account is on the free plan.";
+/** What the owner sees when the account's plan links no more computers. */
+export const limitText = (max: number | undefined): string =>
+  max === undefined || max === 2
+    ? "Free links 2 computers. Pro links up to 64."
+    : `This account links ${max} computers. Pro links up to 64.`;
 
 /**
  * The default `RelayHubOptions.accessToken`, on the login in `accountFile`. With `refresh` false,
@@ -21,11 +25,15 @@ export const NOT_PRO = "The relay is part of Conveno Pro. This account is on the
 export function accountAccessToken(
   accountFile: string,
   details: () => DeviceDetails = () => ({}),
-): (refresh: boolean, deviceId: DeviceId) => Promise<string | null> {
-  return async (refresh, deviceId) => {
+): (refresh: boolean, deviceId: DeviceId, minValidMs?: number) => Promise<string | null> {
+  return async (refresh, deviceId, minValidMs) => {
     if (!refresh) return (await readAccountTokens(accountFile))?.accessToken ?? null;
     // The server that issued the login, so its refresh token never goes anywhere else.
-    const io = { apiBase: signedInAccountApi(accountFile), device: details() };
+    const io = {
+      apiBase: signedInAccountApi(accountFile),
+      device: details(),
+      ...(minValidMs !== undefined ? { minValidMs } : {}),
+    };
     const token = await currentAccessToken(accountFile, io);
     if (token === null || jwtClaim(token, "did") === deviceId) return token;
     // First use of this login for the relay: bind it to this device for good.

@@ -34,7 +34,7 @@ function readTaskFile(ctx: Ctx, path: string): string | number {
 }
 
 /**
- * `conveno spawn <cli> ...`: start a worker session of any CLI with a first task, and print the
+ * `conveno spawn <cli> ...`: start a helper session of any CLI with a first task, and print the
  * name it registers under.
  */
 export async function runSpawn(ctx: Ctx, argv: string[]): Promise<number> {
@@ -210,7 +210,6 @@ export async function runSpawn(ctx: Ctx, argv: string[]): Promise<number> {
     }
     if (!res.window) {
       ctx.out(`  End it with ${cmd(t, `conveno stop ${res.name}`)}.\n`);
-      if (res.adapter) ctx.out(`  ${t.paint("quiet", `Adapter: ${res.adapter}`)}\n`);
     }
     if (res.logPath) ctx.out(`  Output: ${tilde(res.logPath, ctx.home)}\n`);
     ctx.out(

@@ -269,6 +269,9 @@ importers:
       '@conveno/core':
         specifier: workspace:*
         version: link:../../core
+      '@conveno/protocol':
+        specifier: workspace:*
+        version: link:../../protocol
       '@decimalturn/toml-patch':
         specifier: 3.3.5
         version: 3.3.5

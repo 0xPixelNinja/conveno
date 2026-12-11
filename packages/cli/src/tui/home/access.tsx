@@ -1,4 +1,4 @@
-/** "Worker access": what background workers may do, how long a question waits, and what then. */
+/** "Helper access": what background helpers may do, how long a question waits, and what then. */
 import { Box } from "ink";
 import { useEffect, useState } from "react";
 import {
@@ -12,10 +12,10 @@ import {
   type WorkerAskTimeout,
   type WorkerUnanswered,
   waitText,
-} from "../../worker-access.js";
+} from "../../helper-access.js";
 import type { AppActions } from "../contract.js";
 import { useKeys } from "../kit/index.js";
-import { Keys, Lead, type ListRow, PickList, Quiet, useRoom } from "./parts.js";
+import { Keys, Lede, type ListRow, PickList, Quiet, useRoom } from "./parts.js";
 
 export interface WorkerAccessProps {
   actions: Pick<AppActions, "getWorkerAccess" | "setWorkerAccess">;
@@ -29,7 +29,7 @@ type Phase = "access" | "wait" | "unanswered";
 
 /** What each step asks, its rows, and the row it starts on. */
 interface Step {
-  lead: string;
+  lede: string;
   sub?: string;
   rows: ListRow[];
   current: string;
@@ -80,7 +80,7 @@ export function WorkerAccessScreen({ actions, onBack, onSaved, onFailed }: Worke
 
   const steps: Record<Phase, Step> = {
     access: {
-      lead: "What may background workers do?",
+      lede: "What may background helpers do?",
       rows: WORKER_ACCESS.map((id) => ({
         id,
         label: ACCESS_TEXT[id].label,
@@ -96,17 +96,24 @@ export function WorkerAccessScreen({ actions, onBack, onSaved, onFailed }: Worke
       },
     },
     wait: {
-      lead: "Wait for an answer",
-      sub: "Asked requests go to the session that started the worker.",
-      rows: WORKER_ASK_TIMEOUT_CHOICES.map((sec) => ({ id: String(sec), label: waitText(sec) })),
+      lede: "Wait for an answer",
+      sub: "Questions show on Conveno's screen and in the window of the session that started the helper. Only you answer them.",
+      rows: WORKER_ASK_TIMEOUT_CHOICES.map((sec) => ({
+        id: String(sec),
+        label: sec === 0 ? "Until I answer" : waitText(sec),
+        ...(sec === 0 ? { hint: "Waits until you answer" } : {}),
+      })),
       current: String(waitSec),
       pick: (id) => {
-        setWaitSec(WORKER_ASK_TIMEOUT_CHOICES.find((s) => String(s) === id) ?? waitSec);
-        go("unanswered");
+        const next = WORKER_ASK_TIMEOUT_CHOICES.find((s) => String(s) === id) ?? waitSec;
+        setWaitSec(next);
+        // A request that waits for you is never left unanswered, so there is nothing more to ask.
+        if (next === 0) save({ access, unanswered, waitSec: next });
+        else go("unanswered");
       },
     },
     unanswered: {
-      lead: `If nobody answers in ${waitText(waitSec)}`,
+      lede: `If nobody answers in ${waitText(waitSec)}`,
       rows: WORKER_UNANSWERED.map((id) => ({
         id,
         label: UNANSWERED_TEXT[id].label,
@@ -150,7 +157,7 @@ export function WorkerAccessScreen({ actions, onBack, onSaved, onFailed }: Worke
   };
   return (
     <Box flexDirection="column" width={room.width}>
-      <Lead>{step.lead}</Lead>
+      <Lede>{step.lede}</Lede>
       {step.sub ? <Quiet>{step.sub}</Quiet> : null}
       <Box marginTop={1}>
         <PickList

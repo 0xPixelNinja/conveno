@@ -1,4 +1,4 @@
-import type { Message, MessageId } from "@conveno/protocol";
+import type { DeliveryState, Message, MessageId, ReportedDeliveryState } from "@conveno/protocol";
 import { renderBody } from "./message-format.js";
 
 export const MAILBOX_STATES = ["queued", "delivered", "read", "acked"] as const;
@@ -17,7 +17,18 @@ export interface MailboxEntry {
    * limit. 0 or absent for a message sent in a turn a person started.
    */
   hops?: number;
+  /**
+   * What the recipient's tool said after it was handed the message: it holds it, refused it,
+   * nobody knows, or it confirmed the agent got it. Takes the message out of the queue. Absent:
+   * nothing reported.
+   */
+  outcome?: DeliveryOutcome;
+  outcomeAt?: string;
+  outcomeDetail?: string;
 }
+
+/** The reported states kept next to the mailbox state. */
+export type DeliveryOutcome = "delivered" | "held" | "refused" | "unknown";
 
 const rank = (s: MailboxState): number => MAILBOX_STATES.indexOf(s);
 const STAMP = {
@@ -188,6 +199,27 @@ export function markDelivered(
   return entries.map((e) => (set.has(e.message.id) ? advanceEntry(e, "delivered", at) : e));
 }
 
+/**
+ * Move delivered entries to read: the turn that carried them started or ended, so the agent was
+ * shown them. Queued entries were never handed over, and held, refused and unknown ones may not
+ * have landed: all stay as they are. With no `ids`, every entry qualifies. Returns the changed ones.
+ */
+export function readDelivered(
+  entries: readonly MailboxEntry[],
+  at: string,
+  ids?: readonly MessageId[],
+): MailboxEntry[] {
+  const set = ids ? new Set<string>(ids) : undefined;
+  const changed: MailboxEntry[] = [];
+  for (const e of entries) {
+    if (set && !set.has(e.message.id)) continue;
+    if (e.state !== "delivered") continue;
+    if (e.outcome !== undefined && e.outcome !== "delivered") continue;
+    changed.push(advanceEntry(e, "read", at));
+  }
+  return changed;
+}
+
 /** Ack by id. Unknown ids are ignored; already-acked ids are not counted again. */
 export function ackEntries(
   entries: readonly MailboxEntry[],
@@ -216,10 +248,72 @@ export function requeueEntries(
   const changed: MailboxEntry[] = [];
   const out = entries.map((e) => {
     if (!set.has(e.message.id) || e.state !== "delivered") return e;
-    const { deliveredAt: _d, ...rest } = e;
+    // Never hand a message over again when it may already have landed, did land, or the tool
+    // said no.
+    if (e.outcome !== undefined && e.outcome !== "held") return e;
+    const { deliveredAt: _d, outcome: _o, outcomeAt: _oa, outcomeDetail: _od, ...rest } = e;
     const back: MailboxEntry = { ...rest, state: "queued" };
     changed.push(back);
     return back;
   });
   return { entries: out, changed };
+}
+
+/** The delivery state of an entry, as `message.status` reports it, with when it got there. */
+export function deliveryStateOf(e: MailboxEntry): {
+  state: DeliveryState;
+  at: string;
+  detail?: string;
+} {
+  if (e.state === "read" || e.state === "acked") {
+    return { state: "read", at: e.readAt ?? e.ackedAt ?? e.queuedAt };
+  }
+  if (e.outcome !== undefined) {
+    return {
+      state: e.outcome,
+      at: e.outcomeAt ?? e.deliveredAt ?? e.queuedAt,
+      ...(e.outcomeDetail !== undefined ? { detail: e.outcomeDetail } : {}),
+    };
+  }
+  if (e.state === "delivered") return { state: "delivered", at: e.deliveredAt ?? e.queuedAt };
+  return { state: "stored", at: e.queuedAt };
+}
+
+/**
+ * Apply an adapter's report to the entries named by `ids`. A read message stays read, a refused
+ * one stays refused, and a confirmed delivered one stays delivered (reports of one hand-over can
+ * arrive out of order). `delivered` replaces `held` and `unknown`. `held`,
+ * `refused` and `unknown` take a queued message out of the queue. Returns the entries that changed.
+ */
+export function reportEntries(
+  entries: readonly MailboxEntry[],
+  ids: readonly MessageId[],
+  state: ReportedDeliveryState,
+  at: string,
+  detail?: string,
+): MailboxEntry[] {
+  const set = new Set<string>(ids);
+  const changed: MailboxEntry[] = [];
+  for (const e of entries) {
+    if (!set.has(e.message.id)) continue;
+    if (e.state === "read" || e.state === "acked" || e.outcome === "refused") continue;
+    if (e.outcome === "delivered") continue;
+    const base = advanceEntry(e, "delivered", at);
+    let next: MailboxEntry;
+    if (state === "delivered") {
+      const { outcomeDetail: _d, ...rest } = base;
+      next = { ...rest, outcome: "delivered", outcomeAt: at };
+    } else {
+      if (e.outcome === state && e.outcomeDetail === detail) continue;
+      const { outcomeDetail: _d, ...rest } = base;
+      next = {
+        ...rest,
+        outcome: state,
+        outcomeAt: at,
+        ...(detail ? { outcomeDetail: detail } : {}),
+      };
+    }
+    changed.push(next);
+  }
+  return changed;
 }

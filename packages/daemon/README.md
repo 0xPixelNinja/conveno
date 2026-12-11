@@ -2,7 +2,7 @@
 
 `convenod`: the local daemon. It serves the Conveno IPC protocol (JSON-RPC 2.0 over NDJSON) on a
 Unix socket or Windows named pipe, stores sessions and messages in SQLite, and tracks which sessions
-are alive. All rules (naming, liveness, orchestrator, mailbox) come from `@conveno/core`.
+are alive. All rules (naming, liveness, mailbox) come from `@conveno/core`.
 
 This is a private workspace package. `@conveno/cli` bundles it and ships it as `dist/daemon.js`.
 
@@ -41,18 +41,32 @@ SIGINT or SIGTERM after closing cleanly.
 - Log: unexpected errors, with their stacks, go to `<data>/logs/daemon.log` (mode 0600). At 1 MiB the file moves to `daemon.log.1`, replacing the older one. Request parameters are never logged. The reply to the client names this path.
 - Start log: a client that starts the daemon sends its stdout and stderr to `<data>/logs/daemon-start.log`, truncated at each start. It catches what the daemon prints before its own log is open, such as a crash at startup, and a failed start shows its last lines.
 - Hook lookup: `session.byHost` takes the hook's host pid and returns the one online session whose `hostPid` equals it. No walking to ancestors; none or two matches give `null`.
-- Liveness: every 15 s sessions with no heartbeat for 45 s, or whose `hostPid` (the CLI hosting the MCP server) is gone, go `offline`.
-  The orchestrator role is vacated, never passed on. After a daemon restart each session gets a full
-  window to heartbeat again. A heartbeat from an offline session brings it back if its host process
-  lives and its name is free; otherwise it must register again.
+- Liveness: every 15 s a session with no heartbeat for 45 s becomes away (`awaySince`), which changes
+  nothing else: it keeps its mail, questions to the person and permission requests. Away
+  for 10 minutes while its host runs, it counts as closed (`offline`), still with nothing else
+  changing. A session whose `hostPid` (the CLI hosting the MCP server) is gone goes `offline` at once:
+  its permission requests end, its questions go and its done watchers are told. Any call or heartbeat
+  brings an away or closed session back with its id (a taken name is replaced). After a daemon
+  restart, and after a sleep or clock step (wall and monotonic clocks disagree between sweeps), every
+  session gets a full window to heartbeat again.
+- Identity: `session.register` adopts an existing row instead of making a new one when `resume`
+  (or the same host process) matches it, so an MCP reconnect, `--resume` or a reopened window keeps
+  the id, name and mail. A merged or replaced id stays an alias for 7 days.
+- Helpers: a helper is a background session driven over ACP (`helper` on the session view). Its
+  starter is the session that started it (`startedBy`), fixed for life; a merge of the starter
+  moves it to the survivor. When a helper goes idle, the daemon posts one short "finished" note
+  from the helper to its starter and keeps the whole last answer for the dashboard
+  (`helper.lastAnswer`). `helper.stop` stops a helper: a session may stop only helpers it started,
+  the person any helper on this computer. A helper whose starter is closed is stopped when it is idle.
 - Limits: a recipient may hold 1000 unread messages (`-32004` beyond that). One `message.inbox` or
   `message.deliver` response carries at most about 900 KB of messages; the rest stay unread for the
   next call.
-- Offline cleanup: a session that goes offline is deleted, with its mailbox, 60 seconds later. A
-  heartbeat inside that window brings it back. At start the daemon deletes every offline row.
-  `session.list` returns online sessions; `includeOffline` (internal) also returns rows in the grace.
+- Offline cleanup: an offline session is kept 7 days when it has unread mail, 24 hours when it has none, and 5 minutes when a newer live session took its name
+  in the same CLI and repo (its unread mail moves to that one first). Nothing is wiped at start.
+  Open questions (`needs`) and done watches are kept in the store across a restart.
+  `session.list` returns open sessions (away ones included); `includeOffline` also returns closed ones.
 - Status text is reduced to one line: control characters become spaces and whitespace collapses.
-- Clients cannot send `system` messages, and `conveno`, `orchestrator`, `system` and `user` are
+- Clients cannot send `system` messages, and `conveno`, `system` and `user` are
   reserved session names. Binding a session to the connection that registered it is planned.
 - Idle exit: after `idleExitMs` with no online sessions, no client that follows every event (the app)
   and no pairing running.
@@ -67,12 +81,14 @@ No runtime dependencies beyond `protocol` and `core`.
 
 ## Relay client
 
-`src/relay/` connects this machine to the owner's other machines through the relay (Conveno Pro).
+`src/relay/` connects this machine to the owner's other machines through the relay.
 `server.ts` only wires it in: remote sessions are added to `session.list`, `message.send` falls back
 to them when no local session matches, and `relay.status` and `devices.*` are answered by it.
 
-- It connects only when this device is paired (or a pairing runs) and `account.json` holds a Pro
-  login. The access token comes from `currentAccessToken` in `@conveno/core`, which renews it when
+- It connects only when this device is paired (or a pairing runs) and `account.json` holds a
+  login. Any plan connects: the relay turns a new device away (`device_limit`) once the plan's
+  limit is reached (2 computers on the free plan), and the daemon then looks for a fresh token
+  every few minutes, since a plan bought meanwhile shows only in a new one. A paired computer that the relay pauses (Pro ended, and it is not among the most recently used) reports the same state. The access token comes from `currentAccessToken` in `@conveno/core`, which renews it when
   it is about to expire; only then is the account server contacted. When the relay closes the
   connection at the token's expiry, the next attempt uses a renewed token. Otherwise
   `relay.status` says why the relay is off, from the stored token alone.
@@ -86,7 +102,7 @@ to them when no local session matches, and `relay.status` and `devices.*` are an
   for their sender's session list, and the local alias ids of remote sessions). The relay device id is
   separate from the session store's. Deleting both files (with the daemon stopped) gives the machine
   a new identity, which is how a revoked machine can be paired again.
-- Before it first connects, it binds the Pro login to this device id at the account service, so
+- Before it first connects, it binds the login to this device id at the account service, so
   the access token carries it as `did`. It reconnects with exponential backoff up to 60 seconds, and
   waits 60 seconds after an authentication error. When the relay says the list revokes this device,
   it stops.

@@ -9,13 +9,18 @@ import { join } from "node:path";
 export interface SpawnRecord {
   name: string;
   cli: string;
-  /** Session id of the requester, when an agent asked for this session. */
+  /**
+   * Session id of the session that asked for this one, if any. The wire calls it `startedBy`; the
+   * file keeps this name so records of helpers that run across an update still parse.
+   */
   spawnedBy?: string;
+  /** The first task, when the CLI gets it as its first prompt (not as a message). */
+  task?: string;
   /** The process whose descendants the new session is: the terminal runner, or the ACP host. */
   pid?: number;
   startedAt: string;
   /**
-   * A background worker: Conveno drives this session over ACP, `pid` is the `conveno acp-host` process, which registers
+   * A background helper: Conveno drives this session over ACP, `pid` is the `conveno acp-host` process, which registers
    * the session itself. The CLI's own Conveno MCP server then acts as that session (`sessionId`)
    * instead of registering another one.
    */
@@ -23,7 +28,7 @@ export interface SpawnRecord {
   /** The session the ACP host registered, once it has. */
   sessionId?: string;
   /**
-   * What runs this ACP worker's server: `path:<bin>`, `npx:<pkg>@<version>` or
+   * What runs this ACP helper's server: `path:<bin>`, `npx:<pkg>@<version>` or
    * `override:<command>`.
    */
   adapter?: string;
@@ -37,6 +42,10 @@ export const PENDING_GRACE_MS = 90_000;
 export const spawnDir = (dataDir: string): string => join(dataDir, "spawn");
 export const spawnRecordPath = (dataDir: string, name: string): string =>
   join(spawnDir(dataDir), `${name}.json`);
+
+/** The file that asks a helper's host to stop: next to its record, `<name>.stop`. */
+export const stopRequestPath = (recordPath: string): string =>
+  recordPath.replace(/\.json$/, ".stop");
 
 export function writeSpawnRecord(path: string, rec: SpawnRecord): void {
   mkdirSync(join(path, ".."), { recursive: true, mode: 0o700 });
@@ -60,6 +69,7 @@ export function readSpawnRecord(path: string): SpawnRecord | undefined {
       cli: o.cli,
       startedAt: o.startedAt,
       ...(typeof o.spawnedBy === "string" ? { spawnedBy: o.spawnedBy } : {}),
+      ...(typeof o.task === "string" ? { task: o.task } : {}),
       ...(typeof o.pid === "number" ? { pid: o.pid } : {}),
       ...(o.acp === true ? { acp: true } : {}),
       ...(typeof o.sessionId === "string" ? { sessionId: o.sessionId } : {}),
@@ -87,7 +97,7 @@ const recordFiles = (dataDir: string): string[] => {
   }
 };
 
-/** The record of the worker whose host registered `sessionId`, whatever its file is named. */
+/** The record of the helper whose host registered `sessionId`, whatever its file is named. */
 export function spawnRecordOfSession(dataDir: string, sessionId: string): SpawnRecord | undefined {
   for (const path of recordFiles(dataDir)) {
     const rec = readSpawnRecord(path);

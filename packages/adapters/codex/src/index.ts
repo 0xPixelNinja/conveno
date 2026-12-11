@@ -5,6 +5,7 @@ import { join } from "node:path";
 import {
   type Adapter,
   type AdapterEnv,
+  type Baseline,
   type ConfigChange,
   type ConfigPart,
   type DeliveryCapabilities,
@@ -13,6 +14,7 @@ import {
   findOnPath,
   type HookContext,
   type HookOutput,
+  interruptedTurn,
   type OptionalSetup,
   ownSession,
   parseCliVersion,
@@ -22,8 +24,12 @@ import {
   pruneIfNew,
   type SpawnPlan,
   startTurnContext,
+  type TurnEndNote,
+  type TurnReport,
   type WakeOutcome,
 } from "@conveno/core";
+import { createCodexObserver } from "./observer.js";
+import { fitQueueText, MAX_QUEUE_TEXT } from "./queue-text.js";
 import {
   APPROVAL_MODE,
   addServer,
@@ -33,9 +39,12 @@ import {
   removeServer,
   SERVER_NAME,
   serverOf,
+  TOOL_TIMEOUT_SEC,
 } from "./toml.js";
 import {
   convenoHooks,
+  dropEmptyHooksState,
+  fileForms,
   hookStateEntries,
   normalizePath,
   ownHookFilter,
@@ -46,16 +55,28 @@ import {
   untrustHooks,
 } from "./trust.js";
 
-const HOOK_EVENTS = ["SessionStart", "UserPromptSubmit", "Stop", "SessionEnd"] as const;
+const HOOK_EVENTS = [
+  "SessionStart",
+  "UserPromptSubmit",
+  "Stop",
+  "SessionEnd",
+  "Interrupt",
+] as const;
 /** Older versions also installed a PermissionRequest hook; uninstall still removes it. */
 const LEGACY_HOOK_EVENTS = ["PermissionRequest"] as const;
 type HookEvent = (typeof HOOK_EVENTS)[number] | (typeof LEGACY_HOOK_EVENTS)[number];
 /** Seconds. The hook gives up after 2 s on its own; this leaves room for Node startup. Same as Claude. */
 const HOOK_TIMEOUT_SECONDS = 5;
-/** Codex runs SessionEnd while a thread unloads and caps it at 3 s (default 1 s). */
-const SESSION_END_TIMEOUT_SECONDS = 3;
+/**
+ * Codex caps SessionEnd (run while a thread unloads) and Interrupt (run when the person stops a
+ * turn) at 3 s, default 1 s (`hooks/src/engine/discovery.rs`). Codex before 0.150.0 has no
+ * Interrupt event and skips the entry without a warning (checked with 0.149.0).
+ */
+const SHORT_HOOK_TIMEOUT_SECONDS = 3;
 const timeoutFor = (event: HookEvent): number =>
-  event === "SessionEnd" ? SESSION_END_TIMEOUT_SECONDS : HOOK_TIMEOUT_SECONDS;
+  event === "SessionEnd" || event === "Interrupt"
+    ? SHORT_HOOK_TIMEOUT_SECONDS
+    : HOOK_TIMEOUT_SECONDS;
 
 type Json = Record<string, unknown>;
 
@@ -209,7 +230,7 @@ async function planHooks(env: AdapterEnv): Promise<ConfigChange[]> {
       before,
       after: json({ ...doc, hooks: next }),
       ...pruneIfNew(path),
-      description: `Add SessionStart, UserPromptSubmit, Stop and SessionEnd hooks that deliver Conveno messages on the next turn and at the end of a turn, and take a closed window offline. Codex asks you to trust new hooks: review them with /hooks.`,
+      description: `Add SessionStart, UserPromptSubmit, Stop, SessionEnd and Interrupt hooks that deliver Conveno messages on the next turn and at the end of a turn, notice when you stop a turn, and take a closed window offline. Codex asks you to trust new hooks: review them with /hooks.`,
     },
   ];
 }
@@ -245,15 +266,27 @@ async function uninstallHooks(env: AdapterEnv): Promise<ConfigChange[]> {
   ];
 }
 
+/**
+ * Variables Codex passes to Conveno's MCP server. Codex drops the rest of its environment for MCP
+ * servers (checked live on 0.149 and 0.174), and these decide which daemon socket and data folder
+ * Conveno uses, and which Codex folder the daemon watches. An unset one is skipped.
+ */
+const SERVER_ENV_VARS = ["XDG_RUNTIME_DIR", "XDG_DATA_HOME", "CODEX_HOME"];
+
 function serverSpec(env: AdapterEnv, existing?: Record<string, unknown>) {
   const [command, ...rest] = env.conveno.command;
   if (!command) throw new Error("conveno command is empty; cannot build the Codex MCP entry.");
   // A mode the user chose for this server stays; only a missing one is filled in.
   const chosen = existing?.default_tools_approval_mode;
+  // A longer tool timeout the user set stays too.
+  const timeout = existing?.tool_timeout_sec;
   return {
     command,
     args: [...rest, "mcp", "--cli", "codex"],
+    envVars: SERVER_ENV_VARS,
     approval: typeof chosen === "string" ? chosen : APPROVAL_MODE,
+    toolTimeoutSec:
+      typeof timeout === "number" && timeout > TOOL_TIMEOUT_SEC ? timeout : TOOL_TIMEOUT_SEC,
   };
 }
 
@@ -272,7 +305,7 @@ async function planMcp(env: AdapterEnv): Promise<ConfigChange[]> {
       before,
       after: addServer(path, before ?? "", spec),
       ...pruneIfNew(path),
-      description: `${existing ? "Update" : "Add"} the "${SERVER_NAME}" MCP server in Codex config (mcp_servers.${SERVER_NAME}). It lets Codex call Conveno's own tools without asking each time (default_tools_approval_mode = "${spec.approval}", this server only).`,
+      description: `${existing ? "Update" : "Add"} the "${SERVER_NAME}" MCP server in Codex config (mcp_servers.${SERVER_NAME}). It lets Codex call Conveno's own tools without asking each time (default_tools_approval_mode = "${spec.approval}", this server only), and wait for your answer to a question it shows you (tool_timeout_sec = ${spec.toolTimeoutSec}).`,
       // No viaCommand: `codex mcp add` has no flag for the approval mode, so Conveno writes the whole entry.
     },
   ];
@@ -308,6 +341,31 @@ async function detect(env: AdapterEnv): Promise<Detection> {
 
 const EMPTY: HookOutput = { stdout: "", exitCode: 0 };
 
+/** The turn's last agent message and id, from a Stop (or Interrupt) hook's input. */
+function turnReport(input: unknown, outcome: TurnReport["outcome"]): TurnReport {
+  const o = typeof input === "object" && input !== null ? (input as Record<string, unknown>) : {};
+  return {
+    outcome,
+    ...(typeof o.last_assistant_message === "string"
+      ? { finalText: o.last_assistant_message }
+      : {}),
+    ...(typeof o.turn_id === "string" ? { nativeTurnId: o.turn_id } : {}),
+  };
+}
+
+/** The turn ends the daemon must not lose (`Adapter.turnEnd`): Stop and Interrupt. */
+function turnEnd(event: string, input: unknown): TurnEndNote | undefined {
+  if (event !== "Stop" && event !== "Interrupt") return undefined;
+  const nativeId = asObject(input).session_id;
+  if (typeof nativeId !== "string" || nativeId === "") return undefined;
+  const interrupted = event === "Interrupt";
+  return {
+    nativeId,
+    ...turnReport(input, interrupted ? "interrupted" : "completed"),
+    ...(interrupted ? { interrupted: true } : {}),
+  };
+}
+
 /**
  * - SessionStart, UserPromptSubmit: waiting messages as `additionalContext` (UserPromptSubmit also
  *   marks the turn started).
@@ -319,8 +377,12 @@ const EMPTY: HookOutput = { stdout: "", exitCode: 0 };
 async function hook(event: string, input: unknown, ctx: HookContext): Promise<HookOutput> {
   ctx = withThread(input, ctx, event);
   if (event === "SessionEnd") return retireThread(ctx);
+  if (event === "Interrupt") {
+    await interruptedTurn(ctx, turnReport(input, "interrupted"));
+    return EMPTY;
+  }
   if (event === "Stop") {
-    const reason = await endTurnContinuation(ctx);
+    const reason = await endTurnContinuation(ctx, { report: turnReport(input, "completed") });
     if (reason === null) return EMPTY;
     return { stdout: `${JSON.stringify({ decision: "block", reason })}\n`, exitCode: 0 };
   }
@@ -373,15 +435,6 @@ function withThread(input: unknown, ctx: HookContext, event: string): HookContex
 
 /** How long `codex queue` may take (it probes the shared local app-server) before we give up. */
 const QUEUE_TIMEOUT_MS = 20_000;
-
-/**
- * Longest message text handed to `codex queue`, in UTF-16 units. A Windows command line holds
- * 32,767 characters, node and script paths included; Linux caps one argument at 128 KiB. Longer
- * text is cut, with a pointer to the inbox tool, which still has the whole messages.
- */
-export const MAX_QUEUE_TEXT = 24_000;
-const CUT_NOTE =
-  "\n\n[Cut to fit a command line. Read the full messages with the conveno inbox tool.]";
 
 /** What came of one `codex queue` run: success (0), a failed run with its stderr, or why it has no exit code. */
 type QueueRunResult = 0 | { code: number; stderr: string } | "timeout" | "missing";
@@ -453,15 +506,6 @@ const isFileSync = (path: string): boolean => {
   }
 };
 
-/** `text`, cut to `MAX_QUEUE_TEXT` with a note when longer. */
-export function fitQueueText(text: string): string {
-  if (text.length <= MAX_QUEUE_TEXT) return text;
-  let head = text.slice(0, MAX_QUEUE_TEXT - CUT_NOTE.length);
-  // Do not leave half of a surrogate pair at the cut.
-  if (/[\uD800-\uDBFF]$/.test(head)) head = head.slice(0, -1);
-  return head + CUT_NOTE;
-}
-
 /**
  * Wake an idle Codex session: `codex queue --thread <thread id> --message=<text>`. Codex starts a
  * queued message as a turn when the thread is idle and keeps it until the turn ends when it is
@@ -512,8 +556,30 @@ export async function wakeCodexThread(args: CodexWakeArgs): Promise<WakeOutcome>
   return UNSUPPORTED_STDERR.some((re) => re.test(result.stderr)) ? "unsupported" : "failed";
 }
 
+/** Watches the Codex app-server daemon, when there is one. The Conveno daemon drives it. */
+export const codexObserver = createCodexObserver();
+export { fitQueueText, MAX_QUEUE_TEXT };
+
 /** The daemon calls this when a message arrives for an idle Codex session (see WAKE-NOTES). */
-async function daemonWake(a: { nativeId?: string; text: string }): Promise<WakeOutcome> {
+async function daemonWake(a: {
+  session?: { cwd: string };
+  nativeId?: string;
+  text: string;
+  wakeId?: string;
+  interrupted?: boolean;
+}): Promise<WakeOutcome> {
+  // The daemon looked for the window just before (its `windowChecks`), and decides what a
+  // folder with no window means: a second look here could only take a live window for closed.
+  if (a.wakeId && a.nativeId) {
+    // The app-server daemon, when it runs: it can confirm the turn started. Else `codex queue`.
+    const out = await codexObserver.wake({
+      nativeId: a.nativeId,
+      text: a.text,
+      wakeId: a.wakeId,
+      ...(a.interrupted ? { interrupted: true } : {}),
+    });
+    if (out) return out;
+  }
   return wakeCodexThread({ nativeId: a.nativeId, text: a.text });
 }
 
@@ -615,6 +681,7 @@ const STATE_EVENTS: Record<HookEvent, string> = {
   UserPromptSubmit: "user_prompt_submit",
   Stop: "stop",
   SessionEnd: "session_end",
+  Interrupt: "interrupt",
   PermissionRequest: "permission_request",
 };
 
@@ -627,6 +694,8 @@ const STATE_EVENTS: Record<HookEvent, string> = {
 async function ownTrustKeys(env: AdapterEnv, toml: string): Promise<string[]> {
   const file = hooksPath(env);
   const norm = (p: string): string => normalizePath(p, env.platform);
+  // Codex keys by the real path, which differs from `file` when HOME or CODEX_HOME is a link.
+  const forms = fileForms(file);
   const raw = await readIfExists(file).catch(() => "");
   const exists = raw !== null;
   const events = Object.keys(STATE_EVENTS) as HookEvent[];
@@ -642,7 +711,7 @@ async function ownTrustKeys(env: AdapterEnv, toml: string): Promise<string[]> {
       asArray(hooks[event]).forEach((group, g) => {
         handlersOf(group).forEach((h, i) => {
           if (isOurs(asObject(h).command, event)) {
-            want.add(norm(`${file}:${STATE_EVENTS[event]}:${g}:${i}`));
+            for (const f of forms) want.add(norm(`${f}:${STATE_EVENTS[event]}:${g}:${i}`));
           }
         });
       });
@@ -652,7 +721,9 @@ async function ownTrustKeys(env: AdapterEnv, toml: string): Promise<string[]> {
   for (const { key } of hookStateEntries(toml)) {
     const k = norm(key);
     if (
-      exists ? want.has(k) : events.some((e) => k.startsWith(norm(`${file}:${STATE_EVENTS[e]}:`)))
+      exists
+        ? want.has(k)
+        : events.some((e) => forms.some((f) => k.startsWith(norm(`${f}:${STATE_EVENTS[e]}:`))))
     ) {
       out.push(key);
     }
@@ -677,10 +748,10 @@ async function shiftedKeys(env: AdapterEnv): Promise<(key: string) => string | u
   } catch {
     return () => undefined;
   }
-  const same = normalizePath(file, env.platform);
+  const same = new Set(fileForms(file).map((f) => normalizePath(f, env.platform)));
   return (key) => {
     const k = parseHookKey(key);
-    if (!k || normalizePath(k.file, env.platform) !== same) return undefined;
+    if (!k || !same.has(normalizePath(k.file, env.platform))) return undefined;
     const tail = /:([a-z_]+:\d+:\d+)$/.exec(key)?.[1];
     const to = tail ? moves.get(tail) : undefined;
     return to === undefined ? undefined : `${key.slice(0, key.length - (tail?.length ?? 0))}${to}`;
@@ -697,6 +768,7 @@ async function untrustChanges(
   env: AdapterEnv,
   deps: TrustDeps,
   mcp: ConfigChange[],
+  baseline?: Baseline,
 ): Promise<ConfigChange[]> {
   const path = configPath(env);
   const before = await readIfExists(path);
@@ -711,7 +783,10 @@ async function untrustChanges(
   }
   const first = mcp[0];
   const base = first ? first.after : before;
-  const after = renameHooks(untrustHooks(base, keys), await shiftedKeys(env));
+  const after = dropEmptyHooksState(
+    renameHooks(untrustHooks(base, keys), await shiftedKeys(env)),
+    baseline?.get(path),
+  );
   if (after === base) return mcp;
   if (first) return [{ ...first, after }];
   return [
@@ -726,8 +801,13 @@ async function untrustChanges(
   ];
 }
 
+/** What `conveno doctor` says about windows Codex keeps to itself. */
+export const EMBEDDED_NOTE =
+  "A window wakes on a message even before its first prompt, when Codex uses its shared background server (the default). A window started with --no-daemon, --oss, --profile or -c keeps its own server: Conveno cannot reach it and its messages arrive after its first prompt.";
+
 export function createCodexAdapter(deps: TrustDeps = {}): Adapter & {
   daemonWake: typeof daemonWake;
+  observer: typeof codexObserver;
   optional: readonly OptionalSetup[];
 } {
   return {
@@ -739,15 +819,20 @@ export function createCodexAdapter(deps: TrustDeps = {}): Adapter & {
       return [...(await planMcp(env)), ...(await planHooks(env))];
     },
     optional: [createTrustOption(deps)],
-    async uninstallPlan(env) {
+    async doctorNotes() {
+      return [EMBEDDED_NOTE];
+    },
+    async uninstallPlan(env, baseline) {
       return [
-        ...(await untrustChanges(env, deps, await uninstallMcp(env))),
+        ...(await untrustChanges(env, deps, await uninstallMcp(env), baseline)),
         ...(await uninstallHooks(env)),
       ];
     },
     hook,
+    turnEnd,
     delivery,
     daemonWake,
+    observer: codexObserver,
   };
 }
 

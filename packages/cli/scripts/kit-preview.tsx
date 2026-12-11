@@ -160,7 +160,7 @@ const demo: Demo[] = [
   {
     id: "1",
     glyph: "●",
-    name: "Claude Code boss",
+    name: "Claude Code main",
     state: "working · reviewing api/auth",
     model: "sonnet · high",
     age: "42m",
@@ -320,8 +320,8 @@ show(
   <Box flexDirection="column" width={100}>
     {page(100, 18, "wide")}
     <Overlay top={4} left={18} width={64}>
-      <TitledBox width={64} title="Lead" label="esc close" focused>
-        <DialogConfirm message="Make Codex api-fix the lead?" onYes={() => {}} />
+      <TitledBox width={64} title="Stop" label="esc close" focused>
+        <DialogConfirm message="Stop Codex api-fix?" onYes={() => {}} />
       </TitledBox>
     </Overlay>
   </Box>,

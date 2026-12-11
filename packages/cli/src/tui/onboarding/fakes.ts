@@ -1,7 +1,7 @@
 // Fake side effects for the onboarding's tests and its preview script. Nothing here touches the
 // machine. Every call is recorded in `calls`.
 import type { CliKind } from "@conveno/protocol";
-import type { WorkerAccess } from "../../worker-access.js";
+import type { WorkerAccess } from "../../helper-access.js";
 import { toolName } from "./copy.js";
 import type { OnboardingDeps, SignInResult, StepIo, StepResult, ToolInfo } from "./deps.js";
 import { type Action, initialState, reduce, type State } from "./state.js";
@@ -27,7 +27,7 @@ export interface FakeOptions {
   /** The tools saved from an earlier setup. Default none: the first setup. */
   chosen?: CliKind[];
   signedIn?: boolean;
-  /** What workers may do, as saved. Default edit. */
+  /** What helpers may do, as saved. Default edit. */
   workerAccess?: WorkerAccess;
   running?: CliKind[];
   /** Adapters to get ready, as `prepareWorkers` finds them. Default none: no row. */
@@ -47,8 +47,10 @@ export interface FakeOptions {
 export interface FakeDeps extends OnboardingDeps {
   /** `install:codex`, `connect:claude:some-option`, `saveChoice:claude,codex:claude`, ... in call order. */
   calls: string[];
-  /** What was saved for worker access, in order. */
+  /** What was saved for helper access, in order. */
   access: WorkerAccess[];
+  /** `notice`, `done:<result>:<clis>` as the setup reported them. */
+  usage: string[];
   /** How many times the probes were reset (a retry looks again). */
   resets: { count: number };
 }
@@ -57,6 +59,7 @@ export function fakeDeps(opts: FakeOptions = {}): FakeDeps {
   const calls: string[] = [];
   const access: WorkerAccess[] = [];
   const resets = { count: 0 };
+  const usage: string[] = [];
   const run = async (key: string, io: StepIo): Promise<StepResult> => {
     for (const l of opts.lines?.[key] ?? []) io.line(l);
     const r = opts.results?.[key];
@@ -67,6 +70,7 @@ export function fakeDeps(opts: FakeOptions = {}): FakeDeps {
     calls,
     access,
     resets,
+    usage,
     detect: async () => (opts.detect ? opts.detect() : (opts.tools ?? [tool("claude")])),
     install: async (cli, io) => {
       calls.push(`install:${cli}`);
@@ -85,8 +89,8 @@ export function fakeDeps(opts: FakeOptions = {}): FakeDeps {
       return run(`disconnect:${cli}`, io);
     },
     chosen: async () => opts.chosen ?? [],
-    saveChoice: async (tools, lead) => {
-      calls.push(`saveChoice:${tools.join(",")}${lead ? `:${lead}` : ""}`);
+    saveChoice: async (tools) => {
+      calls.push(`saveChoice:${tools.join(",")}`);
     },
     workerAccess: async () => opts.workerAccess ?? "edit",
     saveWorkerAccess: async (a) => {
@@ -105,9 +109,15 @@ export function fakeDeps(opts: FakeOptions = {}): FakeDeps {
     resetProbes: () => {
       resets.count++;
     },
+    noticeShown: () => {
+      usage.push("notice");
+    },
+    setupDone: (result, clis) => {
+      usage.push(`done:${result}:${clis.join(",")}`);
+    },
     prepareWorkers: async (clis, io) => {
       if (!opts.workers) return true;
-      calls.push(`workers:${clis.join(",")}`);
+      calls.push(`helpers:${clis.join(",")}`);
       io.start();
       for (const l of opts.workers.lines ?? []) io.line(l);
       return opts.workers.ready;
@@ -158,10 +168,7 @@ export function scenes(): Scene[] {
   add("2-tools", "2. Your tools", pickList);
 
   const picked = play(pickList, { type: "pick", ids: ["claude", "codex", "opencode"] });
-  const lead = play(picked, { type: "submitTools" });
-  add("3-lead", "3. Who's in charge", lead);
-
-  const asked = play(lead, { type: "chooseLead", cli: "claude" });
+  const asked = play(picked, { type: "submitTools" });
   add("4-question-install", "4. A question (install)", asked);
   add(
     "4-question-option",
@@ -213,7 +220,7 @@ export function scenes(): Scene[] {
   );
 
   const access = play(asked, { type: "answer", yes: true }, { type: "answer", yes: true });
-  add("4-access", "4. What workers may do", access);
+  add("4-access", "4. What helpers may do", access);
 
   const running = play(
     access,
@@ -250,7 +257,6 @@ export function scenes(): Scene[] {
       loaded("tools", [tool("claude"), tool("codex")]),
       { type: "pick", ids: ["claude", "codex"] },
       { type: "submitTools" },
-      { type: "chooseLead", cli: "claude" },
       { type: "chooseAccess", access: "edit" },
       { type: "rowStart", cli: "claude" },
       { type: "rowDone", cli: "claude", result: { ok: true } },
@@ -298,7 +304,6 @@ export function scenes(): Scene[] {
     loaded("tools", [tool("claude"), tool("codex"), tool("antigravity")]),
     { type: "pick", ids: ["claude", "codex", "antigravity"] },
     { type: "submitTools" },
-    { type: "chooseLead", cli: "claude" },
     { type: "chooseAccess", access: "edit" },
     ...(["claude", "codex", "antigravity"] as const).flatMap((cli): Action[] => [
       { type: "rowStart", cli },
@@ -313,7 +318,6 @@ export function scenes(): Scene[] {
     loaded("tools", [tool("claude"), tool("codex")]),
     { type: "pick", ids: ["claude", "codex"] },
     { type: "submitTools" },
-    { type: "chooseLead", cli: "claude" },
     { type: "chooseAccess", access: "edit" },
     { type: "rowStart", cli: "claude" },
     {

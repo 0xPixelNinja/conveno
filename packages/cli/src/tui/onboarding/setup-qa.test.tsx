@@ -1,4 +1,4 @@
-// QA round on the setup: stopping with ctrl+c, a lead that did not install, slow tools, the
+// QA round on the setup: stopping with ctrl+c, a tool that did not install, slow tools, the
 // details panel in small windows, and a step count that holds still.
 
 import type { CliKind } from "@conveno/protocol";
@@ -81,16 +81,12 @@ function start(
   };
 }
 
-/** On the tools list: Next, then the worker question with its default. */
-async function toWorking(t: Run, leadStep = false): Promise<void> {
-  await t.see("Which AI tools do you use?");
+/** On the tools list: Next, then the helper question with its default. */
+async function toWorking(t: Run): Promise<void> {
+  await t.see("Which AI tools do");
   await t.press(RIGHT);
   await t.press(ENTER);
-  if (leadStep) {
-    await t.see("Who's in charge?");
-    await t.press(ENTER);
-  }
-  await t.see("What may background workers do?");
+  await t.see("What may background helpers do?");
   await t.press(ENTER);
   await t.see("Setting things up");
 }
@@ -122,16 +118,14 @@ describe("ctrl+c while the tools are set up", () => {
         };
       },
     );
-    await t.see("Which AI tools do you use?");
+    await t.see("Which AI tools do");
     await t.press(DOWN);
     await t.press(" ");
     await t.press(RIGHT);
     await t.press(ENTER);
-    await t.see("Who's in charge?");
-    await t.press(ENTER);
     await t.see("Install it now?");
     await t.press(ENTER);
-    await t.see("What may background workers do?");
+    await t.see("What may background helpers do?");
     await t.press(ENTER);
     await vi.waitFor(() => expect(t.deps.calls).toContain("install:codex"), { timeout: 2000 });
     const line = await t.stop.current?.();
@@ -169,7 +163,7 @@ describe("ctrl+c while the tools are set up", () => {
         return hangs(writes, `connect:${cli}`)(io);
       };
     });
-    await toWorking(t, true);
+    await toWorking(t);
     await vi.waitFor(() => expect(t.deps.calls).toContain("connect:codex"), { timeout: 2000 });
     const line = await t.stop.current?.();
     expect(line).toBe("Setup stopped. Claude Code was set up; the rest wasn't.");
@@ -201,7 +195,7 @@ describe("ctrl+c while the tools are set up", () => {
 
   it("nothing to stop on the other screens: it just leaves", async () => {
     const t = start({ tools: [tool("claude")] });
-    await t.see("Which AI tools do you use?");
+    await t.see("Which AI tools do");
     expect(await t.stop.current?.()).toBeUndefined();
     await toWorking(t);
     await t.see("enter continue");
@@ -234,12 +228,12 @@ describe("ctrl+c while the tools are set up", () => {
     mounted.push(r.unmount);
     const see = (text: string) =>
       vi.waitFor(() => expect(squash(r.lastFrame() ?? "")).toContain(text), { timeout: 2000 });
-    await see("Which AI tools do you use?");
+    await see("Which AI tools do");
     await flush();
     r.stdin.write(RIGHT);
     await flush();
     r.stdin.write(ENTER);
-    await see("What may background workers do?");
+    await see("What may background helpers do?");
     await flush();
     r.stdin.write(ENTER);
     await vi.waitFor(() => expect(deps.calls).toContain("connect:claude"), { timeout: 2000 });
@@ -253,24 +247,21 @@ describe("ctrl+c while the tools are set up", () => {
   });
 });
 
-describe("a lead that did not install", () => {
+describe("a tool that did not install", () => {
   const codexWontInstall: FakeOptions = {
     tools: [tool("claude"), tool("codex", { installed: false })],
     results: { "install:codex": { ok: false, reason: "Couldn't install Codex. No network." } },
   };
 
   async function toFinish(t: Run): Promise<void> {
-    await t.see("Which AI tools do you use?");
+    await t.see("Which AI tools do");
     await t.press(DOWN);
     await t.press(" ");
     await t.press(RIGHT);
     await t.press(ENTER);
-    await t.see("Who's in charge?");
-    await t.press(DOWN);
-    await t.press(ENTER); // Codex leads
     await t.see("Install it now?");
     await t.press(ENTER);
-    await t.see("What may background workers do?");
+    await t.see("What may background helpers do?");
     await t.press(ENTER);
     await t.see("Couldn't install Codex. No network.");
     await t.press("s");
@@ -278,47 +269,15 @@ describe("a lead that did not install", () => {
     await t.press(ENTER);
   }
 
-  it("the finish screen says no one is in charge, and does not say to open Codex", async () => {
+  it("the finish screen is the same as any other, with no tip line", async () => {
     const t = start(codexWontInstall);
     await toFinish(t);
-    await t.see("Codex didn't connect, so no one is in charge yet.");
-    const f = squash(t.frame());
-    expect(f).not.toContain("Open Codex as usual");
-    expect(f).not.toContain("Open Claude Code as usual");
-    expect(f).toContain("Try again");
-    expect(f).toContain("Pick another lead");
-    expect(t.deps.calls.at(-1)).toBe("saveChoice:claude");
-  });
-
-  it("Try again sets Codex up once more and the finish tells the truth", async () => {
-    let tries = 0;
-    const t = start({
-      ...codexWontInstall,
-      results: {
-        "install:codex": () =>
-          ++tries === 1
-            ? { ok: false, reason: "Couldn't install Codex. No network." }
-            : { ok: true },
-      },
-    });
-    await toFinish(t);
-    await t.see("Codex didn't connect");
-    await t.press(ENTER); // Try again is the first button
-    await t.see("enter continue");
-    await t.press(ENTER);
     await t.see("Conveno is ready.");
-    expect(squash(t.frame())).toContain("Open Codex as usual");
-    expect(t.deps.calls.filter((c) => c === "install:codex")).toHaveLength(2);
-    expect(t.deps.calls.at(-1)).toBe("saveChoice:claude,codex:codex");
-  });
-
-  it("Pick another lead goes back to the lead question", async () => {
-    const t = start(codexWontInstall);
-    await toFinish(t);
-    await t.see("Codex didn't connect");
-    await t.press(RIGHT);
-    await t.press(ENTER);
-    await t.see("Who's in charge?");
+    const f = squash(t.frame());
+    expect(f).not.toContain("as usual");
+    expect(f).not.toContain("in charge");
+    expect(f).not.toContain("Run conveno");
+    expect(t.deps.calls.at(-1)).toBe("saveChoice:claude");
   });
 });
 
@@ -330,7 +289,7 @@ describe("a slow tool", () => {
 
   it("looks at every tool at once when the work starts", async () => {
     const t = start(two);
-    await toWorking(t, true);
+    await toWorking(t);
     expect(t.deps.calls[0]).toBe("probe:claude,codex");
   });
 
@@ -344,7 +303,7 @@ describe("a slow tool", () => {
         return hangs(writes, `connect:${cli}`)(io);
       };
     });
-    await toWorking(t, true);
+    await toWorking(t);
     await t.see("Still checking Codex…");
     expect(squash(t.frame())).toContain("Press s to skip it.");
     expect(squash(t.frame())).not.toContain("Still checking Claude Code");
@@ -355,12 +314,12 @@ describe("a slow tool", () => {
     expect(writes).toEqual([]);
     await t.press(ENTER);
     await t.see("Conveno is ready.");
-    expect(t.deps.calls.at(-1)).toBe("saveChoice:claude:claude");
+    expect(t.deps.calls.at(-1)).toBe("saveChoice:claude");
   });
 
   it("says nothing when the tools answer quickly", async () => {
     const t = start(two, { slowMs: 5000 });
-    await toWorking(t, true);
+    await toWorking(t);
     await t.see("enter continue");
     expect(squash(t.frame())).not.toContain("Still checking");
   });
@@ -374,7 +333,7 @@ describe("a slow tool", () => {
           ++tries === 1 ? { ok: false, reason: "Couldn't connect Codex." } : { ok: true },
       },
     });
-    await toWorking(t, true);
+    await toWorking(t);
     await t.see("Couldn't connect Codex.");
     expect(t.deps.resets.count).toBe(0);
     await t.press("r");
@@ -494,7 +453,7 @@ describe("the step count", () => {
     const before = /step 1 of (\d+)/.exec(squash(t.frame()))?.[1];
     await flush(10);
     await t.press(ENTER);
-    await t.see("Which AI tools do you use?");
+    await t.see("Which AI tools do");
     const after = /step 2 of (\d+)/.exec(squash(t.frame()))?.[1];
     expect(before).toBeDefined();
     expect(after).toBe(before);
@@ -518,6 +477,29 @@ describe("the step count", () => {
     expect(progress(s).stages).toEqual(first);
     s = reduce(s, { type: "begin" });
     expect(progress(s).stages).toEqual(first);
+  });
+
+  it("counts the question a tool will ask (Codex's approval) before the list is left", () => {
+    const codex = tool("codex", {
+      options: [{ id: "codex-trust-hooks", question: "Approve Conveno in Codex now?" }],
+    });
+    const load = (tools: ReturnType<typeof tool>[]) =>
+      reduce(
+        reduce(initialState("welcome"), {
+          type: "loaded",
+          tools,
+          signedIn: true,
+          chosen: [],
+        }),
+        { type: "begin" },
+      );
+    const at = (s: ReturnType<typeof load>) => progress(s).stages.length;
+    const withCodex = load([tool("claude"), codex]);
+    const before = at(withCodex);
+    const ticked = reduce(withCodex, { type: "pick", ids: ["claude", "codex"] as CliKind[] });
+    expect(at(ticked)).toBe(before);
+    expect(progress(ticked).stages).toContain("questions");
+    expect(progress(load([tool("claude")])).stages).not.toContain("questions");
   });
 
   it("does not change while the person ticks tools", () => {

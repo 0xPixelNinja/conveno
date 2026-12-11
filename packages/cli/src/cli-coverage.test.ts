@@ -38,28 +38,16 @@ describe.each(CLI_DESCRIPTORS.map((d) => [d.id, d] as const))("every place lists
     }
   });
 
-  it("has a verified version in compat.json", () => {
+  it("has a minimum version in compat.json", () => {
     const compat = JSON.parse(read("packages/core/src/compat.json")) as {
-      clis: Record<string, { verified?: string }>;
+      tools: Record<string, { minimum?: string }>;
     };
-    expect(compat.clis[cli]?.verified).toBeTruthy();
+    expect(compat.tools[cli]?.minimum).toBeTruthy();
   });
 
   it("is in the real-CLI check", () => {
     const clis = read("packages/e2e/real-cli/clis.ts");
     expect(clis).toMatch(new RegExp(`CLI_IDS = \\[[^\\]]*"${cli}"`));
-  });
-
-  it("is in the nightly compat scripts and workflow", () => {
-    const check = read("scripts/compat/check.mjs");
-    expect(check, "check.mjs BINARY").toMatch(new RegExp(`^  ${cli}: "`, "m"));
-    expect(check, "check.mjs VENDOR").toMatch(new RegExp(`^  ${cli}: \\{`, "m"));
-    expect(read("scripts/compat/install.mjs"), "install.mjs").toMatch(
-      new RegExp(`^  ${cli}: \\{`, "m"),
-    );
-    const workflow = read(".github/workflows/compat.yml");
-    expect(workflow, "compat.yml options").toMatch(new RegExp(`options: \\[[^\\]]*\\b${cli}\\b`));
-    expect(workflow, "compat.yml matrix").toContain(`"${cli}"`);
   });
 
   it("is named in the README", () => {

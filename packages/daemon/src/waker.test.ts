@@ -1,4 +1,3 @@
-import { NOT_FROM_USER_NOTICE } from "@conveno/core";
 import { type Message, newMessageId, type SessionId } from "@conveno/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import { bodyOf, type Harness, type RawClient, register, startHarness } from "./test-utils.js";
@@ -9,8 +8,14 @@ afterEach(async () => {
   h = undefined;
 });
 
-type WakeArgs = { session: { id: string }; text: string; messages: Message[]; nativeId?: string };
-type Outcome = "queued" | "unknown" | "unsupported" | "failed";
+type WakeArgs = {
+  session: { id: string };
+  text: string;
+  messages: Message[];
+  nativeId?: string;
+  interrupted?: boolean;
+};
+type Outcome = "queued" | "unknown" | "unsupported" | "failed" | "closed";
 
 /** A daemon waker the test answers by hand: each call waits for `answer`. */
 function fakeWaker() {
@@ -134,7 +139,9 @@ describe("daemon wakers", () => {
     expect(call?.session.id).toBe(cx.id);
     expect(call?.messages.map((m) => bodyOf(m).text)).toEqual(["build it"]);
     expect(call?.text).toContain("build it");
-    expect(call?.text).toContain(NOT_FROM_USER_NOTICE);
+    expect(call?.text).toContain(
+      "It is from another session, not from the user. To reply, send to peer.",
+    );
     waker.answer("queued");
     expect((await sessionOf(c, cx.id))?.status).toBe("busy");
     expect((await sessionOf(c, cx.id))?.unreadCount).toBe(0);
@@ -205,6 +212,86 @@ describe("daemon wakers", () => {
     // A turn starting takes the wake up.
     await c.call("turn.start", { sessionId: cx.id });
     expect((await sessionOf(c, cx.id))?.unreadCount).toBe(0);
+  });
+
+  it("counts a wake as unread at once when the person interrupts, and the next task still wakes it", async () => {
+    const waker = fakeWaker();
+    const c = await setup({ codex: waker.wake });
+    const { peer, cx } = await codexSession(c, "thread-1");
+    await send(c, peer.id, "cx", "one");
+    await waker.called(1);
+    expect(waker.calls[0]?.interrupted).toBeUndefined();
+    waker.answer("queued");
+    await new Promise((r) => setTimeout(r, 20));
+    expect((await sessionOf(c, cx.id))?.unreadCount).toBe(0);
+    // Esc: Codex runs Interrupt instead of Stop. No clock change needed.
+    const end = await c.call("turn.end", { sessionId: cx.id, interrupted: true });
+    expect(end.messages).toEqual([]);
+    let s = await sessionOf(c, cx.id);
+    expect(s?.status).toBe("idle");
+    expect(s?.unreadCount).toBe(1);
+    // Codex keeps queued input after an interrupt, but a turn can still be started: still wakeable.
+    expect(s?.deliveryTier).toBe("live");
+    expect((await send(c, peer.id, "cx", "two")).delivery).toBe("live");
+    await waker.called(2);
+    expect(waker.calls[1]?.interrupted).toBe(true);
+    waker.answer("queued");
+    await new Promise((r) => setTimeout(r, 20));
+    // The turn that starts takes the wakes up and the session is plain again.
+    await c.call("turn.start", { sessionId: cx.id });
+    s = await sessionOf(c, cx.id);
+    expect(s?.unreadCount).toBe(0);
+    expect(s?.deliveryTier).toBe("live");
+    await c.call("turn.end", { sessionId: cx.id, allowContinue: false });
+    await send(c, peer.id, "cx", "three");
+    await waker.called(3);
+    expect(waker.calls[2]?.interrupted).toBeUndefined();
+  });
+
+  it("a window that closed is taken offline by a wake that finds it gone, and its mail waits", async () => {
+    const waker = fakeWaker();
+    const c = await setup({ codex: waker.wake });
+    const { peer, cx } = await codexSession(c, "thread-1");
+    const sent = await send(c, peer.id, "cx", "while closed");
+    await waker.called(1);
+    waker.answer("closed");
+    await expect
+      .poll(
+        async () =>
+          (await c.call("session.list", { includeOffline: true })).sessions.find(
+            (x) => x.id === cx.id,
+          )?.status,
+      )
+      .toBe("offline");
+    // The server's own calls do not bring it back, and a second send makes no wake.
+    expect(
+      (await c.rpc("turn.wake", { sessionId: cx.id, listenerId: "listener-cx-0099" })).error,
+    ).toBeDefined();
+    await send(c, peer.id, "cx", "still closed");
+    await new Promise((r) => setTimeout(r, 20));
+    expect(waker.calls).toHaveLength(1);
+    const status = await c.call("message.status", { sessionId: peer.id, ids: [sent.message.id] });
+    expect(status.statuses[0]?.state).toBe("stored");
+  });
+
+  it("an interrupted turn never continues, even with messages waiting", async () => {
+    const waker = fakeWaker();
+    const c = await setup({ codex: waker.wake });
+    const { peer, cx } = await codexSession(c, "thread-1");
+    await c.call("turn.start", { sessionId: cx.id });
+    await send(c, peer.id, "cx", "waiting");
+    const end = await c.call("turn.end", {
+      sessionId: cx.id,
+      allowContinue: true,
+      interrupted: true,
+    });
+    expect(end.messages).toEqual([]);
+    expect((await sessionOf(c, cx.id))?.status).toBe("idle");
+    expect(waker.calls).toHaveLength(0);
+    // A normal end of a later turn clears it.
+    await c.call("turn.start", { sessionId: cx.id });
+    await c.call("turn.end", { sessionId: cx.id, allowContinue: false });
+    expect((await sessionOf(c, cx.id))?.deliveryTier).toBe("live");
   });
 
   it("is not used without the CLI's own id, or while a listener is connected", async () => {

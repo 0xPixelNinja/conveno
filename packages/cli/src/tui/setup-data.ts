@@ -4,7 +4,14 @@
  *
  * No Ink or React in here: the store imports it.
  */
-import { type Adapter, compatStatus, dataPaths, readSettings, writeSettings } from "@conveno/core";
+import {
+  type Adapter,
+  compatStatus,
+  dataPaths,
+  readSettings,
+  versionLabel,
+  writeSettings,
+} from "@conveno/core";
 import { acpReadiness } from "../acp-doctor.js";
 import { applyChanges, type PlannedChange, StaleError, StoppedError } from "../apply.js";
 import { adapterEnv, type Ctx, connectOpts } from "../ctx.js";
@@ -12,6 +19,7 @@ import { daemonProblem } from "../daemonError.js";
 import { unifiedDiff } from "../diff.js";
 import { inspect, type Row, toolStatus } from "../doctor.js";
 import { plainError, tilde } from "../fmt.js";
+import { ACCESS_TEXT, readWorkerAccess } from "../helper-access.js";
 import {
   applyOptions,
   approvalWrites,
@@ -22,7 +30,6 @@ import {
   renewedApprovals,
 } from "../init.js";
 import { chosenTools, connectedTools } from "../tools.js";
-import { ACCESS_TEXT, readWorkerAccess } from "../worker-access.js";
 import type {
   Checkup,
   CheckupLine,
@@ -64,9 +71,6 @@ export function checkFromRow(r: Row, compat: Parameters<typeof compatStatus>[2])
       ...withVersion,
       ...old,
       status: "ready",
-      ...(c.kind === "newer" && c.minor
-        ? { note: "a bit newer than we tested, should be fine" }
-        : {}),
     };
   }
   const parts = [r.mcp, r.hooks].filter((p) => p !== null);
@@ -256,7 +260,7 @@ export async function loadCheckup(ctx: Ctx): Promise<Checkup> {
     for (const n of row.adapterNotes ?? []) lines.push({ level: "info", text: n });
     groups.push({
       title: name,
-      ...(check.version ? { note: check.version } : {}),
+      ...(check.version ? { note: versionLabel(row.adapter.cli, check.version) } : {}),
       lines,
     });
   }
@@ -300,7 +304,7 @@ export async function loadCheckup(ctx: Ctx): Promise<Checkup> {
  * `init:<cli>` sets a CLI up or fixes it. `init:<cli>:<id>,<id>` also says yes to those optional
  * setups (`Adapter.optional`), as `conveno init --accept` does. `uninstall:<cli>` removes Conveno.
  */
-export type FixKind = "init" | "uninstall";
+type FixKind = "init" | "uninstall";
 
 export function parseFixId(
   fixId: string,
@@ -400,6 +404,7 @@ export async function applyFix(
         await applyChanges(ctx, [...items, ...writes.backups], {
           ...(parsed?.kind === "uninstall" ? { markRestored: true } : {}),
           ...(opts.signal ? { signal: opts.signal } : {}),
+          replan: async () => [...(await planFor(ctx, fixId)).items, ...writes.backups],
         })
       ).backupDir;
     } catch (e) {

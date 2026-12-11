@@ -4,7 +4,7 @@ Typed IPC client for the Conveno daemon. The `mcp`, `cli` and hook code use it.
 
 The package exports one function, `connect(options)`. It opens the daemon socket and returns a
 `ConvenoClient` with one typed method per IPC call, such as `session.list`, `message.send` and
-`orchestrator.claim`. The method names are defined in `@conveno/protocol`.
+`helper.stop`. The method names are defined in `@conveno/protocol`.
 
 ## Options
 

@@ -87,42 +87,65 @@ export type SessionRow =
       lasts: boolean[];
     };
 
-/** The group a session belongs to: this computer, or the computer it runs on. */
-function groupOf(s: Session): string {
+/** The computer a session runs on. */
+function computerOf(s: Session): string {
   return s.remote ? (s.deviceName ?? "another computer") : "this computer";
 }
 
-const byNeed = (a: Session, b: Session): number =>
-  Number(b.isOrchestrator) - Number(a.isOrchestrator) ||
-  Number(needsYou(b) || wasDenied(b)) - Number(needsYou(a) || wasDenied(a)) ||
-  a.startedAt.localeCompare(b.startedAt) ||
-  a.name.localeCompare(b.name);
+/** The folder a session works in: its repository's root, else its own folder. */
+const folderOf = (s: Session): string => s.repo?.root ?? s.cwd;
+
+const asks = (s: Session): boolean => needsYou(s) || wasDenied(s);
+
+/** Where a session sorts in its folder: waiting for you, then working, then idle, then closed. */
+const rank = (s: Session): number =>
+  asks(s) ? 0 : s.status === "offline" ? 3 : s.status === "busy" ? 1 : 2;
+
+const byState = (a: Session, b: Session): number =>
+  rank(a) - rank(b) || a.startedAt.localeCompare(b.startedAt) || a.name.localeCompare(b.name);
+
+/**
+ * The session a helper is indented under: the session that started it. A session in a window that
+ * another session started is not a helper and is not indented (D-073).
+ */
+export const parentOf = (s: Session): string | undefined => (s.helper ? s.startedBy : undefined);
 
 /**
  * The table's rows: this computer first, then each other computer under its own heading. In a
- * group the lead comes first, then the sessions that need you, then the rest, oldest first; each
- * worker sits under the session that started it (`spawnedBy`). Headings show only when there is
- * more than one group, or the one group is another computer's.
+ * computer the sessions group by folder (a repository's root, else the folder itself); a folder
+ * with something waiting for you comes first, then the folders in name order. In a folder the
+ * sessions that need you (or were denied) come first, then the working ones, the idle ones and the
+ * closed ones, oldest first within each. A helper sits directly under the session that started it.
+ * Computer headings show when there is more than one computer or the one is another's; folder
+ * headings when a computer has more than one folder.
  */
 export function sessionRows(sessions: readonly Session[]): SessionRow[] {
-  const groups = new Map<string, Session[]>();
+  const computers = new Map<string, Map<string, Session[]>>();
   const sorted = [...sessions].sort(
-    (a, b) => Number(Boolean(a.remote)) - Number(Boolean(b.remote)) || byNeed(a, b),
+    (a, b) => Number(Boolean(a.remote)) - Number(Boolean(b.remote)) || byState(a, b),
   );
   for (const s of sorted) {
-    const g = groupOf(s);
-    groups.set(g, [...(groups.get(g) ?? []), s]);
+    const folders = computers.get(computerOf(s)) ?? new Map<string, Session[]>();
+    const folder = folderOf(s);
+    folders.set(folder, [...(folders.get(folder) ?? []), s]);
+    computers.set(computerOf(s), folders);
   }
-  const heads = groups.size > 1 || sorted[0]?.remote === true;
+  const computerHeads = computers.size > 1 || sorted[0]?.remote === true;
   const out: SessionRow[] = [];
-  for (const [name, list] of groups) {
-    if (heads) out.push({ kind: "head", key: `head:${name}`, text: name });
-    for (const t of flattenTree(
-      list,
-      (s) => s.id,
-      (s) => s.spawnedBy,
-    )) {
-      out.push({ kind: "session", key: t.item.id, session: t.item, lasts: t.lasts });
+  for (const [computer, folders] of computers) {
+    if (computerHeads) out.push({ kind: "head", key: `head:${computer}`, text: computer });
+    const waiting = (list: Session[] | undefined): number => Number(!(list ?? []).some(asks));
+    const names = [...folders.keys()].sort(
+      (a, b) => waiting(folders.get(a)) - waiting(folders.get(b)) || a.localeCompare(b),
+    );
+    for (const folder of names) {
+      if (names.length > 1) {
+        out.push({ kind: "head", key: `head:${computer}:${folder}`, text: folder });
+      }
+      const list = folders.get(folder) ?? [];
+      for (const t of flattenTree(list, (s) => s.id, parentOf)) {
+        out.push({ kind: "session", key: t.item.id, session: t.item, lasts: t.lasts });
+      }
     }
   }
   return out;

@@ -1,4 +1,4 @@
-/** "Worker models": the default model and effort background workers get, per CLI. */
+/** "Helper models": the default model and effort background helpers get, per CLI. */
 import { type MenuItem, type ModelMenu, modelLabel, type WorkerModelChoice } from "@conveno/core";
 import type { CliKind } from "@conveno/protocol";
 import { Box, Text } from "ink";
@@ -6,7 +6,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { AppActions, WorkerModelsData } from "../contract.js";
 import { cutCells, type KeyHint, Spinner, useKeys } from "../kit/index.js";
 import { useKit } from "../kit/util.js";
-import { Keys, Lead, type ListRow, PickList, Quiet, useRoom } from "./parts.js";
+import { Keys, Lede, type ListRow, PickList, Quiet, useRoom } from "./parts.js";
 
 export interface WorkerModelsProps {
   actions: Pick<
@@ -173,7 +173,7 @@ export function WorkerModelsScreen({
     actions
       .setWorkerModels(next)
       .then(
-        () => onSaved(`${nameOf(cli)} workers: ${modelLabel(entry) ?? "CLI default"}`),
+        () => onSaved(`${nameOf(cli)} helpers: ${modelLabel(entry) ?? "CLI default"}`),
         onFailed,
       );
   };
@@ -259,7 +259,7 @@ export function WorkerModelsScreen({
 
   if (!data) return frame(<Quiet>Reading your choices…</Quiet>, [esc]);
 
-  /** `fixed`: rows the step uses besides the list (lead, sub lines, blanks, filter, key bar). */
+  /** `fixed`: rows the step uses besides the list (lede, sub lines, blanks, filter, key bar). */
   const listOf = (fixed: number, note?: (r: Row) => string | undefined): ReactNode =>
     list && list.rows.length > 0 ? (
       <PickList
@@ -299,7 +299,7 @@ export function WorkerModelsScreen({
     }
     return frame(
       <>
-        <Quiet>The model and effort background workers get, when nobody asks for one.</Quiet>
+        <Quiet>The model and effort background helpers get, when nobody asks for one.</Quiet>
         <Box marginTop={1}>
           {listOf(4, (r) => modelLabel(data.choices[r.id as CliKind]) ?? "CLI default")}
         </Box>
@@ -316,7 +316,7 @@ export function WorkerModelsScreen({
     if (view.state === "error") {
       return frame(
         <>
-          <Lead>{`${name} did not list its models.`}</Lead>
+          <Lede>{`${name} did not list its models.`}</Lede>
           <Quiet>{view.message}</Quiet>
         </>,
         [{ k: "r", label: "try again", run: again }, esc],
@@ -326,7 +326,7 @@ export function WorkerModelsScreen({
     const pointer = k.ascii ? ">" : "›";
     return frame(
       <>
-        <Lead>{`${name} model`}</Lead>
+        <Lede>{`${name} model`}</Lede>
         {menu?.at ? <Quiet>From the CLI's own list. Press r to ask it again.</Quiet> : null}
         {menu && menu.models.length === 0 ? (
           <Quiet>{`${name} did not offer a model choice.`}</Quiet>
@@ -353,7 +353,7 @@ export function WorkerModelsScreen({
 
   return frame(
     <>
-      <Lead>{`${name} effort`}</Lead>
+      <Lede>{`${name} effort`}</Lede>
       {view.model ? <Quiet>{`For ${view.model}.`}</Quiet> : null}
       <Box marginTop={1}>
         {listOf(view.model ? 5 : 4, (r) =>

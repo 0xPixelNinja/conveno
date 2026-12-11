@@ -6,7 +6,7 @@ import { Box, Text } from "ink";
 import type { Store } from "../contract.js";
 import { KeyBar, type KeyHint, useDialog, useDialogRoom, useKeys } from "../kit/index.js";
 import { useKit } from "../kit/util.js";
-import { useStoreState } from "./hooks.js";
+import { useHelperAnswer, useStoreState } from "./hooks.js";
 import { DetailBody } from "./sessions.js";
 
 const KEYS: KeyHint[] = [
@@ -32,6 +32,7 @@ export function PeekDialog({
   const room = useDialogRoom();
   const { sessions, activity } = useStoreState(store);
   const session = sessions.find((s) => s.id === id);
+  const answer = useHelperAnswer(store, session);
   useKeys((input, key) => {
     if (key.upArrow) onMove(-1);
     else if (key.downArrow) onMove(1);
@@ -44,6 +45,7 @@ export function PeekDialog({
       {session ? (
         <DetailBody
           session={session}
+          answer={answer}
           all={sessions}
           activity={activity}
           width={room.width}

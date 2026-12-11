@@ -1,4 +1,12 @@
-import { createRemoteJWKSet, errors, type JWTVerifyGetKey, jwtVerify } from "jose";
+import { FREE_MAX_DEVICES, RELAY_MAX_DEVICES } from "@conveno/protocol";
+import {
+  createLocalJWKSet,
+  createRemoteJWKSet,
+  errors,
+  type JWTVerifyGetKey,
+  jwtVerify,
+  type RemoteJWKSet,
+} from "jose";
 
 /** Access-token verification against the account service's JWKS. The contract is in README.md. */
 export interface AuthEnv {
@@ -27,7 +35,9 @@ export type AuthResult =
       accountId: string;
       /** The `did` claim: the device the account session behind this token is bound to. */
       deviceId: string;
-      plan: "pro";
+      plan: "free" | "pro";
+      /** The `mdv` claim, or what the plan gives without it: how many devices the account may link. */
+      maxDevices: number;
       /** Unix ms. */
       expiresAt: number;
       /** The `iat` claim in Unix ms: a token from before the owner reset the devices is refused. */
@@ -38,19 +48,55 @@ export type AuthResult =
   | {
       ok: false;
       status: 401 | 403;
-      code: "unauthorized" | "token_expired" | "plan_required";
+      code: "unauthorized" | "token_expired";
       message: string;
     };
 
-// One key set per URL per isolate. jose refetches on an unknown `kid`, so keys can rotate.
+/**
+ * How long fetched keys are used without asking again. The account service rate-limits its JWKS
+ * endpoint and many isolates ask it, so keys are kept for half a day. A token with a `kid` that
+ * is not in the set still triggers a fetch (so rotation works), at most once per cooldown.
+ */
+const JWKS_CACHE_MS = 12 * 60 * 60 * 1000;
+const JWKS_COOLDOWN_MS = 60_000;
+/** After a failed fetch (429, 5xx, network), keep using the keys held for this long before asking again. */
+const JWKS_RETRY_MS = 30_000;
+
+// One key set per URL per isolate.
 const keySets = new Map<string, JWTVerifyGetKey>();
 function keySet(url: string): JWTVerifyGetKey {
   let ks = keySets.get(url);
   if (!ks) {
-    ks = createRemoteJWKSet(new URL(url));
+    ks = lastKnownGood(
+      createRemoteJWKSet(new URL(url), {
+        cacheMaxAge: JWKS_CACHE_MS,
+        cooldownDuration: JWKS_COOLDOWN_MS,
+      }),
+    );
     keySets.set(url, ks);
   }
   return ks;
+}
+
+/**
+ * A failed refresh of the keys (rate limit, server error, network) must not fail every token
+ * check while keys that worked a moment ago are at hand: use those, and wait a little before
+ * asking again. A token whose `kid` is not among them is still refused.
+ */
+function lastKnownGood(remote: RemoteJWKSet): JWTVerifyGetKey {
+  let retryAt = 0;
+  return async (header, token) => {
+    const held = remote.jwks();
+    if (held && Date.now() < retryAt) return createLocalJWKSet(held)(header, token);
+    try {
+      return await remote(header, token);
+    } catch (e) {
+      const keys = remote.jwks();
+      if (e instanceof errors.JWKSNoMatchingKey || !keys) throw e;
+      retryAt = Date.now() + JWKS_RETRY_MS;
+      return createLocalJWKSet(keys)(header, token);
+    }
+  };
 }
 
 const unauthorized = (message: string): AuthResult => ({
@@ -98,19 +144,24 @@ export async function verifyAccessToken(token: string, env: AuthEnv): Promise<Au
     if (typeof payload.rep !== "number" || !Number.isSafeInteger(payload.rep) || payload.rep < 0) {
       return unauthorized("The access token has no relay epoch.");
     }
-    if (payload.plan !== "pro") {
-      return {
-        ok: false,
-        status: 403,
-        code: "plan_required",
-        message: "The relay is part of Conveno Pro. Upgrade the account to connect devices.",
-      };
+    if (payload.plan !== "free" && payload.plan !== "pro") {
+      return unauthorized("The access token has no usable plan.");
+    }
+    // The account service says how many devices the plan links. A token without it (an older
+    // service, or a self-hosted one) gets the plan's default.
+    let maxDevices = payload.plan === "pro" ? RELAY_MAX_DEVICES : FREE_MAX_DEVICES;
+    if (payload.mdv !== undefined) {
+      if (!Number.isSafeInteger(payload.mdv) || (payload.mdv as number) < 1) {
+        return unauthorized("The access token has no usable device limit.");
+      }
+      maxDevices = Math.min(payload.mdv as number, RELAY_MAX_DEVICES);
     }
     return {
       ok: true,
       accountId: payload.sub,
       deviceId: payload.did,
-      plan: "pro",
+      plan: payload.plan,
+      maxDevices,
       expiresAt: (payload.exp ?? 0) * 1000,
       issuedAt: (payload.iat ?? 0) * 1000,
       epoch: payload.rep,

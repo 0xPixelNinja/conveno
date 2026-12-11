@@ -1,6 +1,6 @@
 {
   "name": "@conveno/adapter-grok",
-  "version": "0.2.4",
+  "version": "0.2.6-rc.7",
   "private": true,
   "description": "Conveno adapter for Grok, xAI's grok-build CLI.",
   "license": "Apache-2.0",
@@ -39,6 +39,7 @@
   },
   "dependencies": {
     "@conveno/core": "workspace:*",
+    "@conveno/protocol": "workspace:*",
     "@decimalturn/toml-patch": "3.3.5"
   }
 }

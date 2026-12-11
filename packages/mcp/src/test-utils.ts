@@ -2,8 +2,8 @@ import type { ConvenoClient } from "@conveno/core";
 import {
   ackEntries,
   ConvenoError,
-  claimOrchestrator,
   createEntry,
+  deliveryStateOf,
   generateSessionName,
   type MailboxEntry,
   readInbox,
@@ -30,19 +30,25 @@ export class FakeDaemon {
   readonly sessions = new Map<SessionId, Session>();
   readonly mailboxes = new Map<SessionId, MailboxEntry[]>();
   readonly calls: { method: string; params: unknown }[] = [];
+  /** The tool `deliveredTo` reports for a session that awaits its first message. */
+  deliveredCli?: Session["cli"];
+  /** Recipients in a turn: their `deliveredTo` says `busy`. */
+  readonly busy = new Set<string>();
+  /** Sessions a limit paused, and which limit. */
+  readonly paused = new Map<string, "chain" | "hourly">();
   /** Sessions unregistered without a pid: the real daemon refuses their heartbeats. */
   readonly retired = new Set<SessionId>();
-  holder: SessionId | null = null;
   readonly deviceId: DeviceId = newDeviceId();
   now = (): string => new Date().toISOString();
+  /** Delivery tier the fake reports per recipient id; `inbox` when not set. */
+  tiers = new Map<string, "inbox" | "next_turn" | "live">();
+  /** Sessions that report `awaitsFirstMessage` when a message is sent to them. */
+  awaitingFirst = new Set<string>();
   private all = (): Session[] => [...this.sessions.values()];
   private need(id: SessionId): Session {
     const s = this.sessions.get(id);
     if (!s) throw new ConvenoError(RpcErrorCode.NotFound, "This session is not registered.");
     return s;
-  }
-  private withOrch(s: Session): Session {
-    return { ...s, isOrchestrator: this.holder === s.id };
   }
 
   client(): ConvenoClient {
@@ -69,6 +75,7 @@ export class FakeDaemon {
         "session.register",
         (p: Parameters<ConvenoClient["session.register"]>[0]) => {
           const at = this.now();
+          const starter = p.startedBy ? this.sessions.get(p.startedBy as SessionId) : undefined;
           const session: Session = {
             id: newSessionId(),
             name:
@@ -88,13 +95,10 @@ export class FakeDaemon {
             ...(p.hostPid ? { hostPid: p.hostPid } : {}),
             ...(p.hostPids ? { hostPids: p.hostPids } : {}),
             status: "idle",
-            isOrchestrator: false,
             deliveryTier: "inbox",
-            ...(p.spawnedBy ? { spawnedBy: p.spawnedBy as SessionId } : {}),
+            ...(starter ? { startedBy: starter.id, startedByName: starter.name } : {}),
             spawned: p.spawned ?? false,
-            spawnDepth: p.spawnedBy
-              ? (this.sessions.get(p.spawnedBy as SessionId)?.spawnDepth ?? 0) + 1
-              : 0,
+            spawnDepth: starter ? starter.spawnDepth + 1 : 0,
             startedAt: at,
             lastSeenAt: at,
           };
@@ -121,7 +125,6 @@ export class FakeDaemon {
           const s = this.need(p.sessionId);
           if (p.pid === undefined) this.retired.add(s.id);
           this.sessions.set(s.id, { ...s, status: "offline" });
-          if (this.holder === s.id) this.holder = null;
           return { ok: true as const };
         },
       ),
@@ -130,7 +133,7 @@ export class FakeDaemon {
         const name = validateRename(s.id, p.name, this.all());
         const next = { ...s, name };
         this.sessions.set(s.id, next);
-        return { session: this.withOrch(next) };
+        return { session: next };
       }),
       "session.setStatus": rec(
         "session.setStatus",
@@ -138,7 +141,7 @@ export class FakeDaemon {
           const { statusText: _old, ...rest } = this.need(p.sessionId);
           const next: Session = { ...rest, ...(p.statusText ? { statusText: p.statusText } : {}) };
           this.sessions.set(next.id, next);
-          return { session: this.withOrch(next) };
+          return { session: next };
         },
       ),
       "session.byHost": rec("session.byHost", (p: { pid: number }) => {
@@ -150,7 +153,7 @@ export class FakeDaemon {
         (p: { sessionId: SessionId; nativeId: string }) => {
           const next: Session = { ...this.need(p.sessionId), nativeId: p.nativeId };
           this.sessions.set(next.id, next);
-          return { session: this.withOrch(next) };
+          return { session: next };
         },
       ),
       "session.bind": rec(
@@ -160,7 +163,7 @@ export class FakeDaemon {
           const holder = online.find((s) => s.nativeId === p.nativeId);
           const caller = p.sessionId ? this.need(p.sessionId) : undefined;
           if (holder && caller && holder.id !== caller.id) {
-            // The caller's process joins the holder: its mail and lead role move, its row goes.
+            // The caller's process joins the holder: its mail moves, its row goes.
             const mail = [
               ...(this.mailboxes.get(holder.id) ?? []),
               ...(this.mailboxes.get(caller.id) ?? []),
@@ -168,14 +171,13 @@ export class FakeDaemon {
             this.mailboxes.set(holder.id, mail);
             this.mailboxes.delete(caller.id);
             this.sessions.delete(caller.id);
-            if (this.holder === caller.id) this.holder = holder.id;
-            return { session: this.withOrch(holder) };
+            return { session: holder };
           }
-          if (holder) return { session: this.withOrch(holder) };
+          if (holder) return { session: holder };
           if (!caller) return { session: null };
           const next: Session = { ...caller, nativeId: p.nativeId };
           this.sessions.set(next.id, next);
-          return { session: this.withOrch(next) };
+          return { session: next };
         },
       ),
       "daemon.shutdown": rec("daemon.shutdown", () => ({ ok: true as const })),
@@ -190,14 +192,9 @@ export class FakeDaemon {
             .filter((s) => p.includeOffline || s.status !== "offline")
             .filter((s) => !p.cli || s.cli === p.cli)
             .filter((s) => !p.repo || s.repo?.root.endsWith(p.repo))
-            .map((s) => this.withOrch(s)),
+            .map((s) => s),
         }),
       ),
-      "orchestrator.claim": rec("orchestrator.claim", (p: { sessionId: SessionId }) => {
-        const r = claimOrchestrator(this.holder, p.sessionId, this.all());
-        this.holder = r.orchestrator;
-        return { orchestrator: r.orchestrator, previous: r.previous };
-      }),
       "message.send": rec("message.send", (p: Parameters<ConvenoClient["message.send"]>[0]) => {
         const from = this.need(p.sessionId as SessionId);
         if (p.to === OWNER_ALIAS) {
@@ -219,7 +216,7 @@ export class FakeDaemon {
             deliveredTo: { id: OWNER_SESSION_ID, name: OWNER_ALIAS },
           };
         }
-        const target = resolveRecipient(p.to, this.all(), this.holder);
+        const target = resolveRecipient(p.to, this.all(), p.sessionId as SessionId);
         const message = {
           kind: p.kind,
           body: p.body,
@@ -235,8 +232,24 @@ export class FakeDaemon {
         this.mailboxes.get(target.id)?.push(createEntry(message, this.now()));
         return {
           message,
-          delivery: "inbox" as const,
-          deliveredTo: { id: target.id, name: target.name as Session["name"] },
+          delivery: (this.tiers.get(target.id as string) ?? "inbox") as
+            | "inbox"
+            | "next_turn"
+            | "live",
+          deliveredTo: {
+            id: target.id,
+            name: target.name as Session["name"],
+            ...(this.busy.has(target.id as string) ? { busy: true as const } : {}),
+            ...(this.paused.has(target.id as string)
+              ? { paused: this.paused.get(target.id as string) }
+              : {}),
+            ...(this.awaitingFirst.has(target.id as string)
+              ? {
+                  awaitsFirstMessage: true as const,
+                  ...(this.deliveredCli ? { cli: this.deliveredCli } : {}),
+                }
+              : {}),
+          },
         };
       }),
       "message.inbox": rec(
@@ -256,8 +269,38 @@ export class FakeDaemon {
           return { messages: r.returned.map((e) => e.message), unreadCount: r.unreadCount };
         },
       ),
+      "message.status": rec(
+        "message.status",
+        (p: { sessionId: SessionId; ids: Message["id"][] }) => ({
+          statuses: [...this.mailboxes.entries()].flatMap(([to, entries]) =>
+            entries
+              .filter((e) => e.message.from === p.sessionId && p.ids.includes(e.message.id))
+              .map((e) => ({ id: e.message.id, to, ...deliveryStateOf(e) })),
+          ),
+        }),
+      ),
       "permission.ask": notImpl,
-      "permission.answer": rec("permission.answer", () => ({ ok: true as const })),
+      "session.notifyWhenDone": rec(
+        "session.notifyWhenDone",
+        (p: { sessionId: SessionId; target: string }) => {
+          const t = resolveRecipient(p.target, this.all(), p.sessionId);
+          return { target: { id: t.id, name: t.name }, done: p.target.startsWith("idle") };
+        },
+      ),
+      "helper.stop": rec("helper.stop", (p: { sessionId?: SessionId; target: string }) => {
+        const named = resolveRecipient(p.target, this.all(), p.sessionId);
+        const t = this.need(named.id);
+        if (p.sessionId !== undefined && (!t.helper || t.startedBy !== p.sessionId)) {
+          throw new ConvenoError(
+            RpcErrorCode.PermissionRequired,
+            `${t.name} isn't a helper you started. The user can stop it in Conveno.`,
+          );
+        }
+        const already = this.retired.has(t.id) || t.status === "offline";
+        this.retired.add(t.id);
+        this.sessions.set(t.id, { ...t, status: "offline" });
+        return { target: { id: t.id, name: t.name }, stopped: !already };
+      }),
       "owner.send": notImpl,
       "message.deliver": notImpl,
       "message.ack": rec("message.ack", (p: { sessionId: SessionId; ids: Message["id"][] }) => {

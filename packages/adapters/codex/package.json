@@ -1,6 +1,6 @@
 {
   "name": "@conveno/adapter-codex",
-  "version": "0.2.4",
+  "version": "0.2.6-rc.7",
   "private": true,
   "description": "Conveno adapter for Codex CLI.",
   "license": "Apache-2.0",

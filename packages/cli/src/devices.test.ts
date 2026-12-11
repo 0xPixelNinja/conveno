@@ -1,4 +1,5 @@
-import type { DeviceId, PairStatus } from "@conveno/protocol";
+import { ConvenoError } from "@conveno/core";
+import { type DeviceId, type PairStatus, RpcErrorCode } from "@conveno/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Ctx } from "./ctx.js";
 import { main } from "./main.js";
@@ -123,7 +124,7 @@ describe("conveno devices pair", () => {
       },
     });
     expect(await main(["devices", "pair"], c)).toBe(0);
-    expect(c.outText()).toContain("Type this code on the other device");
+    expect(c.outText()).toContain("Type this code on");
     expect(c.outText()).toContain("1234 5678");
     expect(c.outText()).toContain("Paired.");
     // Typing this device's own code is refused; the other device's code is accepted.
@@ -139,6 +140,40 @@ describe("conveno devices pair", () => {
     expect(c.errText()).toContain("Pairing did not finish");
   });
 
+  it("says the plan's limit and where to change it when the relay turns a computer away", async () => {
+    const text = "Free links 2 computers. Pro links up to 64.";
+    const { c } = await ctxWith([
+      { pairingId: "P1", role: "join", state: "failed", error: text, reason: "device_limit" },
+    ]);
+    expect(await main(["devices", "join"], c)).toBe(1);
+    expect(c.errText()).toContain(text);
+    expect(c.errText()).toContain("/account");
+    expect(c.errText()).not.toContain("Pairing did not finish");
+  });
+
+  it("says to sign in, not to check the relay, when nobody is signed in", async () => {
+    const calls: string[] = [];
+    const client = {
+      ...fakeClient(flow, calls),
+      "devices.pair": async () => {
+        throw new ConvenoError(
+          RpcErrorCode.PermissionRequired,
+          'Not logged in. Run "conveno login".',
+          "signed_out",
+        );
+      },
+    };
+    const c = await testCtx({
+      interactive: true,
+      connect: (async () => client) as unknown as Ctx["connect"],
+    });
+    ctxs.push(c);
+    expect(await main(["devices", "pair"], c)).toBe(1);
+    expect(c.errText()).toContain("Sign in to link");
+    expect(c.errText()).toContain("conveno login");
+    expect(c.errText()).not.toContain("relay status");
+  });
+
   it("needs a terminal and has no flag to skip the comparison", async () => {
     const { c, calls } = await ctxWith(flow, { interactive: false });
     expect(await main(["devices", "pair", "--yes"], c)).toBe(2);
@@ -151,7 +186,7 @@ describe("conveno devices and relay status", () => {
   it("lists devices", async () => {
     const { c } = await ctxWith(flow);
     expect(await main(["devices"], c)).toBe(0);
-    expect(c.outText()).toContain("laptop (this device)");
+    expect(c.outText()).toContain("laptop (this computer)");
     expect(c.outText()).toContain("desktop");
     expect(c.outText()).toContain(FP);
   });
@@ -162,7 +197,7 @@ describe("conveno devices and relay status", () => {
     expect(calls).toEqual([]);
     expect(await main(["devices", "revoke", "desktop", "--yes"], c)).toBe(0);
     expect(calls).toEqual(["revoke desktop"]);
-    expect(c.outText()).toContain("The relay refuses it from now on");
+    expect(c.outText()).toContain("The relay refuses it");
   });
 
   it("resets this device's list only with a confirmation", async () => {
@@ -171,7 +206,7 @@ describe("conveno devices and relay status", () => {
     expect(calls).toEqual([]);
     expect(await main(["devices", "reset", "--yes"], c)).toBe(0);
     expect(calls).toEqual(["reset"]);
-    expect(c.outText()).toContain("forgot its device list");
+    expect(c.outText()).toContain("forgot its list");
   });
 
   it("shows the device list head, and alerts loudly on a conflict", async () => {
@@ -180,7 +215,7 @@ describe("conveno devices and relay status", () => {
     expect(quiet.c.outText()).toContain(HEAD);
     const { c } = await ctxWith(flow, {}, true);
     expect(await main(["devices"], c)).toBe(1);
-    expect(c.errText()).toContain("Your device list has a conflict");
+    expect(c.errText()).toContain("Your computer list has");
     expect(c.errText()).toContain("different lists");
     expect(c.errText()).toContain("tablet");
     expect(c.errText()).toContain(OTHER.slice(0, 16));
@@ -188,7 +223,7 @@ describe("conveno devices and relay status", () => {
     expect(c.errText()).toContain("conveno devices reset");
     const status = await ctxWith(flow, {}, true);
     expect(await main(["relay", "status"], status.c)).toBe(1);
-    expect(status.c.errText()).toContain("Your device list has a conflict");
+    expect(status.c.errText()).toContain("Your computer list has");
   });
 
   it("accepts the relay's list only with a full head and a confirmation", async () => {

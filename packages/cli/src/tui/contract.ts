@@ -4,8 +4,9 @@
  * parts.
  */
 import type { ModelMenu, ModelMenus, WorkerModelChoice } from "@conveno/core";
-import type { CliKind, IpcResult, Session } from "@conveno/protocol";
-import type { WorkerAccessChoice } from "../worker-access.js";
+import type { CliKind, IpcResult, Session, TurnOutcome } from "@conveno/protocol";
+import type { WorkerAccessChoice } from "../helper-access.js";
+import type { LimitsChoice } from "../limits.js";
 
 /* ---------- data ---------- */
 
@@ -102,7 +103,7 @@ export interface FixPlan {
 
 /** The switches under Extras on the Setup screen. */
 export interface Extras {
-  /** Workers may fetch the Claude and Codex helpers when needed. */
+  /** Helpers may fetch the Claude and Codex helpers when needed. */
   helpers: boolean;
 }
 
@@ -110,6 +111,8 @@ export interface Extras {
 interface PairProgress {
   state: string;
   error?: string;
+  /** With `failed`: the plan links no more computers, so the screen offers the upgrade. */
+  reason?: "device_limit";
   /** While nobody has answered: a plain hint, such as both computers choosing Add. */
   notice?: string;
 }
@@ -136,9 +139,10 @@ export interface MessageEvent {
 
 /** Everything the screens read. Kept up to date by the store from `events.subscribe`. */
 export interface AppState {
-  connection: "connecting" | "ready" | "daemon-down" | "error";
+  /** `stopped`: `conveno uninstall` stopped the background service; the app does not start it again. */
+  connection: "connecting" | "ready" | "daemon-down" | "stopped" | "error";
   connectionDetail?: string;
-  /** Every session that is online, this machine's and other machines' (remote). */
+  /** Every session that is open or away; on this computer and others (remote). */
   sessions: Session[];
   relay?: RelayStatus;
   devices?: DeviceList;
@@ -169,13 +173,16 @@ export interface WorkerModelsData {
 
 export type ModelMenuProbe = { ok: true; menu: ModelMenu } | { ok: false; message: string };
 
+/** What a helper last answered, whole. */
+export interface HelperAnswer {
+  text: string;
+  outcome: TurnOutcome;
+  at: string;
+}
+
 /** Everything the screens can do. Each returns when the daemon has answered. */
 export interface AppActions {
   send(to: string, text: string): Promise<void>;
-  /** Make a session the lead. */
-  setLead(sessionId: string): Promise<void>;
-  /** Leave no lead. */
-  clearLead(): Promise<void>;
   rename(sessionId: string, name: string): Promise<void>;
   /** Take a session out of the list, with its unread messages. A window still open comes back. */
   remove(sessionId: string): Promise<void>;
@@ -186,9 +193,9 @@ export interface AppActions {
     window: boolean;
     name?: string;
     prompt: string;
-    /** Background only. Default: what Worker access says. */
+    /** Background only. Default: what Helper access says. */
     access?: "read" | "edit" | "full";
-    /** The tool's own model name. Default: what Worker models says, else the tool's own. */
+    /** The tool's own model name. Default: what Helper models says, else the tool's own. */
     model?: string;
   }): Promise<{ sessionId?: string; name?: string }>;
   /** Can a helper open in a terminal window on this computer (a terminal program is there). */
@@ -196,10 +203,12 @@ export interface AppActions {
   /** The folder a new helper works in, as shown (`~` for the home folder). */
   workFolder(): string;
   /**
-   * Stop a helper Conveno started in the background, and wait until it has ended. Throws with a
-   * plain reason for anything else (a window, another computer, a session Conveno did not start).
+   * Stop a helper in the background (the daemon's `helper.stop`). Throws with a plain reason for
+   * anything else (a window, another computer).
    */
   stop(sessionId: string): Promise<void>;
+  /** The whole last answer of a helper, for its detail. Undefined while it has not answered. */
+  lastAnswer(sessionId: string): Promise<HelperAnswer | undefined>;
   /** Read the whole setup check again. */
   getCheckup(): Promise<Checkup>;
   refreshSetup(): Promise<void>;
@@ -237,10 +246,22 @@ export interface AppActions {
   openAccountPage(): Promise<void>;
   /** Open the page where the 14-day trial starts, in the browser. */
   startTrial(): Promise<void>;
-  /** What background workers may do, as saved (the defaults when never chosen). */
+  /** What background helpers may do, as saved (the defaults when never chosen). */
   getWorkerAccess(): Promise<WorkerAccessChoice>;
   setWorkerAccess(choice: WorkerAccessChoice): Promise<void>;
-  /** The CLIs workers can run, the user's default model for each, and the menus remembered so far. */
+  /** How much the sessions may do by themselves, as saved (the defaults when never chosen). */
+  getLimits(): Promise<LimitsChoice>;
+  setLimits(choice: LimitsChoice): Promise<void>;
+  /**
+   * Answer something a session waits on you for, from this screen. Throws with a plain reason
+   * (already answered or timed out, answer in the window, answer not accepted).
+   */
+  answerNeed(
+    sessionId: string,
+    needId: string,
+    answer: { optionId?: string; text?: string },
+  ): Promise<void>;
+  /** The CLIs helpers can run, the user's default model for each, and the menus remembered so far. */
   getWorkerModels(): Promise<WorkerModelsData>;
   /** Save the defaults for every CLI. An empty map removes the setting. */
   setWorkerModels(choices: Partial<Record<CliKind, WorkerModelChoice>>): Promise<void>;
@@ -263,5 +284,7 @@ export interface Store {
   getState(): AppState;
   subscribe(listener: () => void): () => void;
   actions: AppActions;
+  /** The clock the screens read, in epoch milliseconds. Default: the system's. */
+  now?(): number;
   close(): Promise<void>;
 }
