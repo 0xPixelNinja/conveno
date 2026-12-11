@@ -87,6 +87,9 @@ function wakeWaiters(daemon: Daemon, key: string, result: WaitResult): number {
 /** The id Claude's adapter gives an MCP elicitation form (see adapters/claude/src/needs.ts). */
 const CLAUDE_ELICITATION_NEED_ID = "cc-elicitation";
 
+/** Claude's adapter starts a subagent's need id with this (see adapters/claude/src/needs.ts). */
+export const isSubagentNeedId = (id: string): boolean => id.startsWith("cc-agent-");
+
 /**
  * What Codex's background server reports while Conveno's own form is open in the window: its MCP
  * elicitation shows as "waiting on approval" (`codex-approval`, see observe.ts), the same flag a

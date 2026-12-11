@@ -97,6 +97,24 @@ describe("turn end spool replay", () => {
     expect(await dones(c, main.id)).toHaveLength(0);
   });
 
+  it("keeps a later turn's permission need when it replays after a restart", async () => {
+    const { c, main, worker } = await setup();
+    await busyOnTask(c, main.id, worker.id);
+    spool();
+    // The next turn starts and asks before the sweep; the daemon restarts and forgets that start.
+    (h as Harness).clock.ms += 5_000;
+    await c.call("turn.start", { sessionId: worker.id, typed: true });
+    await c.call("needs.set", {
+      sessionId: worker.id,
+      need: { kind: "permission", id: "cc-2", text: "Run npm test", answerable: "in-window" },
+    });
+    await (h as Harness).restart();
+    const c2 = await (h as Harness).authed();
+    h?.daemon.sweep();
+    const row = (await c2.call("session.list", {})).sessions.find((s) => s.id === worker.id);
+    expect(row?.needsYou?.map((n) => n.id)).toEqual(["cc-2"]);
+  });
+
   it("keeps it until its session is back, and drops it once it is too old", async () => {
     const { c, main, worker } = await setup();
     await busyOnTask(c, main.id, worker.id);

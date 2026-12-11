@@ -39,6 +39,7 @@ const ask = (over: object = {}) => ({
 describe("needIdFor", () => {
   it("is cc- plus 32 hex characters", () => {
     expect(needIdFor("Bash", { command: "ls" })).toMatch(/^cc-[0-9a-f]{32}$/);
+    expect(needIdFor("Bash", { command: "ls" }, true)).toMatch(/^cc-agent-[0-9a-f]{32}$/);
   });
   it("is stable and differs by tool name and by input", () => {
     const a = needIdFor("Bash", { command: "ls" });

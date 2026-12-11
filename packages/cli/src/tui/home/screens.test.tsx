@@ -115,7 +115,7 @@ describe("other computers", () => {
       },
     );
     const f = m.frame().replace(/\s+/g, " ");
-    expect(f).toContain("Link your other computers. Free links 2, Pro links as many as you like.");
+    expect(f).toContain("Link your other computers. Free links 2, Pro links up to 64.");
     expect(f).toContain("We only see names");
     expect(f).toContain("[ Sign in ]");
     expect(f).not.toContain("this one");
@@ -149,7 +149,7 @@ describe("other computers", () => {
     const pair = vi.fn(async () => {
       throw new ConvenoError(
         RpcErrorCode.Conflict,
-        "Free links 2 computers. Pro links as many as you like.",
+        "Free links 2 computers. Pro links up to 64.",
         "device_limit",
       );
     });
@@ -162,7 +162,7 @@ describe("other computers", () => {
     await m.press("a", () => expect(pair).toHaveBeenCalled());
     await vi.waitFor(() =>
       expect(m.frame().replace(/\s+/g, " ")).toContain(
-        "Free links 2 computers. Pro links as many as you like.",
+        "Free links 2 computers. Pro links up to 64.",
       ),
     );
     expect(m.frame()).toContain("Start 14-day trial");

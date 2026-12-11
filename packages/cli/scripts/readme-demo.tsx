@@ -46,11 +46,11 @@ const waking: Look = { status: "idle", unreadCount: 1 };
 const working = (statusText: string): Look => ({ status: "busy", statusText, unreadCount: 0 });
 
 const base = {
-  main: { n: 1, cli: "claude", model: "opus · high", age: 18 },
-  api: { n: 2, cli: "codex", model: "gpt-5 · high", age: 16 },
-  login: { n: 3, cli: "opencode", model: "kimi-k2", age: 16 },
-  styles: { n: 4, cli: "antigravity", model: "gemini-3", age: 15 },
-  docs: { n: 5, cli: "grok", model: "grok-4", age: 14 },
+  main: { n: 1, cli: "claude", age: 18 },
+  api: { n: 2, cli: "codex", age: 16 },
+  login: { n: 3, cli: "opencode", age: 16 },
+  styles: { n: 4, cli: "antigravity", age: 15 },
+  docs: { n: 5, cli: "grok", age: 14 },
 } as const;
 type Name = keyof typeof base;
 
@@ -60,7 +60,6 @@ const team = (looks: Partial<Record<Name, Look>>): Session[] =>
     return fakeSession(b.n, {
       name,
       cli: b.cli,
-      model: b.model,
       cwd: "/code/shop",
       ...(name === "main" ? {} : startedBy(1, "main")),
       ...(name === "main" || name === "docs" ? {} : { helper: true, deliveryTier: "acp" }),

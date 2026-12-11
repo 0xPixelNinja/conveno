@@ -16,7 +16,7 @@ import {
 } from "@conveno/protocol";
 import type { RelayHub } from "./hub.js";
 import { member, setConflict } from "./hub-chain.js";
-import { relayDownMessage, remoteSessionName } from "./hub-sessions.js";
+import { DAILY_LIMIT_TEXT, relayDownMessage, remoteSessionName } from "./hub-sessions.js";
 
 /** Messages that arrive before the sending device's session list wait this long for it. */
 const HELD_MESSAGES_PER_DEVICE = 50;
@@ -48,7 +48,16 @@ export interface SentMessage {
   at: number;
 }
 
-export function sendPayload(hub: RelayHub, to: DeviceId, payload: RelayPayload): boolean {
+/**
+ * `ephemeral`: the relay hands it to a connected recipient and keeps nothing; one for an offline
+ * recipient is dropped. Only for payloads that are resent anyway, such as session lists.
+ */
+export function sendPayload(
+  hub: RelayHub,
+  to: DeviceId,
+  payload: RelayPayload,
+  ephemeral = false,
+): boolean {
   const recipient = member(hub, to);
   if (!recipient || !hub.chain || !hub.link || !hub.linkReady || !hub.listReceived) {
     return false;
@@ -61,7 +70,7 @@ export function sendPayload(hub: RelayHub, to: DeviceId, payload: RelayPayload):
     ts: hub.ms(),
     list: chainHead(hub.chain),
   });
-  return hub.link.send(env);
+  return hub.link.send(ephemeral ? { ...env, eph: true } : env);
 }
 
 /**
@@ -115,6 +124,8 @@ export function onEnvelope(hub: RelayHub, env: RelayEnvelope): void {
 }
 
 function ack(hub: RelayHub, env: RelayEnvelope): void {
+  // A relay that kept the flag did not queue the envelope, so there is nothing to acknowledge.
+  if (env.eph) return;
   hub.link?.send({ t: "ack", id: env.id });
 }
 
@@ -265,6 +276,9 @@ export function sendRemote(hub: RelayHub, target: Session, message: Message, hop
       'The device list has a conflict, so nothing is sent to other devices. Run "conveno devices".',
       "list_conflict",
     );
+  }
+  if (hub.ms() < hub.dailyLimitUntil) {
+    throw new ConvenoError(RpcErrorCode.LimitExceeded, DAILY_LIMIT_TEXT, "daily_limit");
   }
   const real = hub.state.unalias(target.id);
   if (!real) throw new ConvenoError(RpcErrorCode.NotFound, `No session "${target.name}".`);

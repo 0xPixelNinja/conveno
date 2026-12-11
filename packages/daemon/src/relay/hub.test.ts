@@ -74,7 +74,7 @@ interface Raw {
   errors: string[];
   /** The list this device signs its envelopes with. Default: the relay's. */
   list?: ChainEntry[];
-  send(to: DevicePublic, p: RelayPayload): void;
+  send(to: DevicePublic, p: RelayPayload, ephemeral?: boolean): void;
   publish(chain: ChainEntry[]): void;
   /** Send a pairing message, to one device or to all. */
   pair(m: PairMessage, to?: DeviceId): void;
@@ -85,8 +85,12 @@ interface Raw {
   stop(): void;
 }
 
-function raw(relay: FakeRelay, name: string, peers: () => DevicePublic[]): Raw {
-  const id = generateIdentity(newDeviceId());
+function raw(
+  relay: FakeRelay,
+  name: string,
+  peers: () => DevicePublic[],
+  id: DeviceIdentity = generateIdentity(newDeviceId()),
+): Raw {
   const pub = publicRecord(id, name);
   const got: RelayPayload[] = [];
   const errors: string[] = [];
@@ -127,7 +131,7 @@ function raw(relay: FakeRelay, name: string, peers: () => DevicePublic[]): Raw {
     pub,
     got,
     errors,
-    send(to, p) {
+    send(to, p, ephemeral = false) {
       const chain = r.list ?? relay.list;
       if (!chain) throw new Error("no list to sign with");
       const env = sealEnvelope({
@@ -138,7 +142,7 @@ function raw(relay: FakeRelay, name: string, peers: () => DevicePublic[]): Raw {
         ts: Date.now(),
         list: chainHead(chain),
       });
-      link.send(env);
+      link.send(ephemeral ? { ...env, eph: true } : env);
     },
     publish(chain) {
       link.send({ t: "list", v: 1, chain });
@@ -179,6 +183,10 @@ interface HubOptions {
   now?: () => Date;
   /** What the hub reports as its local sessions. */
   sessions?: Session[];
+  /** Overrides for the hub's timers. */
+  publishIntervalMs?: number;
+  keepAliveIntervalMs?: number;
+  changeDebounceMs?: number;
 }
 
 /** A hub whose stored device list is built by `chain` from its own identity; the relay holds it too. */
@@ -221,7 +229,9 @@ async function hub(
     host,
     accessToken: token,
     connect: relay.connect,
-    publishIntervalMs: 3_600_000,
+    publishIntervalMs: o.publishIntervalMs ?? 3_600_000,
+    ...(o.keepAliveIntervalMs ? { keepAliveIntervalMs: o.keepAliveIntervalMs } : {}),
+    ...(o.changeDebounceMs ? { changeDebounceMs: o.changeDebounceMs } : {}),
     ...(o.listTimeoutMs ? { listTimeoutMs: o.listTimeoutMs } : {}),
     ...(o.clientVersion ? { clientVersion: o.clientVersion } : {}),
     ...(o.now ? { now: o.now } : {}),
@@ -455,6 +465,64 @@ describe("messages from another device", () => {
 });
 
 describe("reaching another computer", () => {
+  it("sends the session list as an ephemeral envelope and nothing else", async () => {
+    const { relay, A, B } = await twoDevices();
+    await until(() => A.hub.linkReady && A.hub.listReceived, "link");
+    publishTo(A.hub, B.id.deviceId);
+    await until(() => B.got.find((x) => x.type === "sessions"), "published list");
+    const sent = () =>
+      relay.carried.map((t) => JSON.parse(t) as RelayFrame).filter((f) => f.t === "envelope");
+    expect(sent().length).toBeGreaterThan(0);
+    expect(sent().every((f) => f.t === "envelope" && f.eph === true)).toBe(true);
+    // Nothing waits in the relay for B, so a restart of B does not replay the list.
+    expect(relay.queue.get(B.id.deviceId) ?? []).toHaveLength(0);
+    // A message is still queued until acknowledged.
+    const api = published("api");
+    B.send(A.pub, { type: "sessions", deviceName: "desktop", seq: 1, sessions: [api] });
+    const target = await until(() => A.hub.remoteSessions()[0], "remote session");
+    A.hub.sendRemote(target, text(newSessionId(), target.id));
+    await until(() => B.got.find((p) => p.type === "message"), "message at B");
+    const last = sent().at(-1);
+    expect(last).toBeDefined();
+    expect(last?.t === "envelope" && last.eph).toBeUndefined();
+  });
+
+  it("does not acknowledge an ephemeral envelope, and still acknowledges a normal one", async () => {
+    const { relay, A, B } = await twoDevices();
+    await until(() => A.hub.linkReady && A.hub.listReceived, "link");
+    await settle();
+    // (B acknowledges what A sent it, so count from here.)
+    const before = relay.acked.length;
+    B.send(A.pub, { type: "sessions", deviceName: "desktop", seq: 1, sessions: [] }, true);
+    await until(() => A.hub.remote.size === 1, "list");
+    await settle();
+    expect(relay.acked).toHaveLength(before);
+    B.send(A.pub, { type: "sessions", deviceName: "desktop", seq: 2, sessions: [] });
+    await until(() => relay.acked.length === before + 1, "ack");
+  });
+
+  it("says plainly that the free plan's day is used up, and stops sending until midnight UTC", async () => {
+    const { relay, A, B } = await twoDevices();
+    B.send(A.pub, {
+      type: "sessions",
+      deviceName: "desktop",
+      seq: 1,
+      sessions: [published("api")],
+    });
+    const target = await until(() => A.hub.remoteSessions()[0], "remote session");
+    relay.deliver(A.pub.deviceId, {
+      t: "error",
+      code: "daily_limit",
+      message: "from the relay",
+    });
+    await until(() => A.hub.detail !== undefined, "detail");
+    expect(A.hub.detail).toBe("Daily message limit reached. Resets at midnight UTC.");
+    expect(A.hub.linkReady).toBe(true);
+    expect(() => A.hub.sendRemote(target, text(newSessionId(), target.id))).toThrow(
+      "Daily message limit reached. Resets at midnight UTC.",
+    );
+  });
+
   it("tells apart an unknown computer, a down relay and an offline computer", async () => {
     const { A, B } = await twoDevices();
     B.send(A.pub, { type: "sessions", deviceName: "desktop", seq: 1, sessions: [] });
@@ -957,5 +1025,97 @@ describe("a relay that wants a newer Conveno", () => {
     const A = await paired(relay, "0.2.0-rc.16");
     await until(() => relay.links.has(A.self.deviceId), "connected");
     expect((await A.hub.status()).state).toBe("connected");
+  });
+});
+
+describe("publishing the session list", () => {
+  const count = (b: Raw) => b.got.filter((p) => p.type === "sessions").length;
+  const local = (name: string) => ({ ...published(name), pid: 1 }) as unknown as Session;
+
+  /** A hub `A` with one online peer `B`, both knowing each other. */
+  async function pair(o: HubOptions = {}) {
+    const relay = new FakeRelay();
+    let a: DevicePublic | undefined;
+    const B = raw(relay, "desktop", () => (a ? [a] : []));
+    const sessions: Session[] = [];
+    const A = await hub(
+      relay,
+      (self, pub) => appendAdd(createChain(self, pub, TS), self, B.pub, TS),
+      {
+        sessions,
+        ...o,
+      },
+    );
+    a = A.pub;
+    await settle();
+    return { relay, A, B, sessions };
+  }
+
+  it("sends nothing while nothing changes", async () => {
+    const { A, B } = await pair({ publishIntervalMs: 20 });
+    const n = count(B);
+    await new Promise((r) => setTimeout(r, 300));
+    expect(count(B)).toBe(n);
+    A.hub.sessionsChanged();
+    await new Promise((r) => setTimeout(r, 200));
+    expect(count(B)).toBe(n);
+  });
+
+  it("publishes once after a burst of changes", async () => {
+    const { A, B, sessions } = await pair({ changeDebounceMs: 60 });
+    const n = count(B);
+    for (const name of ["one", "two", "three"]) {
+      sessions.push(local(name));
+      A.hub.sessionsChanged();
+    }
+    await until(() => count(B) > n, "publish after change");
+    await settle();
+    expect(count(B)).toBe(n + 1);
+    const last = B.got.filter((p) => p.type === "sessions").at(-1) as Extract<
+      RelayPayload,
+      { type: "sessions" }
+    >;
+    expect(last.sessions.map((s) => s.name)).toEqual(["one", "two", "three"]);
+    // A second call with the same list sends nothing.
+    A.hub.sessionsChanged();
+    await new Promise((r) => setTimeout(r, 200));
+    expect(count(B)).toBe(n + 1);
+  });
+
+  it("sends the full list to a peer that comes online", async () => {
+    const relay = new FakeRelay();
+    let a: DevicePublic | undefined;
+    const cid = generateIdentity(newDeviceId());
+    const cpub = publicRecord(cid, "tablet");
+    const sessions = [local("api")];
+    const A = await hub(
+      relay,
+      (self, pub) => appendAdd(createChain(self, pub, TS), self, cpub, TS),
+      { sessions },
+    );
+    a = A.pub;
+    const C = raw(relay, "tablet", () => (a ? [a] : []), cid);
+    const p = await until(() => C.got.find((x) => x.type === "sessions"), "list on connect");
+    expect((p as Extract<RelayPayload, { type: "sessions" }>).sessions.map((s) => s.name)).toEqual([
+      "api",
+    ]);
+  });
+
+  it("repeats the list as a keep-alive", async () => {
+    const { B } = await pair({ keepAliveIntervalMs: 80 });
+    const n = count(B);
+    await until(() => count(B) >= n + 2, "keep-alive publishes");
+  });
+
+  it("drops a silent peer's sessions after three keep-alive periods", async () => {
+    const { A, B } = await pair({ publishIntervalMs: 20, keepAliveIntervalMs: 100 });
+    B.send(A.pub, {
+      type: "sessions",
+      deviceName: "desktop",
+      seq: 1,
+      sessions: [published("api")],
+    });
+    await until(() => A.hub.remoteSessions().length === 1, "sessions");
+    await until(() => A.hub.remoteSessions().length === 0, "expiry");
   });
 });
