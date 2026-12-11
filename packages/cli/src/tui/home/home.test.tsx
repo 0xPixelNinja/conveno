@@ -258,8 +258,8 @@ describe("home: the layout", () => {
       const m = mount({ columns, rows: 40, state: team(6) });
       await flush();
       const row = m.lines().find((l) => l.includes("Codex api-fix")) ?? "";
-      expect(row, `${columns}`).toMatch(/ 12d │/);
-      expect(row, `${columns}`).not.toMatch(/ 12d {2,}\S/);
+      expect(row, `${columns}`).toMatch(/ \d+d │/);
+      expect(row, `${columns}`).not.toMatch(/ \d+d {2,}\S/);
     }
   });
 
@@ -792,7 +792,7 @@ describe("home: the menu", () => {
     await m.press("/", () => expect(m.frame()).toContain("What would you like"));
     await type(m, "helper settings");
     await m.press("\r", () => expect(m.frame()).toContain("╭─ Helper settings"));
-    await m.press("\r", () => expect(m.frame()).toContain("› Read and edit"));
+    await m.press("\r", () => expect(m.frame()).toContain("› Edit"));
     await m.press(DOWN, () => expect(m.frame()).toContain("› Everything"));
     await m.press("\r", () => expect(m.frame()).toContain("Helpers now get full access."));
     expect(m.frame()).not.toContain("What would you like");
@@ -838,7 +838,7 @@ describe("home: the menu", () => {
     await m.press("/", () => expect(m.frame()).toContain("What would you like"));
     await type(m, "helper settings");
     await m.press("\r", () => expect(m.frame()).toContain("╭─ Helper settings"));
-    await m.press("\r", () => expect(m.frame()).toContain("› Read and edit"));
+    await m.press("\r", () => expect(m.frame()).toContain("› Edit"));
     await m.press("\r", () => expect(m.frame()).toContain("Wait for an answer"));
     for (let i = 0; i < 5; i++) await m.press(DOWN, () => undefined);
     await vi.waitFor(() => expect(m.frame()).toContain("› Until I answer"));

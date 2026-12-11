@@ -22,10 +22,11 @@ import { runSend } from "./send.js";
 import { runSpawn, runSpawnRun } from "./spawn.js";
 import { runStatus } from "./status.js";
 import { runUninstall } from "./uninstall.js";
+import { noticeOnFirstRun } from "./usage.js";
 import { VERSION } from "./version.js";
 
 export const DESCRIPTION =
-  "Conveno lets AI coding sessions on one computer find and message each other.";
+  "Conveno lets AI coding sessions find and message each other, on one computer or linked ones.";
 
 export function helpText(ctx: Ctx): string {
   const t = ctx.theme;
@@ -197,7 +198,11 @@ export async function main(argv: string[], ctx: Ctx): Promise<number> {
   if (command === undefined && opensApp(ctx.env)) {
     try {
       // Loaded here and nowhere else: Ink and React are not part of a hook's start-up.
-      return await (await import("./tui/run.js")).runTui(ctx);
+      const code = await (await import("./tui/run.js")).runTui(ctx);
+      // The app's screen would hide the terms line, so someone who never ran setup sees it once
+      // here, after the app closes. Sending starts only after that.
+      noticeOnFirstRun(ctx, command);
+      return code;
     } catch (e) {
       ctx.err(`The app could not start (${rawMessage(e)}). Showing the help instead.\n`);
       ctx.out(helpText(ctx));
@@ -217,6 +222,7 @@ export async function main(argv: string[], ctx: Ctx): Promise<number> {
       ctx.out(`${VERSION}\n`);
       return 0;
   }
+  noticeOnFirstRun(ctx, command);
   try {
     return await dispatch(command, rest, ctx);
   } catch (e) {

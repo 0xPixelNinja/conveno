@@ -1,10 +1,12 @@
 // The onboarding screens (tui/DESIGN.md, "Onboarding"): each step is one centred card (kit/card.tsx)
 // with its question as the title, a list and/or text, and buttons at the bottom.
 // State lives in `state.ts`; every side effect goes through `OnboardingDeps`.
+import { NOTICE_INTRO, NOTICE_URLS } from "@conveno/core";
 import type { CliKind } from "@conveno/protocol";
 import { Box, Text } from "ink";
 import { type ReactNode, useEffect, useReducer, useRef, useState } from "react";
 import { ACCESS_TEXT, WORKER_ACCESS } from "../../helper-access.js";
+import type { SetupResult } from "../../usage.js";
 import {
   CardButtons,
   type CardFocus,
@@ -765,9 +767,14 @@ function FinishStep({
     }
     return lines;
   };
+  // Shown once at the end of setup (see usage.ts in core). It stays under the scrolling part, so
+  // it is on screen whatever the card holds; sending starts only once it was shown.
+  const notice = [...text(NOTICE_INTRO, "quiet"), ...text(NOTICE_URLS, "quiet")];
   // The card alone: borders, the blank row under the title, a gap and the buttons, and the key bar.
   // The dots and the header line give way before the words do.
-  const lines = [0, 1].map((l) => build(l)).find((l) => l.length + 2 + 3 + 1 <= rows) ?? build(1);
+  const lines =
+    [0, 1].map((l) => build(l)).find((l) => l.length + notice.length + 1 + 2 + 3 + 1 <= rows) ??
+    build(1);
 
   const items: ButtonDef[] = nothing
     ? [
@@ -788,20 +795,31 @@ function FinishStep({
       keys={buttonKeys(focus, items, {
         extra: [hint("q", "quit", "q", 2)],
       })}
-      need={lines.length + 2}
+      need={lines.length + notice.length + 3}
     >
-      <FinishBody lines={lines}>
+      <FinishBody lines={lines} notice={notice}>
         <CardButtons items={items} {...focus.buttons} />
       </FinishBody>
     </Page>
   );
 }
 
-function FinishBody({ lines, children }: { lines: ReactNode[]; children: ReactNode }) {
+function FinishBody({
+  lines,
+  notice,
+  children,
+}: {
+  lines: ReactNode[];
+  notice: ReactNode[];
+  children: ReactNode;
+}) {
   const room = useCardRoom();
+  const height = Math.max(1, Math.min(lines.length, room.height - 3 - notice.length));
   return (
     <>
-      <ScrollView lines={lines} height={Math.max(1, Math.min(lines.length, room.height - 2))} />
+      <ScrollView lines={lines} height={height} />
+      <Gap />
+      {notice}
       <Gap />
       {children}
     </>
@@ -863,6 +881,8 @@ export function Onboarding({
   depsRef.current = deps;
   const abort = useRef<AbortController | null>(null);
   const led = useRef(false);
+  const startedAt = useRef(Date.now());
+  const reported = useRef(false);
 
   useEffect(() => {
     live.current = true;
@@ -893,6 +913,10 @@ export function Onboarding({
           new Promise<boolean>((resolve) => setTimeout(() => resolve(false), stopWaitMs)),
         ]);
         if (!quick) unfinished = sRef.current.rows.find((r) => r.cli === run.cli)?.name;
+      }
+      if (!reported.current) {
+        reported.current = true;
+        depsRef.current.setupDone("cancelled", [], startedAt.current);
       }
       return stopLine(finished.current, unfinished);
     };
@@ -925,6 +949,28 @@ export function Onboarding({
     const tools = connectedRows(s).map((r) => r.cli);
     if (tools.length === 0) return;
     void depsRef.current.saveChoice(tools).catch(() => {});
+  }, [s]);
+
+  // The last screen shows the terms line and ends the setup: record both. Fire and forget.
+  useEffect(() => {
+    if (s.step !== "finish" || reported.current) return;
+    reported.current = true;
+    const setup = s.rows.filter((r) => r.state === "done" || r.state === "failed");
+    const done = setup.filter((r) => r.state === "done").length;
+    const result: SetupResult =
+      done === 0
+        ? setup.length > 0
+          ? "failed"
+          : "cancelled"
+        : done < setup.length
+          ? "partial"
+          : "ok";
+    depsRef.current.noticeShown();
+    depsRef.current.setupDone(
+      result,
+      connectedRows(s).map((r) => r.cli),
+      startedAt.current,
+    );
   }, [s]);
 
   // Look at every tool at once, so one that hangs costs one wait, not one for each question.

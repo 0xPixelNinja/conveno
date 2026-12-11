@@ -469,6 +469,8 @@ export function register(
     daemon.store.insertSession(r);
     return r;
   });
+  if (p.spawned) daemon.usageStats.spawned++;
+  daemon.usageStats.clis.add(p.cli);
   attachedOf(daemon, row);
   if (p.firstTask !== undefined && p.firstTask.trim() !== "")
     recordFirstTask(daemon, row, p.firstTask);
@@ -741,12 +743,24 @@ export function setStatus(daemon: Daemon, p: IpcParams<"session.setStatus">) {
   return { session: view(daemon, requireSession(daemon, p.sessionId)) };
 }
 
+/**
+ * The folder's shared MCP session is not a window: with observer windows open in its folder
+ * the windows have their own rows, so it stays out of the list. The row itself is untouched.
+ */
+export function isSharedMcpRow(daemon: Daemon, r: SessionRow): boolean {
+  if (r.status === "offline" || r.deliveryTier === "acp" || r.nativeId !== undefined) return false;
+  for (const w of daemon.windows.values()) {
+    if (w.cli === r.cli && samePath(w.cwd, r.cwd, daemon.platform)) return true;
+  }
+  return false;
+}
+
 export function list(daemon: Daemon, p: IpcParams<"session.list">) {
   const rows = daemon.store.allSessions().filter((r) => {
     if (r.status === "offline" && !p.includeOffline) return false;
     if (p.cli && r.cli !== p.cli) return false;
     if (p.repo && r.repoRoot !== p.repo && baseName(r.repoRoot ?? r.cwd) !== p.repo) return false;
-    return true;
+    return !isSharedMcpRow(daemon, r);
   });
   const remote = daemon.relay?.remoteSessions({ cli: p.cli, repo: p.repo }) ?? [];
   return { sessions: [...rows.map((r) => view(daemon, r)), ...remote] };

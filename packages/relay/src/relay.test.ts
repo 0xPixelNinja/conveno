@@ -298,8 +298,16 @@ async function open(bearer?: string): Promise<Client> {
 }
 
 /** Connect with a login bound to `id`, and finish the hello. */
-async function connect(id: DeviceIdentity, sub = "user-1", iat?: number, epoch = 0) {
-  const c = await open(await token({ sub, did: id.deviceId, rep: epoch, ...(iat ? { iat } : {}) }));
+async function connect(
+  id: DeviceIdentity,
+  sub = "user-1",
+  iat?: number,
+  epoch = 0,
+  claims: { plan?: string } = {},
+) {
+  const c = await open(
+    await token({ sub, did: id.deviceId, rep: epoch, ...(iat ? { iat } : {}), ...claims }),
+  );
   const challenge = await c.next("challenge");
   c.send(signRelayHello(id, challenge.nonce));
   const ready = await c.next("ready");
@@ -1389,6 +1397,119 @@ describe("the device limit of the plan", () => {
     await eventually(async () => down[0], "down");
     expect(down[0]).toEqual({ code: "device_limit" });
     conn.stop();
+  });
+});
+
+describe("ephemeral envelopes and the daily cap", () => {
+  /** Run `f` on every Durable Object database in `dir` that is a room's. */
+  function onRoomDb(dir: string, f: (db: DatabaseSync) => void): void {
+    const files = readdirSync(dir, { recursive: true, encoding: "utf8" }).filter(
+      (n) => n.endsWith(".sqlite") && !n.includes("metadata"),
+    );
+    for (const n of files) {
+      const db = new DatabaseSync(join(dir, n));
+      try {
+        if (db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'queue'").get()) f(db);
+      } finally {
+        db.close();
+      }
+    }
+  }
+
+  /** Run the body against a relay that keeps its storage in a directory, then clean up. */
+  async function persisted(body: (dir: string, restart: () => Promise<void>) => Promise<void>) {
+    const dir = mkdtempSync(join(tmpdir(), "conveno-relay-eph-"));
+    const saved = base;
+    let mf2 = startRelay(dir);
+    try {
+      base = await mf2.ready;
+      await body(dir, async () => {
+        await closeLeftovers();
+        await mf2.dispose();
+        mf2 = startRelay(dir);
+        base = await mf2.ready;
+      });
+    } finally {
+      base = saved;
+      await closeLeftovers();
+      await mf2.dispose();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  it("sends an ephemeral envelope live, stores nothing and drops it for an offline device", async () => {
+    await persisted(async (dir, restart) => {
+      const a = device();
+      const b = device();
+      const {
+        conns: [ca, cb],
+      } = await account("user-eph", a, b);
+      if (!ca || !cb) throw new Error("not connected");
+      const live = { ...seal(a, b, "live"), eph: true as const };
+      ca.c.send(live);
+      expect(await cb.c.next("envelope")).toEqual(live);
+      await cb.c.close();
+      ca.c.send({ ...seal(a, b, "dropped"), eph: true });
+      const kept = seal(a, b, "kept");
+      ca.c.send(kept);
+      await settle(ca.c);
+      const back = await connect(b, "user-eph");
+      expect((await back.c.next("envelope")).id).toBe(kept.id);
+      await expectNone(back.c, "envelope");
+      await back.c.close();
+      await ca.c.close();
+      // Restarting stops the relay, so its database is complete on disk.
+      await restart();
+      let rooms = 0;
+      onRoomDb(dir, (db) => {
+        rooms++;
+        expect(db.prepare("SELECT COUNT(*) AS n FROM queue").get()).toEqual({ n: 1 });
+      });
+      expect(rooms).toBe(1);
+    });
+  });
+
+  it.each([
+    ["free", 2_000],
+    ["pro", 20_000],
+  ])("counts a %s account's envelopes per UTC day and refuses the rest", async (plan, cap) => {
+    await persisted(async (dir, restart) => {
+      const a = device();
+      const b = device();
+      const free = { plan };
+      const conns = [await connect(a, `user-cap-${plan}`, undefined, 0, free)];
+      conns.push(await connect(b, `user-cap-${plan}`, undefined, 0, free));
+      const [ca, cb] = conns as [(typeof conns)[number], (typeof conns)[number]];
+      await publish(ca.c, listOf(a, b));
+      await cb.c.next("list", (f) => f.chain.length > 0);
+      await restart();
+      // One envelope below the cap, as the room saved it earlier today.
+      const today = new Date().toISOString().slice(0, 10);
+      onRoomDb(dir, (db) =>
+        db
+          .prepare("INSERT OR REPLACE INTO kv (key, value) VALUES ('daily', ?)")
+          .run(`${today}:${cap - 1}`),
+      );
+      await restart();
+      const fa = await connect(a, `user-cap-${plan}`, undefined, 0, free);
+      const fb = await connect(b, `user-cap-${plan}`, undefined, 0, free);
+      const last = seal(a, b, "last of the day");
+      fa.c.send(last);
+      expect((await fb.c.next("envelope")).id).toBe(last.id);
+      fa.c.send(seal(a, b, "over"));
+      expect((await fa.c.next("error")).code).toBe("daily_limit");
+      await expectNone(fb.c, "envelope");
+      // Session lists are not counted.
+      const eph = { ...seal(a, b, "list"), eph: true as const };
+      fa.c.send(eph);
+      expect((await fb.c.next("envelope")).id).toBe(eph.id);
+      await restart();
+      onRoomDb(dir, (db) => {
+        expect(db.prepare("SELECT value FROM kv WHERE key = 'daily'").get()).toEqual({
+          value: `${today}:${cap}`,
+        });
+      });
+    });
   });
 });
 

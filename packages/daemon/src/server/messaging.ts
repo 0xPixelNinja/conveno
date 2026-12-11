@@ -180,6 +180,7 @@ function deliverFrom(
     toolNamedBy(p.to) !== undefined && target.name !== p.to ? target.name : p.to,
   );
   daemon.store.insertMessage(message, targetRow.id, at, sender.hops);
+  daemon.usageStats.messages++;
   emitMessage(daemon, message, targetRow.id);
   // A limit paused the recipient: the person's own messages still go through, others wait.
   const paused =

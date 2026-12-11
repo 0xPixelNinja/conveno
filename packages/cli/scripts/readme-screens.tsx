@@ -101,7 +101,6 @@ const team = (): Session[] => [
     name: "main",
     status: "busy",
     statusText: "planning the work",
-    model: "opus · high",
     cwd: "/code/shop",
     startedAt: ago(42),
   }),
@@ -110,7 +109,6 @@ const team = (): Session[] => [
     name: "api",
     status: "busy",
     statusText: "fixing auth tests",
-    model: "gpt-5 · high",
     cwd: "/code/shop",
     ...startedBy(1, "main"),
     startedAt: ago(31),
@@ -120,7 +118,6 @@ const team = (): Session[] => [
     name: "login-page",
     status: "busy",
     statusText: "building the form",
-    model: "kimi-k2",
     cwd: "/code/shop",
     ...startedBy(1, "main"),
     startedAt: ago(29),
@@ -236,7 +233,7 @@ const SHOTS: { file: string; draw: (cols: number) => Promise<string>; alt: strin
   {
     file: "readme-helper",
     draw: drawHelper,
-    alt: "Starting a helper from the Conveno home screen. A dialog asks you to check the details: a Codex session in ~/code/shop, in the background, allowed to read and edit, with the task: write tests for the cart.",
+    alt: "Starting a helper from the Conveno home screen. A dialog asks you to check the details: a Codex session in ~/code/shop, in the background, allowed to edit, with the task: write tests for the cart.",
   },
   {
     file: "readme-computers",

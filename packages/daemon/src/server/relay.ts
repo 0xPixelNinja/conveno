@@ -13,7 +13,7 @@ import type { DaemonOptions } from "../server.js";
 import { DAEMON_SENDER_ID, DAEMON_VERSION, type Daemon } from "./context.js";
 import { emitMessage } from "./events.js";
 import { MAX_UNREAD_PER_SESSION } from "./messaging.js";
-import { view } from "./sessions.js";
+import { isSharedMcpRow, view } from "./sessions.js";
 
 export function relayCall(daemon: Daemon, req: ParsedIpcRequest): unknown {
   const relay = daemon.relay;
@@ -60,7 +60,7 @@ export function relayHost(daemon: Daemon) {
     localSessions: (): Session[] =>
       daemon.store
         .allSessions()
-        .filter((r) => r.status !== "offline")
+        .filter((r) => r.status !== "offline" && !isSharedMcpRow(daemon, r))
         .map((r) => {
           // The CLI's own session id stays on this machine.
           const { nativeId: _n, ...s } = view(daemon, r);

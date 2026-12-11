@@ -141,7 +141,7 @@ describe("conveno devices pair", () => {
   });
 
   it("says the plan's limit and where to change it when the relay turns a computer away", async () => {
-    const text = "Free links 2 computers. Pro links as many as you like.";
+    const text = "Free links 2 computers. Pro links up to 64.";
     const { c } = await ctxWith([
       { pairingId: "P1", role: "join", state: "failed", error: text, reason: "device_limit" },
     ]);

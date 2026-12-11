@@ -59,13 +59,13 @@ export const COMMANDS: CommandSpec[] = [
       ...SETUP_FLAGS,
       "helper-access": {
         type: "string",
-        value: "<research|read|edit|full>",
-        help: "What background helpers may do: research, read, edit or full (the default)",
+        value: "<read|edit|full>",
+        help: "What background helpers may do: read, edit or full (the default)",
       },
       // The old name of --helper-access.
       "worker-access": {
         type: "string",
-        value: "<research|read|edit|full>",
+        value: "<read|edit|full>",
         help: "The old name of --helper-access",
         hidden: true,
       },
@@ -145,7 +145,7 @@ export const COMMANDS: CommandSpec[] = [
       },
       access: {
         type: "string",
-        value: "<research|read|edit|full>",
+        value: "<read|edit|full>",
         help: "Background: what the helper may do without asking (default: your setting, full unless changed)",
       },
       model: {
@@ -205,7 +205,7 @@ export const COMMANDS: CommandSpec[] = [
       "revoke removes a computer for good: it can no longer read or send for your sessions.",
       "accept <head> ends a computer list conflict by taking the relay's list with that head.",
       "reset forgets this computer's list after you reset your computers on the account page.",
-      "Needs a Conveno login on both computers. Free links 2 computers, Pro links as many as you like.",
+      "Needs a Conveno login on both computers. Free links 2 computers, Pro links up to 64.",
     ],
     positionals: true,
     hidden: true,

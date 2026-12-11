@@ -270,6 +270,26 @@ describe("uninstall", () => {
     expect(existsSync(join(c.home, ".codex", "config.toml"))).toBe(false);
   });
 
+  it("sends uninstall with the real result, using the id read before anything was removed", async () => {
+    const c = await make({ adapters: [claudeAdapter], exec: execFor({ claude: "2.1.4" }) });
+    await main(["init", "--yes"], c);
+    const events: unknown[] = [];
+    let began = 0;
+    Object.assign(c, {
+      usage: {
+        begin: () => {
+          began++;
+          return async (e: unknown) => void events.push(e);
+        },
+      },
+    });
+    // A settings file Conveno cannot read: the restore fails.
+    await writeFile(claudeJson(c), "{ not json");
+    expect(await main(["uninstall", "--yes"], c)).not.toBe(0);
+    expect(began).toBe(1);
+    expect(events).toEqual([{ event: "uninstall", result: "failed" }]);
+  });
+
   it("says where the history and backups stay, and puts a restored file's mode back", async () => {
     const { chmod, stat } = await import("node:fs/promises");
     const c = await make({ adapters: [claudeAdapter], exec: execFor({ claude: "2.1.4" }) });

@@ -35,7 +35,7 @@ import {
   resumeWaking,
   stopWaking,
 } from "./loop.js";
-import { dropNeeds } from "./needs.js";
+import { dropNeeds, isSubagentNeedId, needsOf } from "./needs.js";
 import { observedNeedId } from "./observe.js";
 import { requireOnline, requireSession, touchHook, view } from "./sessions.js";
 import {
@@ -217,12 +217,21 @@ export function turnEnd(
     const dir = daemon.hostAt?.dataDir;
     if (p.spool !== undefined && dir !== undefined) dropTurnEnd(join(turnSpoolDir(dir), p.spool));
   }
-  // A wait the window showed (Codex asks in its own window) is over once its turn is: the shared
-  // server may have restarted meanwhile and never said so.
-  if (row.cli === "codex") {
+  // A prompt the window showed is over once its turn is: Codex's shared server may have restarted
+  // and never said so, and a Claude Code permission hook can end without clearing its need. A
+  // background subagent's prompt can outlive the main turn, so it stays.
+  if (row.deliveryTier !== "acp") {
     let cleared = false;
-    for (const w of ["approval", "question"] as const) {
-      cleared = dropNeeds(daemon, row.id, observedNeedId(row.cli, w)) > 0 || cleared;
+    if (row.cli === "codex") {
+      for (const w of ["approval", "question"] as const) {
+        cleared = dropNeeds(daemon, row.id, observedNeedId(row.cli, w)) > 0 || cleared;
+      }
+    }
+    for (const n of needsOf(daemon, row.id)) {
+      if (n.kind !== "permission" || isSubagentNeedId(n.id)) continue;
+      // A replayed end may come after a restart forgot the next turn's start: keep what came later.
+      if (endedAt !== undefined && Date.parse(n.since) > endedAt) continue;
+      cleared = dropNeeds(daemon, row.id, n.id, "cancelled") > 0 || cleared;
     }
     if (cleared) emitSession(daemon, row.id, "updated");
   }

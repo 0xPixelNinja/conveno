@@ -14,6 +14,7 @@ import {
   defaultProcessIo,
   type ProcessIo,
   readSettings,
+  type Usage,
 } from "@conveno/core";
 import {
   type CliKind,
@@ -39,6 +40,7 @@ import { pruneRetention, sweep } from "./server/liveness.js";
 import { restoreNeeds } from "./server/needs.js";
 import { startObservers, stopObservers } from "./server/observe.js";
 import { relayHost, startRelay } from "./server/relay.js";
+import { startDailyUsage } from "./server/usage.js";
 import { Store } from "./store.js";
 
 export { DAEMON_VERSION } from "./server/context.js";
@@ -113,6 +115,8 @@ export interface DaemonOptions {
    * (Antigravity's relay). See `DaemonWakeHost`.
    */
   wakeHosts?: Partial<Record<CliKind, DaemonWakeHost>>;
+  /** Anonymous usage data (the daily event). Not set: nothing is sent. Set by convenod's `main`. */
+  usage?: Usage;
 }
 
 export interface DaemonHandle {
@@ -185,6 +189,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       opts.wakers ?? {},
     );
     if (opts.mono) daemon.mono = opts.mono;
+    if (opts.usage) daemon.usage = opts.usage;
     daemon.windowChecks = opts.windowChecks ?? {};
     daemon.windowThreads = opts.windowThreads ?? {};
     // Nothing is wiped at start: sessions, their mail, open questions and done watches
@@ -208,6 +213,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
 
     if (opts.relay !== false) startRelay(daemon, opts, opts.relay ?? {});
     startObservers(daemon);
+    const usageTimers = opts.usage ? startDailyUsage(daemon, opts.usage, opts.dataDir) : undefined;
 
     const sweepMs = opts.sweepIntervalMs ?? SWEEP_INTERVAL_MS;
     timer = setInterval(() => sweep(daemon, sweepMs), sweepMs);
@@ -218,6 +224,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       closing ??= (async () => {
         if (timer) clearInterval(timer);
         daemon.stopping = true;
+        // Save the day's counters before the daemon goes.
+        await usageTimers?.stop();
         walker?.close();
         await stopObservers(daemon);
         await stopHosted(daemon);

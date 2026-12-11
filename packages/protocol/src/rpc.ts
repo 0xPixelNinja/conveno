@@ -39,6 +39,8 @@ export const ERROR_REASONS = [
   "name_locked",
   /** The account's plan links no more computers than it has now. */
   "device_limit",
+  /** The relay refused the message: the free plan's envelopes for the UTC day are used up. */
+  "daily_limit",
   /** The session missed its heartbeats and its host process is gone; it can be resumed. */
   "session_offline",
   /** The daemon has no session with that id (removed, pruned, or merged into another). */

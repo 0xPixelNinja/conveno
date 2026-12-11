@@ -69,7 +69,7 @@ describe("Buttons", () => {
 describe("Choices hints", () => {
   const items = [
     { id: "read", label: "Read only", hint: "read and search files, list folders" },
-    { id: "edit", label: "Read and edit", hint: "also edit files; commands are asked" },
+    { id: "edit", label: "Edit", hint: "change files, ask before commands" },
   ];
 
   it("wrap beside the label when there is room, never cut", () => {

@@ -47,6 +47,7 @@ import {
   needForPermission,
   needIdFor,
   PROMPT_NEED_ID,
+  SUBAGENT_NEED_PREFIX,
 } from "./needs.js";
 
 export const SERVER_NAME = "conveno";
@@ -733,7 +734,7 @@ async function hook(event: string, input: unknown, ctx: HookContext): Promise<Ho
       };
       const out = contextOutput(event, await startTurnContext(own, { ...opts, onNoSession }));
       // A new prompt: nothing from before it still waits on the person.
-      await clearNeeds(ctx, input, "all", "cancelled");
+      await clearNeeds(ctx, input, "turn", "cancelled");
       return out;
     }
     case "PostToolUse":
@@ -757,7 +758,7 @@ async function hook(event: string, input: unknown, ctx: HookContext): Promise<Ho
       return EMPTY;
     case "Stop": {
       await clearPendingTurn(input);
-      await clearNeeds(ctx, input, "all", "cancelled");
+      await clearNeeds(ctx, input, "turn", "cancelled");
       const reason = await endTurnContinuation(withSessionId(ctx, input, false), {
         ...opts,
         allowContinue: !stopHookActive(input),
@@ -769,7 +770,7 @@ async function hook(event: string, input: unknown, ctx: HookContext): Promise<Ho
       // Esc (or a permission denial, a rewind) ends the turn without a Stop: the session is idle,
       // and a task's result says the turn was interrupted, with what it wrote so far.
       await clearPendingTurn(input);
-      await clearNeeds(ctx, input, "all", "cancelled");
+      await clearNeeds(ctx, input, "turn", "cancelled");
       await endTurnContinuation(withSessionId(ctx, input, false), {
         ...opts,
         allowContinue: false,
@@ -782,7 +783,7 @@ async function hook(event: string, input: unknown, ctx: HookContext): Promise<Ho
       // result says it failed, with the error.
       if (inSubagent(input)) return EMPTY;
       await clearPendingTurn(input);
-      await clearNeeds(ctx, input, "all", "cancelled");
+      await clearNeeds(ctx, input, "turn", "cancelled");
       await endTurnContinuation(withSessionId(ctx, input, false), {
         ...opts,
         allowContinue: false,
@@ -859,7 +860,7 @@ function turnEnd(event: string, input: unknown): TurnEndNote | undefined {
 function toolNeedIds(input: unknown): string[] {
   const ids = [PROMPT_NEED_ID, ELICITATION_NEED_ID];
   if (isObject(input) && typeof input.tool_name === "string") {
-    ids.unshift(needIdFor(input.tool_name, input.tool_input));
+    ids.unshift(needIdFor(input.tool_name, input.tool_input, inSubagent(input)));
   }
   return ids;
 }
@@ -891,13 +892,14 @@ function markNeeds(input: unknown): void {
 }
 
 /**
- * Clear this session's needs (`all`, or the listed ids that are open). Only asks the daemon when
- * this conversation has shown one. Never throws: an older daemon has no needs at all.
+ * Clear this session's needs (`all`; `turn`, all but a subagent's; or the listed ids that are
+ * open). Only asks the daemon when this conversation has shown one. Never throws: an older daemon
+ * has no needs at all.
  */
 async function clearNeeds(
   ctx: HookContext,
   input: unknown,
-  ids: readonly string[] | "all",
+  ids: readonly string[] | "all" | "turn",
   reason: "answered_elsewhere" | "expired" | "cancelled",
 ): Promise<void> {
   const marker = needsMarker(input);
@@ -911,7 +913,10 @@ async function clearNeeds(
       await ctx.client["needs.clear"]({ sessionId: session.id, reason });
       return done();
     }
-    const gone = open.filter((n) => ids.includes(n.id));
+    // A background subagent's prompt can outlive the turn: it stays, and so does the marker.
+    const gone = open.filter((n) =>
+      ids === "turn" ? !n.id.startsWith(SUBAGENT_NEED_PREFIX) : ids.includes(n.id),
+    );
     for (const n of gone) {
       await ctx.client["needs.clear"]({ sessionId: session.id, id: n.id, reason });
     }
@@ -1022,6 +1027,9 @@ async function permissionRequest(
       sessionId: shown,
       need: needParams({ ...need, answerable: "in-window", allowText: false }),
     }).catch(() => undefined);
+    // A new prompt meanwhile may have cleared needs and removed the marker: the next Stop must
+    // still clear this one.
+    markNeeds(input);
   }
   return EMPTY;
 }
