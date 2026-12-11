@@ -1,4 +1,4 @@
-import { chmod, mkdir, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { dataPaths } from "@conveno/core";
 import type { Ctx } from "./ctx.js";
@@ -9,6 +9,9 @@ export function rawMessage(e: unknown): string {
   if (e instanceof Error) return `${e.name}: ${e.message}`;
   return String(e);
 }
+
+/** Error logs kept; older ones are removed when a new one is written. */
+export const ERROR_LOGS_KEPT = 20;
 
 /**
  * Write the full stack of an unexpected error to `<data dir>/logs/<timestamp>-error.log`, readable
@@ -41,8 +44,17 @@ export async function writeErrorLog(
     ].join("\n");
     await writeFile(file, text, { mode: 0o600 });
     await chmod(file, 0o600).catch(() => undefined);
+    await pruneErrorLogs(dir).catch(() => undefined);
     return file;
   } catch {
     return undefined;
+  }
+}
+
+/** Keep the newest error logs only. Names start with an ISO time, so they sort by age. */
+async function pruneErrorLogs(dir: string): Promise<void> {
+  const logs = (await readdir(dir)).filter((n) => n.endsWith("-error.log")).sort();
+  for (const n of logs.slice(0, Math.max(0, logs.length - ERROR_LOGS_KEPT))) {
+    await rm(join(dir, n), { force: true });
   }
 }

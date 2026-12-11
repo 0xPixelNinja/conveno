@@ -1866,7 +1866,7 @@ describe("needs you in hooks", () => {
 
     it("clears inside a subagent too, but delivers nothing there", async () => {
       await withMarker();
-      const client = clientWith({}, withOpen(bashId));
+      const client = clientWith({}, withOpen(needIdFor("Bash", bashInput.tool_input, true)));
       const out = await run("PostToolUse", toolEvent("PostToolUse", { agent_id: "sub1" }), client);
       expect(out).toEqual(EMPTY_OUT);
       expect(client["needs.clear"]).toHaveBeenCalledTimes(1);
@@ -1888,11 +1888,23 @@ describe("needs you in hooks", () => {
     it.each([
       ["UserPromptSubmit", { prompt: "hi" }],
       ["Stop", { stop_hook_active: false }],
-      ["SessionEnd", {}],
-    ])("%s clears every need as cancelled and removes the marker", async (event, extra) => {
+    ])("%s clears every need but a subagent's as cancelled", async (event, extra) => {
       await withMarker();
-      const client = clientWith({}, withOpen(bashId, "other"));
+      const sub = needIdFor("Bash", bashInput.tool_input, true);
+      const client = clientWith({}, withOpen(bashId, "other", sub));
       await run(event, { ...base, hook_event_name: event, ...extra }, client);
+      expect(client["needs.clear"].mock.calls.map((c) => c[0])).toEqual([
+        { sessionId: me.id, id: bashId, reason: "cancelled" },
+        { sessionId: me.id, id: "other", reason: "cancelled" },
+      ]);
+      // The subagent's prompt is still open: its PostToolUse needs the marker.
+      expect(markerExists()).toBe(true);
+    });
+
+    it("SessionEnd clears every need as cancelled and removes the marker", async () => {
+      await withMarker();
+      const client = clientWith({}, withOpen(bashId, "other", needIdFor("Bash", {}, true)));
+      await run("SessionEnd", { ...base, hook_event_name: "SessionEnd" }, client);
       expect(client["needs.clear"]).toHaveBeenCalledTimes(1);
       expect(client["needs.clear"]).toHaveBeenCalledWith({ sessionId: me.id, reason: "cancelled" });
       expect(markerExists()).toBe(false);

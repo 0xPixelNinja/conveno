@@ -2,13 +2,35 @@
 
 ## Unreleased
 
+### Changed
+
+- Pro's wording now says it links up to 64 computers, the real limit.
+- Linked computers send their session list only when it changes, plus a check every 10 minutes, instead of every minute.
+- Session lists between linked computers go straight to the other computer and are no longer stored on the relay.
+- Linked computers have a daily message limit, much higher on Pro. Normal use stays well under it.
+
+## 0.2.6-rc.7 (2026-12-11)
+
+### Fixed
+
+- A permission prompt from a Claude background helper stays on Conveno's screen after the main turn ends, until it is answered.
+
+### Changed
+
+- Conveno keeps its 20 newest error logs and removes older ones.
+- Docs and README pictures now match the current app.
+
+## 0.2.6-rc.6 (2026-12-11)
+
+Setup now ends with one line: by using Conveno you agree to the Terms and Privacy Policy.
+
 ### Added
 
 - Anonymous usage data: version, system, rough counts in ranges and a short code for a known failure, with a random id that changes every month. Nothing is sent until the terms line has been shown once. `DO_NOT_TRACK=1` or `CONVENO_TELEMETRY=0` turns it off, `CONVENO_TELEMETRY_DEBUG=1` prints each event and sends nothing. See the README.
 
 ### Fixed
 
-- With two Codex windows open in one folder, the list no longer shows a third idle row for the folder's shared connection.
+- With two Codex windows open in one folder, the list no longer shows a third idle row for the folder's shared connection, here or on linked computers.
 
 ## 0.2.6-rc.5 (2026-12-10)
 

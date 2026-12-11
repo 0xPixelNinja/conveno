@@ -47,16 +47,22 @@ const str = (v: unknown): string | undefined => (typeof v === "string" && v !== 
 const clip = (s: string, max: number): string => (s.length > max ? `${s.slice(0, max - 3)}...` : s);
 
 /**
+ * A subagent's need id starts with this: a background subagent's prompt can outlive the main
+ * turn, so the turn's end leaves it (the daemon checks the same prefix).
+ */
+export const SUBAGENT_NEED_PREFIX = "cc-agent-";
+
+/**
  * One id per tool call: the tool name and its input. PermissionRequest carries no `tool_use_id`, but
  * PostToolUse carries the same name and input, so it clears the same need.
  */
-export function needIdFor(toolName: string, toolInput: unknown): string {
+export function needIdFor(toolName: string, toolInput: unknown, subagent = false): string {
   const h = createHash("sha256")
     .update(toolName)
     .update("\0")
     .update(JSON.stringify(toolInput ?? null))
     .digest("hex");
-  return `cc-${h.slice(0, 32)}`;
+  return `${subagent ? SUBAGENT_NEED_PREFIX : "cc-"}${h.slice(0, 32)}`;
 }
 
 /** A short name for the tool call, such as `Bash` or `edit src/a.ts`. */
@@ -114,7 +120,8 @@ export function needForPermission(input: unknown): ClaudeNeed | null {
   const name = str(input.tool_name);
   if (!name) return null;
   const toolInput = isObject(input.tool_input) ? input.tool_input : {};
-  const id = needIdFor(name, input.tool_input);
+  // `agent_id` is set only inside a subagent.
+  const id = needIdFor(name, input.tool_input, str(input.agent_id) !== undefined);
   if (name === "AskUserQuestion") {
     const qs = questionsOf(toolInput);
     const [only] = qs;
