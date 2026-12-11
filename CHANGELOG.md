@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- Anonymous usage data: version, system, rough counts in ranges and a short code for a known failure, with a random id that changes every month. Nothing is sent until the terms line has been shown once. `DO_NOT_TRACK=1` or `CONVENO_TELEMETRY=0` turns it off, `CONVENO_TELEMETRY_DEBUG=1` prints each event and sends nothing. See the README.
+
 ### Fixed
 
 - With two Codex windows open in one folder, the list no longer shows a third idle row for the folder's shared connection.

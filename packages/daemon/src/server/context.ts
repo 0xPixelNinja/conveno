@@ -96,6 +96,8 @@ class StoredSet extends Set<string> {
 
 export class Daemon {
   readonly conns = new Set<Conn>();
+  /** Counts for the anonymous `daily` usage event. In memory, reset after each send. */
+  readonly usageStats = { messages: 0, spawned: 0, peakSessions: 0, tui: false };
   /** Reaches the owner's other devices; set by startDaemon unless disabled. */
   relay?: RelayHub;
   readonly deviceId;

@@ -14,6 +14,7 @@ import {
   defaultProcessIo,
   type ProcessIo,
   readSettings,
+  type Usage,
 } from "@conveno/core";
 import {
   type CliKind,
@@ -39,6 +40,7 @@ import { pruneRetention, sweep } from "./server/liveness.js";
 import { restoreNeeds } from "./server/needs.js";
 import { startObservers, stopObservers } from "./server/observe.js";
 import { relayHost, startRelay } from "./server/relay.js";
+import { startDailyUsage } from "./server/usage.js";
 import { Store } from "./store.js";
 
 export { DAEMON_VERSION } from "./server/context.js";
@@ -113,6 +115,8 @@ export interface DaemonOptions {
    * (Antigravity's relay). See `DaemonWakeHost`.
    */
   wakeHosts?: Partial<Record<CliKind, DaemonWakeHost>>;
+  /** Anonymous usage data (the daily event). Not set: nothing is sent. Set by convenod's `main`. */
+  usage?: Usage;
 }
 
 export interface DaemonHandle {
@@ -208,6 +212,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
 
     if (opts.relay !== false) startRelay(daemon, opts, opts.relay ?? {});
     startObservers(daemon);
+    const stopUsage = opts.usage ? startDailyUsage(daemon, opts.usage, opts.dataDir) : undefined;
 
     const sweepMs = opts.sweepIntervalMs ?? SWEEP_INTERVAL_MS;
     timer = setInterval(() => sweep(daemon, sweepMs), sweepMs);
@@ -217,6 +222,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
     function close(): Promise<void> {
       closing ??= (async () => {
         if (timer) clearInterval(timer);
+        stopUsage?.();
         daemon.stopping = true;
         walker?.close();
         await stopObservers(daemon);

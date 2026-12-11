@@ -6,6 +6,7 @@ import {
   compatStatus,
   type Detection,
   dataPaths,
+  USAGE_NOTICE,
 } from "@conveno/core";
 import { CLI_KINDS, type CliKind } from "@conveno/protocol";
 import { offerAcpAdapters } from "./acp-offer.js";
@@ -25,6 +26,7 @@ import { replaceStaleDaemon } from "./daemon.js";
 import { closest, cmd, columns, fail, plainError, plural, seconds, tilde } from "./fmt.js";
 import { isWorkerAccess, saveWorkerAccess } from "./helper-access.js";
 import { chosenTools, saveChoice } from "./tools.js";
+import { noticeShownBySetup, reportError, reportSetupDone, type SetupResult } from "./usage.js";
 import { flaggedNote, loadRules, versionBlock } from "./versions.js";
 
 const CODEX_NOTE = "Codex asks you to approve Conveno once: run /hooks inside Codex.";
@@ -445,12 +447,37 @@ function extraChanges(base: PlannedChange[], withOpt: PlannedChange[]): PlannedC
 /** What `initSetup` tells `runInit`: whether the ACP adapter offer should follow, and for which CLIs. */
 interface InitOutcome {
   offer?: Adapter[];
+  /** How the run ended, for the usage event. Unset for a dry run or a usage error: nothing is sent. */
+  result?: SetupResult;
+  /** The tools that were found and set up (or tried). */
+  clis?: CliKind[];
 }
 
 export type SetupName = "init" | "setup";
 
 /** `conveno setup` and its older name `conveno init`. Both end here. */
 export async function runInit(ctx: Ctx, argv: string[], name: SetupName = "init"): Promise<number> {
+  const started = ctx.now().getTime();
+  const outcome: InitOutcome = {};
+  const code = await runInitSteps(ctx, argv, name, outcome);
+  finishSetup(ctx, outcome, started);
+  return code;
+}
+
+/** The end of a setup run: the terms line, then the `setup_done` usage event. */
+function finishSetup(ctx: Ctx, outcome: InitOutcome, startedMs: number): void {
+  if (!ctx.usage || !outcome.result) return;
+  ctx.out(`${ctx.theme.paint("quiet", USAGE_NOTICE)}\n`);
+  noticeShownBySetup(ctx);
+  reportSetupDone(ctx, outcome.result, outcome.clis ?? [], startedMs);
+}
+
+async function runInitSteps(
+  ctx: Ctx,
+  argv: string[],
+  name: SetupName,
+  outcome: InitOutcome,
+): Promise<number> {
   const first = COMMANDS.find((c) => c.name === name);
   const early = first ? parseFlags(ctx, first, argv) : undefined;
   if (typeof early === "number") return early;
@@ -459,7 +486,6 @@ export async function runInit(ctx: Ctx, argv: string[], name: SetupName = "init"
     const restarted = await replaceStaleDaemon(ctx);
     if (restarted) ctx.out(`${ctx.theme.status("info")} ${restarted}\n`);
   }
-  const outcome: InitOutcome = {};
   const code = await initSetup(ctx, argv, outcome, name);
   if (code !== 0) return code;
   const access = early?.values["helper-access"];
@@ -547,6 +573,7 @@ async function initSetup(
 
   const found = await detectAll(ctx, chosen);
   const installed = found.filter((f) => f.detection.installed);
+  outcome.clis = installed.map((f) => f.adapter.cli);
   // A tool that is too old or has a known problem is still set up, so it works once it is updated.
   // It gets no check mark and is not offered as a helper until then.
   const notes = new Map<string, string>();
@@ -565,6 +592,10 @@ async function initSetup(
   for (const w of warnings) ctx.err(`${w.trimEnd()}\n\n`);
   const helpers = installed.filter((f) => !notes.has(f.adapter.cli)).map((f) => f.adapter);
   if (installed.length === 0) {
+    if (values["dry-run"] !== true) {
+      outcome.result = "failed";
+      reportError(ctx, "cli_not_found", "setup");
+    }
     return fail(ctx, {
       what: "No supported AI tool was found",
       detail: [`Looked for ${chosen.map((a) => a.displayName).join(", ")} on PATH.`],
@@ -612,6 +643,10 @@ async function initSetup(
   const { items, failures } = await collectPlans(ctx, installed, "plan", undefined, [...accepted]);
   if (failures.length > 0) {
     reportFailures(ctx, failures, `conveno ${name} --cli <others>`);
+    if (!dryRun) {
+      outcome.result = "failed";
+      reportError(ctx, "hook_install_failed", "setup", failures[0]?.cli);
+    }
     return 1;
   }
   const adapters = installed.map((f) => f.adapter);
@@ -637,6 +672,7 @@ async function initSetup(
     if (!dryRun) {
       await approveTools(ctx, installed, accepted, new Set<CliKind>());
       if (picked.explicit) await saveExplicit(ctx, installed);
+      outcome.result = installed.length < chosen.length ? "partial" : "ok";
     }
     outcome.offer = helpers;
     return 0;
@@ -679,7 +715,12 @@ async function initSetup(
       ...writes.backups,
     ],
   });
-  if ("exit" in result) return result.exit;
+  if ("exit" in result) {
+    // Exit 0 here is the person answering no to the question.
+    outcome.result = result.exit === 0 ? "cancelled" : "failed";
+    if (result.exit === 1) reportError(ctx, "hook_install_failed", "setup");
+    return result.exit;
+  }
 
   const byCli = new Map<CliKind, string[]>();
   for (const h of result.applied.how) {
@@ -704,6 +745,7 @@ async function initSetup(
     ctx.out(`${t.status("info")} ${CODEX_NOTE}\n`);
   }
   if (picked.explicit) await saveExplicit(ctx, installed);
+  outcome.result = installed.length < chosen.length ? "partial" : "ok";
   ctx.out(`  Next: type ${cmd(t, "conveno")} to open the app and see your sessions.\n`);
   outcome.offer = helpers;
   return 0;

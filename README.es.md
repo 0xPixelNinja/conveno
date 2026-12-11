@@ -127,7 +127,7 @@ Cuando vinculas ordenadores, el servicio también se conecta a un relay. Cada me
 
 ## Privacidad
 
-Conveno no tiene telemetría y nunca lee los inicios de sesión ni las claves de API de tus herramientas. Una vez al día le pregunta a npm cuál es el número de la última versión; `CONVENO_NO_UPDATE_CHECK=1` lo desactiva. `conveno uninstall` detiene el servicio y elimina todo lo que la configuración añadió a tus herramientas, y `npm uninstall -g @conveno/cli` elimina después el propio Conveno. Para informar de un problema de seguridad, consulta [SECURITY.md](SECURITY.md).
+Conveno nunca lee los inicios de sesión ni las claves de API de tus herramientas. Envía algunos datos de uso anónimos; `DO_NOT_TRACK=1` o `CONVENO_TELEMETRY=0` lo desactiva (consulta la [política de privacidad](https://conveno.dev/privacy#usage-data)). Una vez al día le pregunta a npm cuál es el número de la última versión; `CONVENO_NO_UPDATE_CHECK=1` lo desactiva. `conveno uninstall` detiene el servicio y elimina todo lo que la configuración añadió a tus herramientas, y `npm uninstall -g @conveno/cli` elimina después el propio Conveno. Para informar de un problema de seguridad, consulta [SECURITY.md](SECURITY.md).
 
 ## Estado
 

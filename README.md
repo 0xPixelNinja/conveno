@@ -120,13 +120,23 @@ You keep using each tool as you do now. [compat.json](packages/core/src/compat.j
   <img alt="On this computer, five sessions (Claude Code, Codex, OpenCode, Antigravity and Grok Build) each connect over MCP to the Conveno service, which runs in the background, keeps the session list, holds messages until they are read, wakes idle sessions and starts helpers. Until you link another computer, nothing leaves this one. Once you do, the service also connects through a relay to the Conveno service on the other computer, and messages between them are encrypted end to end." src="brand/assets/readme-diagram-light.svg" width="100%">
 </picture>
 
-Setup adds Conveno's MCP server to each tool. When a session starts, its tool launches that server, which connects to the Conveno service: a background process on your computer, reached through a local socket that only your user can open. Over MCP, each session gets tools such as `list_sessions`, `send`, `inbox`, `spawn_session` and `stop_helper`. The service keeps the session list, holds each message until it is read and wakes idle sessions in the way the table above describes. Helpers that run in the background are driven over the [Agent Client Protocol](https://agentclientprotocol.com). Until you link another computer, nothing leaves yours.
+Setup adds Conveno's MCP server to each tool. When a session starts, its tool launches that server, which connects to the Conveno service: a background process on your computer, reached through a local socket that only your user can open. Over MCP, each session gets tools such as `list_sessions`, `send`, `inbox`, `spawn_session` and `stop_helper`. The service keeps the session list, holds each message until it is read and wakes idle sessions in the way the table above describes. Helpers that run in the background are driven over the [Agent Client Protocol](https://agentclientprotocol.com). Until you link another computer, no message leaves yours.
 
 Once you link computers, the service also connects to a relay. Each message is sealed for the computer it goes to (HPKE with X25519 and ChaCha20-Poly1305, signed with Ed25519). The relay sees which computer sends to which, when and how much. It can't see what a message says or which session it is for. A computer joins only after you type the codes the two computers show into each other. [PROTOCOL.md](packages/protocol/PROTOCOL.md) has the details.
 
 ## Privacy
 
-Conveno has no telemetry and never reads your tool logins or API keys. Once a day it asks npm for the latest version number; `CONVENO_NO_UPDATE_CHECK=1` turns that off. `conveno uninstall` stops the service and removes everything setup added to your tools, and `npm uninstall -g @conveno/cli` then removes Conveno itself. To report a security problem, see [SECURITY.md](SECURITY.md).
+Conveno never reads your tool logins or API keys. It sends a little anonymous usage data (see below). Once a day it asks npm for the latest version number; `CONVENO_NO_UPDATE_CHECK=1` turns that off. `conveno uninstall` stops the service and removes everything setup added to your tools, and `npm uninstall -g @conveno/cli` then removes Conveno itself. To report a security problem, see [SECURITY.md](SECURITY.md).
+
+## Usage data
+
+Conveno sends a few anonymous numbers so we can see what to fix. Nothing is sent until setup (or your first command) has shown the terms line once.
+
+What is sent: Conveno version, system (macOS, Linux or Windows), CPU type, Node.js major version, release channel, a random id that changes every month, which tools are set up, rough counts in ranges (sessions, messages, helpers), whether you are signed in and on which plan, whether you opened the app, how setup ended and how long it took, and a short code for a known failure.
+
+What is never sent: messages, session names, folders, file paths, model names, host or user names, account ids, error text, or anything from your tools.
+
+To turn it off, set `DO_NOT_TRACK=1` or `CONVENO_TELEMETRY=0`. It is also off in CI. To see what would be sent without sending it, set `CONVENO_TELEMETRY_DEBUG=1`. More in the [privacy policy](https://conveno.dev/privacy#usage-data).
 
 ## Status
 

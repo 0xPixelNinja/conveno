@@ -56,6 +56,9 @@ function clearChoice(ctx: Ctx): void {
  * would start it again within seconds, so a marker tells automatic clients not to.
  */
 async function stopDaemonOnUninstall(ctx: Ctx): Promise<number> {
+  // Once the person has said yes and before anything goes. The process exits soon after, so this
+  // one send is awaited (it gives up after 2 s).
+  await ctx.usage?.send({ event: "uninstall", result: "ok" });
   try {
     await mkdir(ctx.dataDir, { recursive: true, mode: 0o700 });
     await writeFile(dataPaths(ctx.platform, ctx.dataDir).uninstalled, "", { mode: 0o600 });

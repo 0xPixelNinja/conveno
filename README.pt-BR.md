@@ -127,7 +127,7 @@ Quando você vincula computadores, o serviço também se conecta a um relay. Cad
 
 ## Privacidade
 
-O Conveno não tem telemetria e nunca lê os logins nem as chaves de API das suas ferramentas. Uma vez por dia, ele pergunta ao npm qual é o número da versão mais recente; `CONVENO_NO_UPDATE_CHECK=1` desativa isso. `conveno uninstall` para o serviço e remove tudo o que a configuração adicionou às suas ferramentas, e `npm uninstall -g @conveno/cli` remove em seguida o próprio Conveno. Para relatar um problema de segurança, veja [SECURITY.md](SECURITY.md).
+O Conveno nunca lê os logins nem as chaves de API das suas ferramentas. Ele envia alguns dados de uso anônimos; `DO_NOT_TRACK=1` ou `CONVENO_TELEMETRY=0` desativa isso (veja a [política de privacidade](https://conveno.dev/privacy#usage-data)). Uma vez por dia, ele pergunta ao npm qual é o número da versão mais recente; `CONVENO_NO_UPDATE_CHECK=1` desativa isso. `conveno uninstall` para o serviço e remove tudo o que a configuração adicionou às suas ferramentas, e `npm uninstall -g @conveno/cli` remove em seguida o próprio Conveno. Para relatar um problema de segurança, veja [SECURITY.md](SECURITY.md).
 
 ## Status
 

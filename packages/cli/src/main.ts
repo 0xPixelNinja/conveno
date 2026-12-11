@@ -22,6 +22,7 @@ import { runSend } from "./send.js";
 import { runSpawn, runSpawnRun } from "./spawn.js";
 import { runStatus } from "./status.js";
 import { runUninstall } from "./uninstall.js";
+import { noticeOnFirstRun } from "./usage.js";
 import { VERSION } from "./version.js";
 
 export const DESCRIPTION =
@@ -195,6 +196,7 @@ export function opensApp(
 export async function main(argv: string[], ctx: Ctx): Promise<number> {
   const [command, ...rest] = argv;
   if (command === undefined && opensApp(ctx.env)) {
+    noticeOnFirstRun(ctx, command);
     try {
       // Loaded here and nowhere else: Ink and React are not part of a hook's start-up.
       return await (await import("./tui/run.js")).runTui(ctx);
@@ -217,6 +219,7 @@ export async function main(argv: string[], ctx: Ctx): Promise<number> {
       ctx.out(`${VERSION}\n`);
       return 0;
   }
+  noticeOnFirstRun(ctx, command);
   try {
     return await dispatch(command, rest, ctx);
   } catch (e) {
