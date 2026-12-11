@@ -67,3 +67,9 @@ Events from a subagent (`subagentType` set) are skipped. The guide also says to 
 - Permissions: `22-permissions-and-safety.md`; rules: `12-project-rules.md`; background tasks and monitors: `20-background-tasks.md`
 - Source: `xai-grok-tools` `monitor/{tool,event,types}.rs`, `xai-grok-hooks` (`discovery.rs`, `runner/command.rs`), `xai-grok-config/src/shell.rs`
 - Not verified live: a turn needs a sign-in, so payloads and the monitor wake are from the docs and source only.
+
+## ACP helper
+
+`conveno spawn grok` runs `grok agent --no-leader stdio`, using the ACP server built into Grok. No extra adapter needs to be installed. Delivery works over ACP rather than hooks, so the hooks described above do not run for an ACP helper. See `packages/protocol/PROTOCOL.md`, section 5.8.
+
+The launch configuration is documented from source and has not been tested with a signed-in Grok session.

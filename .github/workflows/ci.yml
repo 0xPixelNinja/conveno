@@ -4,8 +4,8 @@ on:
   push:
     branches: [main]
     paths-ignore: ["**/*.md"]
+  # Every pull request runs, docs-only ones too: main requires these checks to merge.
   pull_request:
-    paths-ignore: ["**/*.md"]
   # A branch without a pull request can be checked with `gh workflow run ci.yml --ref <branch>`.
   workflow_dispatch:
 

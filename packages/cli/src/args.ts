@@ -105,9 +105,9 @@ export const COMMANDS: CommandSpec[] = [
   },
   {
     name: "status",
-    usage: "conveno status",
+    usage: "conveno status [--json]",
     summary: "See which AI sessions are running",
-    flags: {},
+    flags: { json: { type: "boolean", help: "Print the session list as JSON" } },
   },
   {
     name: "send",
