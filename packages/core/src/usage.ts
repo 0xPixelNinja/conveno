@@ -95,7 +95,7 @@ export type UsageEvent =
       clis: CliKind[];
       secs: string;
     }
-  | { event: "uninstall"; result: "ok" }
+  | { event: "uninstall"; result: "ok" | "failed" }
   | {
       event: "error";
       code: UsageErrorCode;
@@ -133,8 +133,17 @@ export interface UsageDeps {
 export interface Usage {
   /** Send one event. Never rejects. Await it only where the process is about to exit. */
   send(e: UsageEvent): Promise<void>;
-  /** Send `daily` unless one went out today (UTC). Resolves true when it was due (sent, or printed in debug). */
+  /**
+   * Read the id now and return a sender that uses it later. For a process that removes its own
+   * data before it sends (uninstall).
+   */
+  begin(): (e: UsageEvent) => Promise<void>;
+  /** Send `daily`. The caller keeps it to one a day. Resolves true when it was due (sent, or printed in debug). */
   sendDaily(e: Extract<UsageEvent, { event: "daily" }>): Promise<boolean>;
+  /** The current switch. `optOut` turns it to off. */
+  mode(): UsageMode;
+  /** A client said usage data is off in its environment: nothing more is sent by this process. */
+  optOut(): void;
   /** Report a known failure: at most one per code per UTC day. */
   reportError(code: UsageErrorCode, where: UsageErrorWhere, cli?: CliKind): Promise<void>;
   /** The terms line was shown in this run, so sending may start in it. */
@@ -147,10 +156,11 @@ const utcDay = (d: Date): string => d.toISOString().slice(0, 10);
 
 export function createUsage(d: UsageDeps): Usage {
   const paths = dataPaths(d.platform ?? process.platform, d.dataDir);
-  const mode = usageMode(d.env);
+  let mode = usageMode(d.env);
   // The notice counts when it was already shown before this run, or setup shows it in this run.
   let shown = mode === "on" && readSettings(paths.settings).usageNoticeShown !== undefined;
 
+  // Without `create` (debug mode) nothing is written: a missing file gives no id yet.
   const secret = (create: boolean): string | undefined => {
     try {
       const v = readFileSync(paths.usageId, "utf8").trim();
@@ -158,16 +168,20 @@ export function createUsage(d: UsageDeps): Usage {
     } catch {
       // No file yet.
     }
+    if (!create) return undefined;
     const fresh = randomBytes(16).toString("hex");
-    if (create) writePrivateFileSync(paths.usageId, `${fresh}\n`);
+    writePrivateFileSync(paths.usageId, `${fresh}\n`);
     return fresh;
   };
 
-  const idOf = (create: boolean): string =>
-    createHash("sha256")
-      .update(`${secret(create)}:${d.now().toISOString().slice(0, 7)}`)
+  const idOf = (create: boolean): string => {
+    const s = secret(create);
+    if (s === undefined) return "none-yet";
+    return createHash("sha256")
+      .update(`${s}:${d.now().toISOString().slice(0, 7)}`)
       .digest("hex")
       .slice(0, 16);
+  };
 
   const body = (e: UsageEvent, id: string): Record<string, unknown> => {
     const fields = EVENT_FIELDS[e.event] as readonly string[];
@@ -184,10 +198,11 @@ export function createUsage(d: UsageDeps): Usage {
     return out;
   };
 
-  type State = { daily?: string; errors?: Record<string, string> };
+  // Only the CLI writes this file. The daemon keeps its own (usage-state.json).
+  type State = { errors?: Record<string, string> };
   const readState = (): State => {
     try {
-      const v: unknown = JSON.parse(readFileSync(paths.usageState, "utf8"));
+      const v: unknown = JSON.parse(readFileSync(paths.usageErrors, "utf8"));
       return typeof v === "object" && v !== null ? (v as State) : {};
     } catch {
       return {};
@@ -195,35 +210,49 @@ export function createUsage(d: UsageDeps): Usage {
   };
   const writeState = (s: State): void => {
     try {
-      writePrivateFileSync(paths.usageState, `${JSON.stringify(s)}\n`);
+      writePrivateFileSync(paths.usageErrors, `${JSON.stringify(s)}\n`);
     } catch {
       // Not saved: at worst one more event today.
     }
   };
 
-  const send = async (e: UsageEvent): Promise<void> => {
+  const begin = (): ((e: UsageEvent) => Promise<void>) => {
+    let id: string | undefined;
     try {
-      if (mode === "off") return;
-      if (mode === "debug") {
-        (d.debugOut ?? ((l) => void process.stderr.write(`${l}\n`)))(
-          JSON.stringify(body(e, idOf(false))),
-        );
-        return;
-      }
-      if (!shown) return;
-      await (d.fetch ?? fetch)(USAGE_URL, {
-        method: "POST",
-        headers: { "content-type": "application/json", "user-agent": `conveno/${d.version}` },
-        body: JSON.stringify(body(e, idOf(true))),
-        signal: AbortSignal.timeout(TIMEOUT_MS),
-      });
+      if (mode === "debug") id = idOf(false);
+      else if (mode === "on" && shown) id = idOf(true);
     } catch {
-      // Offline, refused or timed out: nothing to do.
+      // The id could not be read or saved: nothing is sent.
     }
+    return async (e) => {
+      try {
+        // A client may have said "off" since `begin`.
+        if (mode === "off" || id === undefined) return;
+        if (mode === "debug") {
+          (d.debugOut ?? ((l) => void process.stderr.write(`${l}\n`)))(JSON.stringify(body(e, id)));
+          return;
+        }
+        if (!shown) return;
+        await (d.fetch ?? fetch)(USAGE_URL, {
+          method: "POST",
+          headers: { "content-type": "application/json", "user-agent": `conveno/${d.version}` },
+          body: JSON.stringify(body(e, id)),
+          signal: AbortSignal.timeout(TIMEOUT_MS),
+        });
+      } catch {
+        // Offline, refused or timed out: nothing to do.
+      }
+    };
   };
+  const send = (e: UsageEvent): Promise<void> => begin()(e);
 
   return {
     send,
+    begin,
+    mode: () => mode,
+    optOut: () => {
+      mode = "off";
+    },
     noticeShownNow: () => {
       if (mode === "on") shown = true;
     },
@@ -233,12 +262,6 @@ export function createUsage(d: UsageDeps): Usage {
     async sendDaily(e) {
       if (mode === "off" || (mode === "on" && !shown)) return false;
       try {
-        const today = utcDay(d.now());
-        if (mode === "on") {
-          const s = readState();
-          if (s.daily === today) return false;
-          writeState({ ...s, daily: today });
-        }
         await send(e);
         return true;
       } catch {

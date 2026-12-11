@@ -196,10 +196,13 @@ export function opensApp(
 export async function main(argv: string[], ctx: Ctx): Promise<number> {
   const [command, ...rest] = argv;
   if (command === undefined && opensApp(ctx.env)) {
-    noticeOnFirstRun(ctx, command);
     try {
       // Loaded here and nowhere else: Ink and React are not part of a hook's start-up.
-      return await (await import("./tui/run.js")).runTui(ctx);
+      const code = await (await import("./tui/run.js")).runTui(ctx);
+      // The app's screen would hide the terms line, so someone who never ran setup sees it once
+      // here, after the app closes. Sending starts only after that.
+      noticeOnFirstRun(ctx, command);
+      return code;
     } catch (e) {
       ctx.err(`The app could not start (${rawMessage(e)}). Showing the help instead.\n`);
       ctx.out(helpText(ctx));

@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -147,19 +147,27 @@ describe("the request", () => {
     await expect(u.send(daily)).resolves.toBeUndefined();
   });
 
-  it("sends daily once per UTC day and an error once per code per day", async () => {
+  it("sends an error once per code per day, and daily on every call (the caller keeps it to one a day)", async () => {
     const t = setup();
     recordUsageNotice(t.deps);
     const u = createUsage(t.deps);
-    await u.sendDaily(daily as Extract<UsageEvent, { event: "daily" }>);
-    await u.sendDaily(daily as Extract<UsageEvent, { event: "daily" }>);
     await u.reportError("cli_not_found", "setup", "codex");
     await u.reportError("cli_not_found", "setup", "codex");
     await u.reportError("daemon_start_failed", "daemon");
-    expect(t.sent).toHaveLength(3);
-    t.at("2026-12-12T00:00:01Z");
+    expect(t.sent).toHaveLength(2);
+    expect(existsSync(join(dir, "usage-errors.json"))).toBe(true);
+    expect(existsSync(join(dir, "usage-state.json"))).toBe(false);
     await u.sendDaily(daily as Extract<UsageEvent, { event: "daily" }>);
-    expect(t.sent).toHaveLength(4);
+    expect(t.sent).toHaveLength(3);
+  });
+
+  it("stops for good after optOut", async () => {
+    const t = setup();
+    recordUsageNotice(t.deps);
+    const u = createUsage(t.deps);
+    u.optOut();
+    await u.send(daily);
+    expect(t.sent).toHaveLength(0);
   });
 });
 
@@ -171,6 +179,15 @@ describe("debug mode", () => {
     expect(t.lines).toHaveLength(1);
     expect(JSON.parse(t.lines[0] as string).event).toBe("daily");
     expect(existsSync(join(dir, "usage-id"))).toBe(false);
+  });
+
+  it("prints id none-yet when there is no id file, and the real id when there is", async () => {
+    const t = setup({ CONVENO_TELEMETRY_DEBUG: "1" });
+    await createUsage(t.deps).send(daily);
+    expect(JSON.parse(t.lines[0] as string).id).toBe("none-yet");
+    writeFileSync(join(dir, "usage-id"), `${"a".repeat(32)}\n`);
+    await createUsage(t.deps).send(daily);
+    expect(JSON.parse(t.lines[1] as string).id).toMatch(/^[0-9a-f]{16}$/);
   });
 });
 

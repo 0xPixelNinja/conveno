@@ -1,6 +1,6 @@
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
-import { type Baseline, dataPaths, writeSettings } from "@conveno/core";
+import { type Baseline, dataPaths, type UsageEvent, writeSettings } from "@conveno/core";
 import type { CliKind } from "@conveno/protocol";
 import {
   applyChanges,
@@ -55,10 +55,9 @@ function clearChoice(ctx: Ctx): void {
  * Stop the daemon and keep it stopped: an OpenCode server (or any CLI window) that is still open
  * would start it again within seconds, so a marker tells automatic clients not to.
  */
-async function stopDaemonOnUninstall(ctx: Ctx): Promise<number> {
-  // Once the person has said yes and before anything goes. The process exits soon after, so this
-  // one send is awaited (it gives up after 2 s).
-  await ctx.usage?.send({ event: "uninstall", result: "ok" });
+async function stopDaemonOnUninstall(ctx: Ctx, track: Track): Promise<number> {
+  // Once the person has said yes and before anything goes: read the id now, send at the end.
+  track.send = ctx.usage?.begin();
   try {
     await mkdir(ctx.dataDir, { recursive: true, mode: 0o700 });
     await writeFile(dataPaths(ctx.platform, ctx.dataDir).uninstalled, "", { mode: 0o600 });
@@ -67,6 +66,9 @@ async function stopDaemonOnUninstall(ctx: Ctx): Promise<number> {
   }
   return stopDaemonIfRunning(ctx, () => ctx.out("Stopping Conveno's background service...\n"));
 }
+
+/** The usage sender, made when the person confirmed and before anything is removed. */
+type Track = { send?: (e: UsageEvent) => Promise<void> };
 
 type Found = { dir: string; manifest: Manifest };
 
@@ -216,6 +218,18 @@ async function restoreAll(
 }
 
 export async function runUninstall(ctx: Ctx, argv: string[]): Promise<number> {
+  const track: Track = {};
+  let code = 1;
+  try {
+    code = await uninstallSteps(ctx, argv, track);
+    return code;
+  } finally {
+    // The process exits soon after, so this one send is awaited (it gives up after 2 s).
+    await track.send?.({ event: "uninstall", result: code === 0 ? "ok" : "failed" });
+  }
+}
+
+async function uninstallSteps(ctx: Ctx, argv: string[], track: Track): Promise<number> {
   const t = ctx.theme;
   const started = ctx.now();
   const spec = COMMANDS.find((c) => c.name === "uninstall");
@@ -246,7 +260,7 @@ export async function runUninstall(ctx: Ctx, argv: string[]): Promise<number> {
         return 0;
       }
     }
-    const stopped = await stopDaemonOnUninstall(ctx);
+    const stopped = await stopDaemonOnUninstall(ctx, track);
     if (stopped !== 0) return stopped;
     let result: Awaited<ReturnType<typeof restoreAll>>;
     try {
@@ -310,7 +324,7 @@ export async function runUninstall(ctx: Ctx, argv: string[]): Promise<number> {
     verb: "Remove",
     rerun: "conveno uninstall",
     markRestored: true,
-    beforeApply: () => stopDaemonOnUninstall(ctx),
+    beforeApply: () => stopDaemonOnUninstall(ctx, track),
   });
   if ("exit" in result) return result.exit;
   await removeAskedMarkers(ctx);

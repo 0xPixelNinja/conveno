@@ -39,7 +39,8 @@ const deps = (ctx: Ctx) => ({
 /**
  * A first run that did not go through setup (npx, a script): print the terms line once to stderr
  * and record it. Sending starts on the next run. Nothing is printed or written when usage data
- * is off.
+ * is off. When the app opens (`tui`), onboarding shows the line itself and records it, because
+ * the app's screen would hide a line printed here.
  */
 export function noticeOnFirstRun(ctx: Ctx, command: string | undefined): void {
   if (!ctx.usage || (command !== undefined && QUIET.has(command))) return;

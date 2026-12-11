@@ -9,6 +9,7 @@ import {
   defaultProcessIo,
   type HostedWake,
   type ProcessIo,
+  type Usage,
 } from "@conveno/core";
 import {
   type ClientKind,
@@ -96,8 +97,16 @@ class StoredSet extends Set<string> {
 
 export class Daemon {
   readonly conns = new Set<Conn>();
-  /** Counts for the anonymous `daily` usage event. In memory, reset after each send. */
-  readonly usageStats = { messages: 0, spawned: 0, peakSessions: 0, tui: false };
+  /** Anonymous usage data client. Set by startDaemon; not set means nothing is sent. */
+  usage?: Usage;
+  /** Counts for the anonymous `daily` usage event since the last save (see server/usage.ts). */
+  readonly usageStats = {
+    messages: 0,
+    spawned: 0,
+    peakSessions: 0,
+    tui: false,
+    clis: new Set<CliKind>(),
+  };
   /** Reaches the owner's other devices; set by startDaemon unless disabled. */
   relay?: RelayHub;
   readonly deviceId;
