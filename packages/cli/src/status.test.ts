@@ -1,4 +1,4 @@
-import { connect } from "@conveno/client";
+import { ClientError, connect } from "@conveno/client";
 import { afterEach, describe, expect, it } from "vitest";
 import { main } from "./main.js";
 import { startTestDaemon, type TestCtx, testCtx } from "./test-utils.js";
@@ -33,6 +33,52 @@ async function withSessions(run: (c: TestCtx) => Promise<void>): Promise<void> {
     await d.stop();
   }
 }
+
+describe("status --json", () => {
+  it.each([
+    { label: "a nonempty session list", sessions: [{ id: "session-1", cwd: "/work/project" }] },
+    { label: "an empty session list", sessions: [] },
+  ])("prints only JSON for $label", async ({ sessions }) => {
+    let closed = false;
+    let relayCalls = 0;
+    const client = {
+      "session.list": async () => ({ sessions }),
+      "relay.status": async () => {
+        relayCalls += 1;
+        return { state: "off" };
+      },
+      close: async () => {
+        closed = true;
+      },
+    } as unknown as Awaited<ReturnType<typeof connect>>;
+    const c = await testCtx({ connect: async () => client });
+    ctxs.push(c);
+    expect(await main(["status", "--json"], c)).toBe(0);
+    expect(c.stdout.join("")).toBe(`${JSON.stringify({ sessions })}\n`);
+    expect(c.errText()).toBe("");
+    expect(closed).toBe(true);
+    expect(relayCalls).toBe(0);
+  });
+
+  it("reports a stopped daemon on stderr and leaves stdout empty", async () => {
+    const c = await testCtx({
+      connect: async () => {
+        throw new ClientError("No daemon is running", { kind: "no_daemon" });
+      },
+    });
+    ctxs.push(c);
+    expect(await main(["status", "--json"], c)).toBe(1);
+    expect(c.outText()).toBe("");
+    expect(c.errText()).toContain("Conveno is not running right now.");
+  });
+
+  it("lists --json in status help", async () => {
+    const c = await testCtx();
+    ctxs.push(c);
+    expect(await main(["status", "--help"], c)).toBe(0);
+    expect(c.outText()).toContain("--json");
+  });
+});
 
 describe("status and offline sessions", () => {
   it("lists only online sessions", async () => {

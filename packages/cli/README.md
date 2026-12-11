@@ -150,7 +150,7 @@ If the tool can use an MCP server and has a way to deliver a message to a sessio
 |---|---|
 | `conveno` | Open the app |
 | `conveno setup` | Connect Conveno to your AI tools |
-| `conveno status` | See which sessions are running |
+| `conveno status [--json]` | See which sessions are running; use `--json` for machine-readable output |
 | `conveno send <to> <text>` | Send a message to a session |
 | `conveno uninstall` | Remove Conveno from your AI tools |
 
