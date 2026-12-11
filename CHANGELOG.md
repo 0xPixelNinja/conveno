@@ -5,6 +5,8 @@
 ### Changed
 
 - Linked computers send their session list only when it changes, plus a check every 10 minutes, instead of every minute.
+- Session lists between linked computers go straight to the other computer and are no longer stored on the relay.
+- The free plan has a daily limit on messages between linked computers. Normal use stays well under it.
 
 ## 0.2.6-rc.7 (2026-12-11)
 

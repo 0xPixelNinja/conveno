@@ -20,6 +20,10 @@ export const LIMITS = {
   deviceIdleMs: 30 * 24 * 3_600_000,
   /** Bound devices, not revoked and seen within `deviceIdleMs`, per account. */
   maxDevices: RELAY_MAX_DEVICES,
+  /** Non-ephemeral envelopes a free account may send per UTC day. Pro is unlimited. */
+  freeDailyEnvelopes: 2_000,
+  /** The day's count is written to storage once per this many envelopes. */
+  dailyCountSaveEvery: 10,
   /** Connections that have not finished hello, per account. */
   maxPendingConnections: 16,
   helloTimeoutMs: 10_000,
