@@ -1,6 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.2.6-rc.8 (2026-12-11)
+
+### Added
+
+- `conveno status --json` prints the session list as JSON.
+- `conveno rename` suggests the closest session name when it can't find the one you typed.
 
 ### Changed
 
