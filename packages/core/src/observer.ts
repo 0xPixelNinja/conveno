@@ -51,7 +51,8 @@ export interface DaemonObserver {
   /**
    * The conversations the daemon wants watched: online sessions of this CLI with an id. Called
    * whenever the set may have changed (the same set again is a no-op). `online` is how many
-   * sessions of this CLI are online, with or without an id: while there are any, an observer that
+   * sessions of this CLI are online, with or without an id, or offline while their host process
+   * still runs: while there are any, an observer that
    * reports windows keeps its connection. Empty ids and no sessions: the observer may disconnect.
    */
   watch(nativeIds: readonly string[], ctx?: { online: number }): void;
