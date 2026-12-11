@@ -78,8 +78,8 @@ type Attachment =
       epoch: number;
       /** The token's device limit. Absent on a connection from before the limit existed. */
       max?: number;
-      /** Only `free` is capped; absent (a connection from before the cap existed) is not. */
-      plan?: "free";
+      /** Envelopes the account may send per UTC day, from its plan. */
+      cap?: number;
     }
   | {
       state: "ready";
@@ -88,7 +88,7 @@ type Attachment =
       exp: number;
       epoch: number;
       max?: number;
-      plan?: "free";
+      cap?: number;
     };
 
 /** What the room keeps of the stored device list besides the list itself. */
@@ -210,7 +210,13 @@ export class AccountRoom implements DurableObject {
     const limit = Number(req.headers.get(MAX_DEVICES_HEADER));
     const max =
       Number.isSafeInteger(limit) && limit >= 1 ? Math.min(limit, LIMITS.maxDevices) : undefined;
-    const free = req.headers.get(PLAN_HEADER) === "free";
+    const plan = req.headers.get(PLAN_HEADER);
+    const cap =
+      plan === "free"
+        ? LIMITS.freeDailyEnvelopes
+        : plan === "pro"
+          ? LIMITS.proDailyEnvelopes
+          : undefined;
     const pair = new WebSocketPair();
     const [client, server] = [pair[0], pair[1]];
     this.ctx.acceptWebSocket(server);
@@ -223,7 +229,7 @@ export class AccountRoom implements DurableObject {
       did,
       epoch,
       ...(max !== undefined ? { max } : {}),
-      ...(free ? { plan: "free" as const } : {}),
+      ...(cap !== undefined ? { cap } : {}),
     } satisfies Attachment);
     send(server, { t: "challenge", v: RELAY_FRAME_VERSION, nonce });
     await this.scheduleAlarm(Math.min(Date.now() + LIMITS.helloTimeoutMs, exp + 1_000));
@@ -678,7 +684,7 @@ export class AccountRoom implements DurableObject {
       exp: att.exp,
       epoch: att.epoch ?? 0,
       ...(att.max !== undefined ? { max: att.max } : {}),
-      ...(att.plan ? { plan: att.plan } : {}),
+      ...(att.cap !== undefined ? { cap: att.cap } : {}),
     } satisfies Attachment);
     // Which devices are online is the members' business: a device outside the list learns none.
     const online = this.seesAccount(hello.deviceId)
@@ -748,7 +754,7 @@ export class AccountRoom implements DurableObject {
    * `kv` row every few envelopes (so a room evicted meanwhile may forget a few). False: the
    * free plan's cap for the UTC day is used up.
    */
-  private takeDaily(now: number): boolean {
+  private takeDaily(now: number, cap: number): boolean {
     const day = new Date(now).toISOString().slice(0, 10);
     if (!this.daily) {
       const v = this.sql
@@ -758,12 +764,9 @@ export class AccountRoom implements DurableObject {
       this.daily = { day: d ?? day, n: Number(n) || 0 };
     }
     if (this.daily.day !== day) this.daily = { day, n: 0 };
-    if (this.daily.n >= LIMITS.freeDailyEnvelopes) return false;
+    if (this.daily.n >= cap) return false;
     this.daily.n++;
-    if (
-      this.daily.n % LIMITS.dailyCountSaveEvery === 0 ||
-      this.daily.n >= LIMITS.freeDailyEnvelopes
-    ) {
+    if (this.daily.n % LIMITS.dailyCountSaveEvery === 0 || this.daily.n >= cap) {
       this.sql.exec(
         "INSERT INTO kv (key, value) VALUES ('daily', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
         `${day}:${this.daily.n}`,
@@ -795,10 +798,10 @@ export class AccountRoom implements DurableObject {
       for (const r of this.socketsOf(env.toDevice)) safeSend(r, frame);
       return;
     }
-    if (att.plan === "free" && !this.takeDaily(Date.now())) {
+    if (att.cap !== undefined && !this.takeDaily(Date.now(), att.cap)) {
       return void send(
         ws,
-        err("daily_limit", "Daily message limit reached on the free plan. Resets at midnight UTC."),
+        err("daily_limit", "Daily message limit reached. Resets at midnight UTC."),
       );
     }
     const q = this.sql

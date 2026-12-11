@@ -161,8 +161,7 @@ export function unreachable(hub: RelayHub, to: string): Unreachable | undefined 
   return undefined;
 }
 
-export const DAILY_LIMIT_TEXT =
-  "Daily message limit reached on the free plan. Resets at midnight UTC.";
+export const DAILY_LIMIT_TEXT = "Daily message limit reached. Resets at midnight UTC.";
 
 export const relayDownMessage = (computer: string): string =>
   `Can't reach ${computer} right now, so the message wasn't sent. Try again when it's back online.`;

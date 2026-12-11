@@ -39,7 +39,7 @@ async function withClient(
     if (e instanceof ConvenoError && e.reason === "signed_out") {
       return fail(ctx, {
         what: "Sign in to link your computers",
-        detail: ["An account links your computers: 2 free, as many as you like with Pro."],
+        detail: ["An account links your computers: 2 free, up to 64 with Pro."],
         fix: `Run ${cmd(t, "conveno login")}, then try again.`,
         exit: 1,
         ref: "e_signed_out",

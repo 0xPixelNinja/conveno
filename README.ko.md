@@ -1,4 +1,4 @@
-<!-- source: README.md sha256:a205b352ab77c0ae4ee6af0745b0a5db0cc2df1b68e89f989fe46f33df9c7a67 synced: 2026-12-11 -->
+<!-- source: README.md sha256:8109b6c16477b74d8982f5c36e0e76e11b7113a4a97b96ef816ecb2054ffcc41 synced: 2026-12-11 -->
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-poster-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-poster-narrow-light.svg">
@@ -85,7 +85,7 @@ Claude Code에게 점심 전까지 실패하는 인증 테스트를 고치고 �
 
 ### 다른 컴퓨터
 
-컴퓨터 2대는 무료로 연결할 수 있습니다. Pro는 원하는 만큼 연결합니다. 각 컴퓨터에서 로그인한 다음, 컴퓨터마다 표시되는 짧은 코드를 서로 상대방에게 입력해 연결합니다. 세션이 같은 목록에 나타나므로, 데스크톱의 세션이 노트북의 세션에 메시지를 보낼 수 있습니다. 다른 컴퓨터의 세션이 사용자를 기다리고 있으면 대기 중으로 표시됩니다. 그 세션이 묻는 내용은 그 컴퓨터에만 남습니다. 컴퓨터 사이의 메시지는 종단 간 암호화됩니다.
+컴퓨터 2대는 무료로 연결할 수 있습니다. Pro는 최대 64대까지 연결합니다. 각 컴퓨터에서 로그인한 다음, 컴퓨터마다 표시되는 짧은 코드를 서로 상대방에게 입력해 연결합니다. 세션이 같은 목록에 나타나므로, 데스크톱의 세션이 노트북의 세션에 메시지를 보낼 수 있습니다. 다른 컴퓨터의 세션이 사용자를 기다리고 있으면 대기 중으로 표시됩니다. 그 세션이 묻는 내용은 그 컴퓨터에만 남습니다. 컴퓨터 사이의 메시지는 종단 간 암호화됩니다.
 
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-computers-narrow-dark.svg">
@@ -148,7 +148,7 @@ Conveno는 0.x 버전이고 변화가 빠르므로, 업그레이드하기 전에
 <details>
 <summary><b>무료인가요?</b></summary>
 
-네. 컴퓨터 한 대에서 쓰는 기능은 모두 무료이며 오픈 소스이고, 컴퓨터 2대는 무료로 연결할 수 있습니다. Pro는 원하는 만큼 컴퓨터를 연결하며 월 $9이고, 카드 등록이 필요한 14일 체험이 있습니다. [요금](https://conveno.dev/pricing/)을 참고하세요.
+네. 컴퓨터 한 대에서 쓰는 기능은 모두 무료이며 오픈 소스이고, 컴퓨터 2대는 무료로 연결할 수 있습니다. Pro는 컴퓨터를 최대 64대까지 연결하며 월 $9이고, 카드 등록이 필요한 14일 체험이 있습니다. [요금](https://conveno.dev/pricing/)을 참고하세요.
 
 </details>
 

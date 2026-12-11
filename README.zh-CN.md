@@ -1,4 +1,4 @@
-<!-- source: README.md sha256:a205b352ab77c0ae4ee6af0745b0a5db0cc2df1b68e89f989fe46f33df9c7a67 synced: 2026-12-11 -->
+<!-- source: README.md sha256:8109b6c16477b74d8982f5c36e0e76e11b7113a4a97b96ef816ecb2054ffcc41 synced: 2026-12-11 -->
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-poster-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-poster-narrow-light.svg">
@@ -85,7 +85,7 @@ conveno
 
 ### 其他电脑
 
-2 台电脑可以免费关联。Pro 可关联任意多台。在每台电脑上登录，然后把两台电脑各自显示的短代码输入到对方，即可将它们关联起来。它们的会话会出现在同一个列表里，所以桌面电脑上的会话可以给笔记本电脑上的会话发消息。如果另一台电脑上的某个会话在等你，它会显示为等待中，它的问题只保留在那台电脑上。电脑之间的消息是端到端加密的。
+2 台电脑可以免费关联。Pro 最多可关联 64 台。在每台电脑上登录，然后把两台电脑各自显示的短代码输入到对方，即可将它们关联起来。它们的会话会出现在同一个列表里，所以桌面电脑上的会话可以给笔记本电脑上的会话发消息。如果另一台电脑上的某个会话在等你，它会显示为等待中，它的问题只保留在那台电脑上。电脑之间的消息是端到端加密的。
 
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-computers-narrow-dark.svg">
@@ -148,7 +148,7 @@ Conveno 处于 0.x 阶段，变化很快，升级前请先阅读[更新日志](C
 <details>
 <summary><b>免费吗？</b></summary>
 
-是的。一台电脑上的所有功能都免费且开源，还可以免费关联 2 台电脑。Pro 可以关联任意多台电脑，每月 $9，有 14 天试用，试用需要填写银行卡。见[价格](https://conveno.dev/pricing/)。
+是的。一台电脑上的所有功能都免费且开源，还可以免费关联 2 台电脑。Pro 最多可以关联 64 台电脑，每月 $9，有 14 天试用，试用需要填写银行卡。见[价格](https://conveno.dev/pricing/)。
 
 </details>
 

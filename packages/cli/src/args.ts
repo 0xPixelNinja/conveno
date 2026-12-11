@@ -205,7 +205,7 @@ export const COMMANDS: CommandSpec[] = [
       "revoke removes a computer for good: it can no longer read or send for your sessions.",
       "accept <head> ends a computer list conflict by taking the relay's list with that head.",
       "reset forgets this computer's list after you reset your computers on the account page.",
-      "Needs a Conveno login on both computers. Free links 2 computers, Pro links as many as you like.",
+      "Needs a Conveno login on both computers. Free links 2 computers, Pro links up to 64.",
     ],
     positionals: true,
     hidden: true,

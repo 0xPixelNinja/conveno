@@ -181,7 +181,7 @@ export async function runAccount(
     return fail(ctx, {
       what: "You are not signed in",
       detail: [
-        "Conveno works without an account. An account links your computers: 2 free, as many as you like with Pro.",
+        "Conveno works without an account. An account links your computers: 2 free, up to 64 with Pro.",
       ],
       fix: `Run ${cmd(t, "conveno login")}.`,
       exit: 1,

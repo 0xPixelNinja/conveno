@@ -55,7 +55,7 @@ Press `n`, pick a tool and give it a task. It starts as a helper, a background s
 
 ### Other computers
 
-Sign in on each computer (the free plan links 2, Pro links as many as you like), then link them by typing the short code each one shows into the other. Their sessions show up in the same list, so a session on your desktop can message a session on your laptop. If a session on another computer is waiting for you, it shows as waiting. What it asks stays on that computer. Messages between computers are encrypted end to end.
+Sign in on each computer (the free plan links 2, Pro links up to 64), then link them by typing the short code each one shows into the other. Their sessions show up in the same list, so a session on your desktop can message a session on your laptop. If a session on another computer is waiting for you, it shows as waiting. What it asks stays on that computer. Messages between computers are encrypted end to end.
 
 <img alt="The Other computers screen in Conveno. Two computers are linked: desk, the one you are on, and laptop, which has two sessions." src="https://raw.githubusercontent.com/0xPixelNinja/conveno/main/brand/assets/readme-computers-light.svg?sanitize=true">
 
@@ -98,7 +98,7 @@ Conveno is at 0.x and changes quickly, so read the [changelog](https://github.co
 <details>
 <summary><b>Is it free?</b></summary>
 
-Yes. Everything on one computer is free and open source, and you can link 2 computers for free. Pro links as many computers as you like for $9 a month, with a 14-day trial that asks for a card. See [pricing](https://conveno.dev/pricing/).
+Yes. Everything on one computer is free and open source, and you can link 2 computers for free. Pro links up to 64 computers for $9 a month, with a 14-day trial that asks for a card. See [pricing](https://conveno.dev/pricing/).
 
 </details>
 
