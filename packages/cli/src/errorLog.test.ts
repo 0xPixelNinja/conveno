@@ -1,5 +1,8 @@
-import { readFile, stat } from "node:fs/promises";
+import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { dataPaths } from "@conveno/core";
 import { afterEach, describe, expect, it } from "vitest";
+import { ERROR_LOGS_KEPT, writeErrorLog } from "./errorLog.js";
 import { main } from "./main.js";
 import { type TestCtx, testCtx } from "./test-utils.js";
 
@@ -44,5 +47,24 @@ describe("an unexpected error", () => {
     expect(await main(["init", "--cli", "claude"], c)).toBe(1);
     expect(c.errText()).toContain("RangeError: out of range");
     expect(c.errText()).not.toContain("The full error is in");
+  });
+
+  it("keeps only the newest error logs", async () => {
+    const c = await testCtx();
+    ctxs.push(c);
+    const dir = dataPaths(c.platform, c.dataDir).logs;
+    await mkdir(dir, { recursive: true });
+    for (let i = 0; i < ERROR_LOGS_KEPT + 5; i++) {
+      await writeFile(
+        join(dir, `2020-01-01T00-00-${String(i).padStart(2, "0")}-000Z-error.log`),
+        "x",
+      );
+    }
+    await writeFile(join(dir, "daemon.log"), "kept");
+    await writeErrorLog(c, ["status"], new Error("boom"));
+    const left = await readdir(dir);
+    expect(left.filter((n) => n.endsWith("-error.log"))).toHaveLength(ERROR_LOGS_KEPT);
+    expect(left).toContain("daemon.log");
+    expect(left).not.toContain("2020-01-01T00-00-00-000Z-error.log");
   });
 });

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- Conveno keeps its 20 newest error logs and removes older ones.
+
 ## 0.2.6-rc.6 (2026-12-11)
 
 Setup now ends with one line: by using Conveno you agree to the Terms and Privacy Policy.
