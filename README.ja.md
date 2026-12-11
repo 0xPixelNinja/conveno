@@ -1,4 +1,4 @@
-<!-- source: README.md sha256:09a1da6e0dd43b2bc193cd002dd462885f0afbad379997bdd32b6359a25943f2 synced: 2026-12-11 -->
+<!-- source: README.md sha256:a205b352ab77c0ae4ee6af0745b0a5db0cc2df1b68e89f989fe46f33df9c7a67 synced: 2026-12-11 -->
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-poster-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-poster-narrow-light.svg">
@@ -118,7 +118,7 @@ T3 Code は、多くのエージェントを 1 か所で動かすアプリで、
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-diagram-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-diagram-narrow-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="brand/assets/readme-diagram-dark.svg">
-  <img alt="Conveno のしくみ。このコンピューターでは、5 つのセッション（Claude Code、Codex、OpenCode、Antigravity、Grok Build）がそれぞれ MCP で Conveno サービスに接続します。サービスはバックグラウンドで動き、セッションの一覧を保持し、メッセージが読まれるまで預かり、待機中のセッションを起こし、ヘルパーを起動します。別のコンピューターをリンクするまで、データはこのコンピューターの外に出ません。リンクすると、サービスは中継サーバーを経由してもう一方のコンピューターの Conveno サービスにも接続します。コンピューター間のメッセージはエンドツーエンドで暗号化され、中継サーバーはその内容を読めません。" src="brand/assets/readme-diagram-light.svg" width="100%">
+  <img alt="Conveno のしくみ。このコンピューターでは、5 つのセッション（Claude Code、Codex、OpenCode、Antigravity、Grok Build）がそれぞれ MCP で Conveno サービスに接続します。サービスはバックグラウンドで動き、セッションの一覧を保持し、メッセージが読まれるまで預かり、待機中のセッションを起こし、ヘルパーを起動します。別のコンピューターをリンクするまで、メッセージはこのコンピューターの外に出ません。リンクすると、サービスは中継サーバーを経由してもう一方のコンピューターの Conveno サービスにも接続します。コンピューター間のメッセージはエンドツーエンドで暗号化され、中継サーバーはその内容を読めません。" src="brand/assets/readme-diagram-light.svg" width="100%">
 </picture>
 
 セットアップでは、各ツールに Conveno の MCP サーバーを追加します。セッションが始まると、そのツールがこのサーバーを起動し、サーバーが Conveno サービスに接続します。Conveno サービスはお使いのコンピューター上のバックグラウンドプロセスで、あなたのユーザーだけが開けるローカルソケットを通じて接続します。各セッションは MCP を通じて、`list_sessions`、`send`、`inbox`、`spawn_session`、`stop_helper` などのツールを使えます。サービスはセッションの一覧を保持し、各メッセージが読まれるまで預かり、上の表のとおりの方法で待機中のセッションを起こします。バックグラウンドで動くヘルパーは [Agent Client Protocol](https://agentclientprotocol.com) で操作します。別のコンピューターをリンクするまで、メッセージがお使いのコンピューターの外に出ることはありません。

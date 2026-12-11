@@ -1,4 +1,4 @@
-<!-- source: README.md sha256:09a1da6e0dd43b2bc193cd002dd462885f0afbad379997bdd32b6359a25943f2 synced: 2026-12-11 -->
+<!-- source: README.md sha256:a205b352ab77c0ae4ee6af0745b0a5db0cc2df1b68e89f989fe46f33df9c7a67 synced: 2026-12-11 -->
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-poster-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-poster-narrow-light.svg">
@@ -118,7 +118,7 @@ T3 Code 是一个在同一处运行多个代理的应用，每一个都要你自
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-diagram-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-diagram-narrow-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="brand/assets/readme-diagram-dark.svg">
-  <img alt="Conveno 的工作原理。在这台电脑上，五个会话（Claude Code、Codex、OpenCode、Antigravity 和 Grok Build）各自通过 MCP 连接到 Conveno 服务。该服务在后台运行，保存会话列表，在消息被读取前保留消息，唤醒空闲会话并启动协助会话。在你关联另一台电脑之前，没有任何内容离开这台电脑。关联之后，该服务还会通过中继连接到另一台电脑上的 Conveno 服务。电脑之间的消息是端到端加密的，中继无法读取。" src="brand/assets/readme-diagram-light.svg" width="100%">
+  <img alt="Conveno 的工作原理。在这台电脑上，五个会话（Claude Code、Codex、OpenCode、Antigravity 和 Grok Build）各自通过 MCP 连接到 Conveno 服务。该服务在后台运行，保存会话列表，在消息被读取前保留消息，唤醒空闲会话并启动协助会话。在你关联另一台电脑之前，没有任何消息离开这台电脑。关联之后，该服务还会通过中继连接到另一台电脑上的 Conveno 服务。电脑之间的消息是端到端加密的，中继无法读取。" src="brand/assets/readme-diagram-light.svg" width="100%">
 </picture>
 
 设置会把 Conveno 的 MCP 服务器添加到每个工具中。会话启动时，它的工具会启动这个服务器，服务器再连接到 Conveno 服务。Conveno 服务是你电脑上的一个后台进程，通过只有你的用户才能打开的本地套接字访问。每个会话通过 MCP 获得 `list_sessions`、`send`、`inbox`、`spawn_session` 和 `stop_helper` 等工具。该服务保存会话列表，在消息被读取前一直保留，并按上表所述的方式唤醒空闲会话。在后台运行的协助会话通过 [Agent Client Protocol](https://agentclientprotocol.com) 驱动。在你关联另一台电脑之前，没有任何消息离开你的电脑。

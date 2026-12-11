@@ -1,4 +1,4 @@
-<!-- source: README.md sha256:09a1da6e0dd43b2bc193cd002dd462885f0afbad379997bdd32b6359a25943f2 synced: 2026-12-11 -->
+<!-- source: README.md sha256:a205b352ab77c0ae4ee6af0745b0a5db0cc2df1b68e89f989fe46f33df9c7a67 synced: 2026-12-11 -->
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-poster-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-poster-narrow-light.svg">
@@ -118,7 +118,7 @@ Sigues usando cada herramienta como ahora. [compat.json](packages/core/src/compa
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-diagram-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-diagram-narrow-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="brand/assets/readme-diagram-dark.svg">
-  <img alt="Cómo funciona Conveno. En este ordenador, cinco sesiones (Claude Code, Codex, OpenCode, Antigravity y Grok Build) se conectan cada una por MCP al servicio de Conveno, que se ejecuta en segundo plano, mantiene la lista de sesiones, guarda los mensajes hasta que se leen, despierta las sesiones inactivas e inicia auxiliares. Hasta que vinculas otro ordenador, nada sale de este. Cuando lo haces, el servicio también se conecta a través de un relay con el servicio de Conveno del otro ordenador. Los mensajes entre ordenadores van cifrados de extremo a extremo y el relay no puede leerlos." src="brand/assets/readme-diagram-light.svg" width="100%">
+  <img alt="Cómo funciona Conveno. En este ordenador, cinco sesiones (Claude Code, Codex, OpenCode, Antigravity y Grok Build) se conectan cada una por MCP al servicio de Conveno, que se ejecuta en segundo plano, mantiene la lista de sesiones, guarda los mensajes hasta que se leen, despierta las sesiones inactivas e inicia auxiliares. Hasta que vinculas otro ordenador, ningún mensaje sale de este. Cuando lo haces, el servicio también se conecta a través de un relay con el servicio de Conveno del otro ordenador. Los mensajes entre ordenadores van cifrados de extremo a extremo y el relay no puede leerlos." src="brand/assets/readme-diagram-light.svg" width="100%">
 </picture>
 
 La configuración añade el servidor MCP de Conveno a cada herramienta. Cuando una sesión arranca, su herramienta inicia ese servidor, que se conecta al servicio de Conveno: un proceso en segundo plano en tu ordenador, al que se llega por un socket local que solo tu usuario puede abrir. Por MCP, cada sesión recibe herramientas como `list_sessions`, `send`, `inbox`, `spawn_session` y `stop_helper`. El servicio mantiene la lista de sesiones, guarda cada mensaje hasta que se lee y despierta las sesiones inactivas de la manera que describe la tabla anterior. Los auxiliares que se ejecutan en segundo plano se manejan con el [Agent Client Protocol](https://agentclientprotocol.com). Hasta que vinculas otro ordenador, ningún mensaje sale del tuyo.

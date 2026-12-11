@@ -1,4 +1,4 @@
-<!-- source: README.md sha256:09a1da6e0dd43b2bc193cd002dd462885f0afbad379997bdd32b6359a25943f2 synced: 2026-12-11 -->
+<!-- source: README.md sha256:a205b352ab77c0ae4ee6af0745b0a5db0cc2df1b68e89f989fe46f33df9c7a67 synced: 2026-12-11 -->
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-poster-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-poster-narrow-light.svg">
@@ -118,7 +118,7 @@ T3 Code는 여러 에이전트를 한곳에서 실행하는 앱이며, 각각을
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-diagram-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-diagram-narrow-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="brand/assets/readme-diagram-dark.svg">
-  <img alt="Conveno의 작동 방식. 이 컴퓨터에서는 세션 다섯 개(Claude Code, Codex, OpenCode, Antigravity, Grok Build)가 각각 MCP로 Conveno 서비스에 연결됩니다. 서비스는 백그라운드에서 실행되며, 세션 목록을 관리하고, 메시지가 읽힐 때까지 보관하고, 대기 중인 세션을 깨우고, 헬퍼를 시작합니다. 다른 컴퓨터를 연결하기 전에는 어떤 것도 이 컴퓨터 밖으로 나가지 않습니다. 연결하면 서비스가 릴레이를 거쳐 다른 컴퓨터의 Conveno 서비스에도 연결됩니다. 컴퓨터 사이의 메시지는 종단 간 암호화되며, 릴레이는 그 내용을 읽을 수 없습니다." src="brand/assets/readme-diagram-light.svg" width="100%">
+  <img alt="Conveno의 작동 방식. 이 컴퓨터에서는 세션 다섯 개(Claude Code, Codex, OpenCode, Antigravity, Grok Build)가 각각 MCP로 Conveno 서비스에 연결됩니다. 서비스는 백그라운드에서 실행되며, 세션 목록을 관리하고, 메시지가 읽힐 때까지 보관하고, 대기 중인 세션을 깨우고, 헬퍼를 시작합니다. 다른 컴퓨터를 연결하기 전에는 어떤 메시지도 이 컴퓨터 밖으로 나가지 않습니다. 연결하면 서비스가 릴레이를 거쳐 다른 컴퓨터의 Conveno 서비스에도 연결됩니다. 컴퓨터 사이의 메시지는 종단 간 암호화되며, 릴레이는 그 내용을 읽을 수 없습니다." src="brand/assets/readme-diagram-light.svg" width="100%">
 </picture>
 
 설정은 각 도구에 Conveno의 MCP 서버를 추가합니다. 세션이 시작되면 그 도구가 이 서버를 실행하고, 서버는 Conveno 서비스에 연결됩니다. Conveno 서비스는 컴퓨터에서 도는 백그라운드 프로세스이며, 사용자 본인만 열 수 있는 로컬 소켓으로 접속합니다. 각 세션은 MCP를 통해 `list_sessions`, `send`, `inbox`, `spawn_session`, `stop_helper` 같은 도구를 얻습니다. 서비스는 세션 목록을 관리하고, 메시지가 읽힐 때까지 보관하며, 위 표에 적힌 방식으로 대기 중인 세션을 깨웁니다. 백그라운드에서 실행되는 헬퍼는 [Agent Client Protocol](https://agentclientprotocol.com)로 제어합니다. 다른 컴퓨터를 연결하기 전에는 어떤 메시지도 컴퓨터 밖으로 나가지 않습니다.
