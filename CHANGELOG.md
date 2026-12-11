@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- With two Codex windows open in one folder, the list no longer shows a third idle row for the folder's shared connection.
+
 ## 0.2.6-rc.5 (2026-12-10)
 
 ### Changed

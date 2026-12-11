@@ -96,8 +96,9 @@ describe("windows reported by an observer", () => {
     const b = rows.find((r) => r.nativeId === "thread-b");
     expect(a && b && a.id !== b.id).toBe(true);
     expect(a?.wakeable && b?.wakeable).toBe(true);
-    // The MCP session is neither window.
-    expect(rows.find((r) => r.id === m.id)?.nativeId).toBeUndefined();
+    // The MCP session is neither window: it is not listed, but it still exists.
+    expect(rows.find((r) => r.id === m.id)).toBeUndefined();
+    expect(rows.filter((r) => r.status !== "offline")).toHaveLength(2);
     await c.call("message.send", {
       sessionId: peer.id,
       to: b?.name ?? "",
@@ -110,13 +111,19 @@ describe("windows reported by an observer", () => {
     expect(wakes).toHaveLength(1);
   });
 
+  it("lists the folder's MCP session when no observer window is open", async () => {
+    const { c } = await setup();
+    const m = (await mcp(c)).session;
+    expect((await codexRows(c)).map((r) => r.id)).toEqual([m.id]);
+  });
+
   it("two windows at start, one closes: the folder's MCP session joins the one left", async () => {
     const { o, c } = await setup();
     await mcp(c);
     open(o, "thread-a");
     open(o, "thread-b");
     await settled();
-    expect((await codexRows(c)).filter((r) => r.status !== "offline")).toHaveLength(3);
+    expect((await codexRows(c)).filter((r) => r.status !== "offline")).toHaveLength(2);
     o.sink?.threadClosed("thread-b");
     await settled();
     const online = (await codexRows(c)).filter((r) => r.status !== "offline");

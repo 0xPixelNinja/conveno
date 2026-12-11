@@ -137,7 +137,8 @@ describe("Codex window checks", () => {
     const back = await rowOf(c, win.id);
     expect(back?.status).not.toBe("offline");
     expect(back?.name).toBe(win.name);
-    expect((await rowOf(c, fresh.id))?.name).toBe(fresh.name);
+    // The new MCP session is the folder's shared one and is not listed beside the window.
+    expect(await rowOf(c, fresh.id)).toBeUndefined();
   });
 
   it("remembers which windows were seen and closed across a daemon restart", async () => {
