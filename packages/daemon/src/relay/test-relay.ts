@@ -48,6 +48,8 @@ export class FakeRelay {
   readonly links = new Map<DeviceId, FakeLink>();
   readonly queue = new Map<DeviceId, RelayFrame[]>();
   readonly carried: string[] = [];
+  /** Ids of the envelopes devices acknowledged. */
+  readonly acked: string[] = [];
   /** The stored device list. */
   list?: ChainEntry[];
   /** When set, called for every frame; return a frame to deliver instead, or null to drop it. */
@@ -194,11 +196,15 @@ export class FakeRelay {
           "Not an active member of the device list.",
         );
       }
-      const q = this.queue.get(g.toDevice) ?? [];
-      q.push(g);
-      this.queue.set(g.toDevice, q);
+      // An ephemeral envelope goes to a connected recipient only: not queued, never acked.
+      if (!g.eph) {
+        const q = this.queue.get(g.toDevice) ?? [];
+        q.push(g);
+        this.queue.set(g.toDevice, q);
+      }
       this.deliver(g.toDevice, g);
     } else if (g.t === "ack") {
+      this.acked.push(g.id);
       const q = this.queue.get(from.deviceId) ?? [];
       this.queue.set(
         from.deviceId,

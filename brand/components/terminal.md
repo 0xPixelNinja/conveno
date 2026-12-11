@@ -293,21 +293,21 @@ $ conveno status
 daemon up 3h 12m · relay connected · end-to-end encrypted
 
   macbook-air (this device)
-    SESSION           CLI  TIER       STATE    LAST ENTRY
-  ● claude@api-1      cl   live       busy     14:02:11
-  ○ codex@api-2       cx   next turn  idle     14:02:09
-  ○ opencode@docs-1   oc   inbox      idle     13:47:20
-  ● claude@api-4      cl   live       busy     14:02:02
+    SESSION           AI TOOL      STATE    WAITING  WORKING ON
+  ● claude@api-1      Claude Code  working  none     fixing the auth tests
+  ○ codex@api-2       Codex        idle     none
+  ○ opencode@docs-1   OpenCode     idle     2
+  ● claude@api-4      Claude Code  working  none     reading the router
 
   studio-linux (paired 2026-11-20)
-    SESSION           CLI  TIER       STATE    LAST ENTRY
-  ◉ agy@web-1         ag   ACP        waiting  14:01:58
-  - grok@web-2        gr   inbox      offline  12:20:44
+    SESSION           AI TOOL      STATE    WAITING  WORKING ON
+  ◉ agy@web-1         Antigravity  idle     1
+  - grok@web-2        Grok Build   away     none
 
 6 sessions on 2 devices
 ```
 
-Two devices. `claude@api-1` and `claude@api-4` are busy (ink `●`), idle sessions are `○`, `agy@web-1` is waiting on a question (`◉`), `grok@web-2` is offline (`-`).
+Two devices. `claude@api-1` and `claude@api-4` are busy (ink `●`), idle sessions are `○`, `agy@web-1` has a message waiting (`◉`), `grok@web-2` is away (`-`).
 
 ### `conveno doctor`
 
@@ -401,16 +401,16 @@ $ conveno status
 daemon up 3h 12m . relay connected . end-to-end encrypted
 
   macbook-air (this device)
-    SESSION           CLI  TIER       STATE    LAST ENTRY
-  * claude@api-1      cl   live       busy     14:02:11
-  o codex@api-2       cx   next turn  idle     14:02:09
-  o opencode@docs-1   oc   inbox      idle     13:47:20
-  * claude@api-4      cl   live       busy     14:02:02
+    SESSION           AI TOOL      STATE    WAITING  WORKING ON
+  * claude@api-1      Claude Code  working  none     fixing the auth tests
+  o codex@api-2       Codex        idle     none
+  o opencode@docs-1   OpenCode     idle     2
+  * claude@api-4      Claude Code  working  none     reading the router
 
   studio-linux (paired 2026-11-20)
-    SESSION           CLI  TIER       STATE    LAST ENTRY
-  @ agy@web-1         ag   ACP        waiting  14:01:58
-  - grok@web-2        gr   inbox      offline  12:20:44
+    SESSION           AI TOOL      STATE    WAITING  WORKING ON
+  @ agy@web-1         Antigravity  idle     1
+  - grok@web-2        Grok Build   away     none
 
 6 sessions on 2 devices
 ```

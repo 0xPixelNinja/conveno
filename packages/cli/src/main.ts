@@ -26,7 +26,7 @@ import { noticeOnFirstRun } from "./usage.js";
 import { VERSION } from "./version.js";
 
 export const DESCRIPTION =
-  "Conveno lets AI coding sessions on one computer find and message each other.";
+  "Conveno lets AI coding sessions find and message each other, on one computer or linked ones.";
 
 export function helpText(ctx: Ctx): string {
   const t = ctx.theme;

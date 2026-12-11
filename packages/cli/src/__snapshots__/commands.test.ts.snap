@@ -43,7 +43,7 @@ Helpers: everything, no questions
 `;
 
 exports[`help, version, unknown > prints plain, short help 1`] = `
-"Conveno lets AI coding sessions on one computer find and message each other.
+"Conveno lets AI coding sessions find and message each other, on one computer or linked ones.
 
 Usage: conveno [command]
 
