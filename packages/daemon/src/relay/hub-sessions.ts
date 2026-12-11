@@ -79,7 +79,8 @@ export function publishTo(hub: RelayHub, deviceId: DeviceId): void {
   const list = listPayload(hub);
   hub.lastPublished = JSON.stringify(list);
   hub.publishSeq = Math.max(hub.publishSeq + 1, hub.ms());
-  sendPayload(hub, deviceId, { type: "sessions", seq: hub.publishSeq, ...list });
+  // Ephemeral: the list is sent again on every connect, change and keep-alive.
+  sendPayload(hub, deviceId, { type: "sessions", seq: hub.publishSeq, ...list }, true);
 }
 
 export function publishAll(hub: RelayHub): void {
@@ -159,6 +160,9 @@ export function unreachable(hub: RelayHub, to: string): Unreachable | undefined 
   if (!hub.online.has(found.deviceId)) return { why: "offline", computer: found.name };
   return undefined;
 }
+
+export const DAILY_LIMIT_TEXT =
+  "Daily message limit reached on the free plan. Resets at midnight UTC.";
 
 export const relayDownMessage = (computer: string): string =>
   `Can't reach ${computer} right now, so the message wasn't sent. Try again when it's back online.`;

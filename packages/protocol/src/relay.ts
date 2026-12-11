@@ -103,6 +103,12 @@ export const RelayEnvelope = z.object({
   enc: RelayKey32,
   ciphertext: Base64.min(1).max(RELAY_CIPHERTEXT_MAX_CHARS),
   sig: RelaySig,
+  /**
+   * Not signed. The relay sends it only to a connected recipient and never stores it; for one
+   * that is offline it is dropped. The recipient does not ack it. An older relay ignores the
+   * field and queues the envelope as usual.
+   */
+  eph: z.literal(true).optional(),
 });
 
 /** Device to relay: the envelope is processed; the relay drops it from the queue. */
@@ -191,6 +197,8 @@ export const RELAY_ERROR_CODES = [
   "too_large",
   "unknown_device",
   "too_many_devices",
+  /** A free account sent its day's envelopes; the cap resets at midnight UTC. */
+  "daily_limit",
   /**
    * The account's plan links fewer computers than this one would make. The frame's `maxDevices`
    * says how many. Existing computers keep working; only a new one is refused.

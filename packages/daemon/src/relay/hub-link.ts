@@ -11,7 +11,7 @@ import { limitText } from "./hub-account.js";
 import { failPendingList, greet, isRevoked, onRelayList, paired } from "./hub-chain.js";
 import { expireHeld, onEnvelope } from "./hub-envelopes.js";
 import { failPairing, onPair, PAIR_TEXT, pairingActive, pairingTick } from "./hub-pairing.js";
-import { expireRemote, publishAll } from "./hub-sessions.js";
+import { DAILY_LIMIT_TEXT, expireRemote, publishAll } from "./hub-sessions.js";
 import { saveNewIdentity } from "./state.js";
 
 const MAX_BACKOFF_MS = 15_000;
@@ -415,6 +415,12 @@ function onFrame(hub: RelayHub, f: RelayFrame): void {
       onPair(hub, f.fromDevice, f.toDevice, f.data);
       return;
     case "error":
+      if (f.code === "daily_limit") {
+        // Not a connection problem: the next envelopes are refused until midnight UTC.
+        hub.dailyLimitUntil = Math.floor(hub.ms() / 86_400_000) * 86_400_000 + 86_400_000;
+        hub.detail = DAILY_LIMIT_TEXT;
+        return;
+      }
       hub.detail = `The relay reported: ${f.message}`;
       hub.lastErrorCode = f.code;
       hub.lastErrorMin = f.minVersion;

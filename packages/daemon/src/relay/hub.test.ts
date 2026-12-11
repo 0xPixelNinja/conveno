@@ -74,7 +74,7 @@ interface Raw {
   errors: string[];
   /** The list this device signs its envelopes with. Default: the relay's. */
   list?: ChainEntry[];
-  send(to: DevicePublic, p: RelayPayload): void;
+  send(to: DevicePublic, p: RelayPayload, ephemeral?: boolean): void;
   publish(chain: ChainEntry[]): void;
   /** Send a pairing message, to one device or to all. */
   pair(m: PairMessage, to?: DeviceId): void;
@@ -131,7 +131,7 @@ function raw(
     pub,
     got,
     errors,
-    send(to, p) {
+    send(to, p, ephemeral = false) {
       const chain = r.list ?? relay.list;
       if (!chain) throw new Error("no list to sign with");
       const env = sealEnvelope({
@@ -142,7 +142,7 @@ function raw(
         ts: Date.now(),
         list: chainHead(chain),
       });
-      link.send(env);
+      link.send(ephemeral ? { ...env, eph: true } : env);
     },
     publish(chain) {
       link.send({ t: "list", v: 1, chain });
@@ -465,6 +465,66 @@ describe("messages from another device", () => {
 });
 
 describe("reaching another computer", () => {
+  it("sends the session list as an ephemeral envelope and nothing else", async () => {
+    const { relay, A, B } = await twoDevices();
+    await until(() => A.hub.linkReady && A.hub.listReceived, "link");
+    publishTo(A.hub, B.id.deviceId);
+    await until(() => B.got.find((x) => x.type === "sessions"), "published list");
+    const sent = () =>
+      relay.carried.map((t) => JSON.parse(t) as RelayFrame).filter((f) => f.t === "envelope");
+    expect(sent().length).toBeGreaterThan(0);
+    expect(sent().every((f) => f.t === "envelope" && f.eph === true)).toBe(true);
+    // Nothing waits in the relay for B, so a restart of B does not replay the list.
+    expect(relay.queue.get(B.id.deviceId) ?? []).toHaveLength(0);
+    // A message is still queued until acknowledged.
+    const api = published("api");
+    B.send(A.pub, { type: "sessions", deviceName: "desktop", seq: 1, sessions: [api] });
+    const target = await until(() => A.hub.remoteSessions()[0], "remote session");
+    A.hub.sendRemote(target, text(newSessionId(), target.id));
+    await until(() => B.got.find((p) => p.type === "message"), "message at B");
+    const last = sent().at(-1);
+    expect(last).toBeDefined();
+    expect(last?.t === "envelope" && last.eph).toBeUndefined();
+  });
+
+  it("does not acknowledge an ephemeral envelope, and still acknowledges a normal one", async () => {
+    const { relay, A, B } = await twoDevices();
+    await until(() => A.hub.linkReady && A.hub.listReceived, "link");
+    await settle();
+    // (B acknowledges what A sent it, so count from here.)
+    const before = relay.acked.length;
+    B.send(A.pub, { type: "sessions", deviceName: "desktop", seq: 1, sessions: [] }, true);
+    await until(() => A.hub.remote.size === 1, "list");
+    await settle();
+    expect(relay.acked).toHaveLength(before);
+    B.send(A.pub, { type: "sessions", deviceName: "desktop", seq: 2, sessions: [] });
+    await until(() => relay.acked.length === before + 1, "ack");
+  });
+
+  it("says plainly that the free plan's day is used up, and stops sending until midnight UTC", async () => {
+    const { relay, A, B } = await twoDevices();
+    B.send(A.pub, {
+      type: "sessions",
+      deviceName: "desktop",
+      seq: 1,
+      sessions: [published("api")],
+    });
+    const target = await until(() => A.hub.remoteSessions()[0], "remote session");
+    relay.deliver(A.pub.deviceId, {
+      t: "error",
+      code: "daily_limit",
+      message: "from the relay",
+    });
+    await until(() => A.hub.detail !== undefined, "detail");
+    expect(A.hub.detail).toBe(
+      "Daily message limit reached on the free plan. Resets at midnight UTC.",
+    );
+    expect(A.hub.linkReady).toBe(true);
+    expect(() => A.hub.sendRemote(target, text(newSessionId(), target.id))).toThrow(
+      "Daily message limit reached on the free plan. Resets at midnight UTC.",
+    );
+  });
+
   it("tells apart an unknown computer, a down relay and an offline computer", async () => {
     const { A, B } = await twoDevices();
     B.send(A.pub, { type: "sessions", deviceName: "desktop", seq: 1, sessions: [] });

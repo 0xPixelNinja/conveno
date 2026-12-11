@@ -185,6 +185,8 @@ export class RelayHub {
   lastErrorCode?: string;
   lastErrorMin?: string;
   lastErrorMax?: number;
+  /** Unix ms until which the relay refuses this account's envelopes (free plan, daily cap). */
+  dailyLimitUntil = 0;
   /** The relay refused this device for the plan's device limit, and it has not connected since. */
   deviceLimit = false;
   readonly online = new Set<DeviceId>();

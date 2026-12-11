@@ -35,6 +35,7 @@ export const REASON_TEXT: Record<ErrorReason, string> = {
     "This computer was removed from your linked computers. Open Other computers to start over.",
   signed_out: "Sign in again on this computer. Open Other computers to sign in.",
   device_limit: "Free links 2 computers. Pro links as many as you like.",
+  daily_limit: "Daily message limit reached on the free plan. Resets at midnight UTC.",
   name_locked:
     "Its name can't change while it's linked. To rename it, remove it on another computer, start over here, rename it, then link again.",
   session_offline: "That session's window is closed. Its messages are kept until it opens again.",
