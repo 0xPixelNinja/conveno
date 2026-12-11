@@ -32,13 +32,13 @@
   "dependencies": {
     "@conveno/crypto": "workspace:*",
     "@conveno/protocol": "workspace:*",
-    "jose": "6.2.19"
+    "jose": "6.3.0"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "5.20261129.1",
+    "@cloudflare/workers-types": "5.20261207.1",
     "@conveno/daemon": "workspace:*",
     "miniflare": "4.20260730.0",
-    "workerd": "1.20260730.1",
-    "wrangler": "4.170.0"
+    "workerd": "1.20261207.1",
+    "wrangler": "4.171.1"
   }
 }
