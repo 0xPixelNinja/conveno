@@ -16,7 +16,6 @@ What changed and why.
 ## Checklist
 
 - [ ] The title follows Conventional Commits
-- [ ] Every commit is signed off (`git commit -s`), see "Sign your work" in CONTRIBUTING.md
 - [ ] Tests added or updated
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm build` and `pnpm test` pass
 - [ ] Docs updated where behaviour changed
