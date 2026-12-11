@@ -38,7 +38,7 @@ import { type Ctx, connectOpts } from "./ctx.js";
  */
 
 /** The shared waker of `@conveno/core`. */
-export type RunWaker = typeof sharedWaker;
+type RunWaker = typeof sharedWaker;
 
 export interface GrokWakeDeps {
   runWaker?: RunWaker;

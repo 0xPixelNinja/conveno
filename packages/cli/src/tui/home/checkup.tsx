@@ -139,7 +139,7 @@ const MARK = {
 } as const;
 
 /** The list: each group's title, then its lines. */
-export function rowsOf(data: Checkup, ascii: boolean): Row[] {
+function rowsOf(data: Checkup, ascii: boolean): Row[] {
   const mark = ascii ? MARK.ascii : MARK.unicode;
   return data.groups.flatMap((g) => [
     {

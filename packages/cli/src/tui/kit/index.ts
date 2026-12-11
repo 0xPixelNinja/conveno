@@ -39,13 +39,10 @@
 
 export { Buttons } from "./buttons.js";
 export {
-  type CardButtonItem,
   CardButtons,
   type CardFocus,
   CardFrame,
-  type CardStage,
   cardInner,
-  cardWidth,
   useCardFocus,
   useCardRoom,
   wrapLines,
@@ -64,7 +61,7 @@ export {
   useDialogRoom,
 } from "./dialog.js";
 export { HeaderBar, type HeaderCount, type Tone } from "./header-bar.js";
-export { KeyBar, type KeyHint, keysWidth } from "./keybar.js";
+export { KeyBar, type KeyHint } from "./keybar.js";
 export { useKeys } from "./layer.js";
 export { Mark } from "./mark.js";
 export { detailDocked, detailWidth, Overlay } from "./overlay.js";
