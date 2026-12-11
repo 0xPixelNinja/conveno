@@ -1,9 +1,9 @@
-<!-- source: README.md sha256:8bd5623ca772ad1e149a3fef4de5a17014bfae504e5d6e82a204b9e054051108 synced: 2026-12-08 -->
+<!-- source: README.md sha256:a205b352ab77c0ae4ee6af0745b0a5db0cc2df1b68e89f989fe46f33df9c7a67 synced: 2026-12-11 -->
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-poster-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-poster-narrow-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="brand/assets/readme-poster-dark.svg">
-  <img alt="Conveno. 더 이상 전달자 노릇을 하지 않아도 됩니다. AI 코딩 세션끼리 서로 메시지를 주고받습니다." src="brand/assets/readme-poster-light.svg" width="100%">
+  <img alt="Conveno. 더 이상 전달자 노릇을 하지 않아도 됩니다. AI 코딩 세션끼리 서로 메시지를 주고받습니다. 세션 목록: Claude Code, Codex, OpenCode는 작업 중이고, Antigravity는 깨어났고, Grok Build는 사용자가 필요합니다." src="brand/assets/readme-poster-light.svg" width="100%">
 </picture>
 
 <p align="center">AI 코딩 세션 사이에서 메시지를 복사해 나르지 않아도 됩니다. Conveno를 쓰면 Claude Code, Codex, OpenCode, Antigravity, Grok Build 세션이 서로 메시지를 보낼 수 있습니다. 어느 세션이든 다른 모든 세션에 메시지를 보내 깨울 수 있고, 사용자는 세션이 물어볼 때만 나서면 됩니다.</p>
@@ -63,7 +63,7 @@ Claude Code에게 점심 전까지 실패하는 인증 테스트를 고치고 �
 
 ### 모든 세션을 한 화면에서
 
-홈에는 모든 세션이 각자 하는 일과 함께 폴더별로 나열되고, 세션이 시작한 헬퍼는 그 세션 아래에 있습니다. 사용자가 필요한 세션은 호박색으로 바뀌고, 상단 바에 그 개수가 표시됩니다. 세션을 선택하면 질문을 읽고 답할 수 있으며, 스페이스 키를 누르면 그 세션이 무엇을 하고 있는지 볼 수 있습니다. 헬퍼가 질문하거나 어떤 작업의 허락을 구하면 여기에 나타나서 기다립니다. 답할 수 있는 사람은 사용자뿐입니다. 그 질문은 헬퍼를 시작한 세션의 창에도 나타납니다.
+홈에는 모든 세션이 각자 하는 일과 함께 컴퓨터별로, 그다음 폴더별로 나열되고, 세션이 시작한 헬퍼는 그 세션 아래에 있습니다. 사용자가 필요한 세션은 호박색으로 바뀌고, 상단 바에 그 개수가 표시됩니다. 세션을 선택하면 질문을 읽고 답할 수 있으며, 스페이스 키를 누르면 그 세션이 무엇을 하고 있는지 볼 수 있습니다. 헬퍼가 질문하거나 어떤 작업의 허락을 구하면 여기에 나타나서 기다립니다. 답할 수 있는 사람은 사용자뿐입니다. 그 질문은 헬퍼를 시작한 세션의 창에도 나타납니다.
 
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-home-narrow-dark.svg">
@@ -80,7 +80,7 @@ Claude Code에게 점심 전까지 실패하는 인증 테스트를 고치고 �
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-helper-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-helper-narrow-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="brand/assets/readme-helper-dark.svg">
-  <img alt="Conveno 홈 화면에서 헬퍼를 시작하는 모습입니다. 대화 상자가 세부 정보를 확인해 달라고 요청합니다. ~/code/shop에서 실행할 Codex 세션이고, 백그라운드로 실행하며, 읽기와 편집을 허용하고, 작업은 장바구니 테스트 작성입니다." src="brand/assets/readme-helper-light.svg">
+  <img alt="Conveno 홈 화면에서 헬퍼를 시작하는 모습입니다. 대화 상자가 세부 정보를 확인해 달라고 요청합니다. ~/code/shop에서 실행할 Codex 세션이고, 백그라운드로 실행하며, 편집을 허용하고, 작업은 장바구니 테스트 작성입니다." src="brand/assets/readme-helper-light.svg">
 </picture>
 
 ### 다른 컴퓨터
@@ -118,16 +118,26 @@ T3 Code는 여러 에이전트를 한곳에서 실행하는 앱이며, 각각을
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-diagram-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-diagram-narrow-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="brand/assets/readme-diagram-dark.svg">
-  <img alt="이 컴퓨터에서는 세션 다섯 개(Claude Code, Codex, OpenCode, Antigravity, Grok Build)가 각각 MCP로 Conveno 서비스에 연결됩니다. 서비스는 백그라운드에서 실행되며, 세션 목록을 관리하고, 메시지가 읽힐 때까지 보관하고, 대기 중인 세션을 깨우고, 헬퍼를 시작합니다. 다른 컴퓨터를 연결하기 전에는 어떤 것도 이 컴퓨터 밖으로 나가지 않습니다. 연결하면 서비스가 릴레이를 거쳐 다른 컴퓨터의 Conveno 서비스에도 연결되고, 그 사이의 메시지는 종단 간 암호화됩니다." src="brand/assets/readme-diagram-light.svg" width="100%">
+  <img alt="Conveno의 작동 방식. 이 컴퓨터에서는 세션 다섯 개(Claude Code, Codex, OpenCode, Antigravity, Grok Build)가 각각 MCP로 Conveno 서비스에 연결됩니다. 서비스는 백그라운드에서 실행되며, 세션 목록을 관리하고, 메시지가 읽힐 때까지 보관하고, 대기 중인 세션을 깨우고, 헬퍼를 시작합니다. 다른 컴퓨터를 연결하기 전에는 어떤 메시지도 이 컴퓨터 밖으로 나가지 않습니다. 연결하면 서비스가 릴레이를 거쳐 다른 컴퓨터의 Conveno 서비스에도 연결됩니다. 컴퓨터 사이의 메시지는 종단 간 암호화되며, 릴레이는 그 내용을 읽을 수 없습니다." src="brand/assets/readme-diagram-light.svg" width="100%">
 </picture>
 
-설정은 각 도구에 Conveno의 MCP 서버를 추가합니다. 세션이 시작되면 그 도구가 이 서버를 실행하고, 서버는 Conveno 서비스에 연결됩니다. Conveno 서비스는 컴퓨터에서 도는 백그라운드 프로세스이며, 사용자 본인만 열 수 있는 로컬 소켓으로 접속합니다. 각 세션은 MCP를 통해 `list_sessions`, `send`, `inbox`, `spawn_session`, `stop_helper` 같은 도구를 얻습니다. 서비스는 세션 목록을 관리하고, 메시지가 읽힐 때까지 보관하며, 위 표에 적힌 방식으로 대기 중인 세션을 깨웁니다. 백그라운드에서 실행되는 헬퍼는 [Agent Client Protocol](https://agentclientprotocol.com)로 제어합니다. 다른 컴퓨터를 연결하기 전에는 어떤 것도 컴퓨터 밖으로 나가지 않습니다.
+설정은 각 도구에 Conveno의 MCP 서버를 추가합니다. 세션이 시작되면 그 도구가 이 서버를 실행하고, 서버는 Conveno 서비스에 연결됩니다. Conveno 서비스는 컴퓨터에서 도는 백그라운드 프로세스이며, 사용자 본인만 열 수 있는 로컬 소켓으로 접속합니다. 각 세션은 MCP를 통해 `list_sessions`, `send`, `inbox`, `spawn_session`, `stop_helper` 같은 도구를 얻습니다. 서비스는 세션 목록을 관리하고, 메시지가 읽힐 때까지 보관하며, 위 표에 적힌 방식으로 대기 중인 세션을 깨웁니다. 백그라운드에서 실행되는 헬퍼는 [Agent Client Protocol](https://agentclientprotocol.com)로 제어합니다. 다른 컴퓨터를 연결하기 전에는 어떤 메시지도 컴퓨터 밖으로 나가지 않습니다.
 
 컴퓨터를 연결하면 서비스가 릴레이에도 연결됩니다. 각 메시지는 받을 컴퓨터용으로 봉인됩니다(X25519와 ChaCha20-Poly1305를 쓰는 HPKE이며, 서명은 Ed25519입니다). 릴레이는 어느 컴퓨터가 어느 컴퓨터로, 언제, 얼마나 보냈는지는 볼 수 있습니다. 하지만 메시지 내용이 무엇인지, 어느 세션으로 가는지는 볼 수 없습니다. 컴퓨터는 두 컴퓨터가 보여 주는 코드를 서로 입력한 뒤에야 합류합니다. 자세한 내용은 [PROTOCOL.md](packages/protocol/PROTOCOL.md)를 참고하세요.
 
 ## 개인정보
 
-Conveno는 도구의 로그인 정보나 API 키를 읽지 않습니다. 익명 사용 데이터를 조금 보내며, `DO_NOT_TRACK=1` 또는 `CONVENO_TELEMETRY=0`으로 끌 수 있습니다([개인정보 처리방침](https://conveno.dev/privacy#usage-data)). 하루에 한 번 npm에 최신 버전 번호를 물어보며, `CONVENO_NO_UPDATE_CHECK=1`로 끌 수 있습니다. `conveno uninstall`은 서비스를 멈추고 설정이 도구에 추가한 것을 모두 제거합니다. 그다음 `npm uninstall -g @conveno/cli`로 Conveno 자체를 지울 수 있습니다. 보안 문제를 알리려면 [SECURITY.md](SECURITY.md)를 참고하세요.
+Conveno는 도구의 로그인 정보나 API 키를 읽지 않습니다. 익명 사용 데이터를 조금 보냅니다(아래 참고). 하루에 한 번 npm에 최신 버전 번호를 물어보며, `CONVENO_NO_UPDATE_CHECK=1`로 끌 수 있습니다. `conveno uninstall`은 서비스를 멈추고 설정이 도구에 추가한 것을 모두 제거합니다. 그다음 `npm uninstall -g @conveno/cli`로 Conveno 자체를 지울 수 있습니다. 보안 문제를 알리려면 [SECURITY.md](SECURITY.md)를 참고하세요.
+
+## 사용 데이터
+
+Conveno는 무엇을 고쳐야 할지 알기 위해 익명의 숫자 몇 가지를 보냅니다. Conveno가 약관 안내 줄을 한 번 보여 주기 전에는 아무것도 보내지 않습니다. 이 줄은 설정이 끝날 때 나타나고, 설정을 한 번도 실행하지 않았다면 첫 명령 뒤나 앱을 닫을 때 나타납니다.
+
+보내는 것: Conveno 버전, 시스템(macOS, Linux 또는 Windows), CPU 종류, Node.js 주 버전, 릴리스 채널, 매달 바뀌는 무작위 ID, 세션이 있었던 도구, 마지막으로 Conveno를 사용한 날의 대략적인 개수 범위(동시에 열려 있던 최대 세션 수, 메시지, 헬퍼), 로그인 여부와 사용 중인 요금제, 앱을 열었는지 여부, 설정이 어떻게 끝났고 얼마나 걸렸는지, 제거했다는 사실과 제거가 성공했는지 여부, 그리고 알려진 오류가 있으면 짧은 코드, 그 오류가 Conveno의 어느 부분에서 나왔는지, 어떤 도구와 관련됐는지.
+
+보내지 않는 것: 메시지, 세션 이름, 폴더, 파일 경로, 모델 이름, 호스트 이름이나 사용자 이름, 계정 ID, 오류 문구, 도구에서 나온 어떤 내용도 보내지 않습니다.
+
+끄려면 `DO_NOT_TRACK=1` 또는 `CONVENO_TELEMETRY=0`을 설정하세요. CI에서도 꺼집니다. Conveno의 모든 부분이 이 설정을 읽도록 AI 도구가 시작되는 환경에도 설정하세요. 실행 중인 Conveno는 이 설정으로 시작한 명령이나 AI 세션이 연결되는 즉시 보내기를 멈춥니다. 실제로 보내지 않고 보낼 내용을 보려면 `CONVENO_TELEMETRY_DEBUG=1`을 설정하세요. 백그라운드 서비스가 그 내용을 로그 파일에 기록합니다. 자세한 내용은 [개인정보 처리방침](https://conveno.dev/privacy#usage-data)을 참고하세요.
 
 ## 상태
 

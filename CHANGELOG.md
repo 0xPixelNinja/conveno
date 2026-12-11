@@ -5,6 +5,7 @@
 ### Changed
 
 - Conveno keeps its 20 newest error logs and removes older ones.
+- Docs and README pictures now match the current app.
 
 ## 0.2.6-rc.6 (2026-12-11)
 

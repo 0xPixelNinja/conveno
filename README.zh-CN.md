@@ -1,9 +1,9 @@
-<!-- source: README.md sha256:8bd5623ca772ad1e149a3fef4de5a17014bfae504e5d6e82a204b9e054051108 synced: 2026-12-08 -->
+<!-- source: README.md sha256:a205b352ab77c0ae4ee6af0745b0a5db0cc2df1b68e89f989fe46f33df9c7a67 synced: 2026-12-11 -->
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-poster-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-poster-narrow-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="brand/assets/readme-poster-dark.svg">
-  <img alt="Conveno。不必再当传话人。你的 AI 编程会话会互相发消息。" src="brand/assets/readme-poster-light.svg" width="100%">
+  <img alt="Conveno。不必再当传话人。你的 AI 编程会话会互相发消息。一个会话列表：Claude Code、Codex 和 OpenCode 正在工作；Antigravity 已唤醒；Grok Build 需要你。" src="brand/assets/readme-poster-light.svg" width="100%">
 </picture>
 
 <p align="center">不必再在 AI 编程会话之间复制粘贴消息。Conveno 让你的 Claude Code、Codex、OpenCode、Antigravity 和 Grok Build 会话互相发消息。任何会话都可以给其他任何会话发消息并唤醒它，只有它们需要你拿主意时，你才需要出面。</p>
@@ -63,7 +63,7 @@ conveno
 
 ### 每个会话都在一个屏幕上
 
-主界面列出每个会话及其正在做的事，按文件夹分组，某个会话启动的协助会话排在它下面。需要你的会话会变成琥珀色，顶部栏会统计有几个。选中它即可查看问题并回答，也可以按空格键查看它在做什么。当协助会话提出问题，或想要获得某项操作的许可时，会显示在这里等你处理。只有你能回答。这个问题也会出现在启动该协助会话的会话窗口里。
+主界面列出每个会话及其正在做的事，先按电脑、再按文件夹分组，某个会话启动的协助会话排在它下面。需要你的会话会变成琥珀色，顶部栏会统计有几个。选中它即可查看问题并回答，也可以按空格键查看它在做什么。当协助会话提出问题，或想要获得某项操作的许可时，会显示在这里等你处理。只有你能回答。这个问题也会出现在启动该协助会话的会话窗口里。
 
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-home-narrow-dark.svg">
@@ -80,7 +80,7 @@ conveno
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-helper-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-helper-narrow-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="brand/assets/readme-helper-dark.svg">
-  <img alt="在 Conveno 主界面启动协助会话。一个对话框请你核对详情：在 ~/code/shop 中的一个 Codex 会话，在后台运行，允许读取和编辑，任务是：为购物车编写测试。" src="brand/assets/readme-helper-light.svg">
+  <img alt="在 Conveno 主界面启动协助会话。一个对话框请你核对详情：在 ~/code/shop 中的一个 Codex 会话，在后台运行，允许编辑，任务是：为购物车编写测试。" src="brand/assets/readme-helper-light.svg">
 </picture>
 
 ### 其他电脑
@@ -118,16 +118,26 @@ T3 Code 是一个在同一处运行多个代理的应用，每一个都要你自
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-diagram-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-diagram-narrow-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="brand/assets/readme-diagram-dark.svg">
-  <img alt="在这台电脑上，五个会话（Claude Code、Codex、OpenCode、Antigravity 和 Grok Build）各自通过 MCP 连接到 Conveno 服务。该服务在后台运行，保存会话列表，在消息被读取前保留消息，唤醒空闲会话并启动协助会话。在你关联另一台电脑之前，没有任何内容离开这台电脑。关联之后，该服务还会通过中继连接到另一台电脑上的 Conveno 服务，两者之间的消息是端到端加密的。" src="brand/assets/readme-diagram-light.svg" width="100%">
+  <img alt="Conveno 的工作原理。在这台电脑上，五个会话（Claude Code、Codex、OpenCode、Antigravity 和 Grok Build）各自通过 MCP 连接到 Conveno 服务。该服务在后台运行，保存会话列表，在消息被读取前保留消息，唤醒空闲会话并启动协助会话。在你关联另一台电脑之前，没有任何消息离开这台电脑。关联之后，该服务还会通过中继连接到另一台电脑上的 Conveno 服务。电脑之间的消息是端到端加密的，中继无法读取。" src="brand/assets/readme-diagram-light.svg" width="100%">
 </picture>
 
-设置会把 Conveno 的 MCP 服务器添加到每个工具中。会话启动时，它的工具会启动这个服务器，服务器再连接到 Conveno 服务。Conveno 服务是你电脑上的一个后台进程，通过只有你的用户才能打开的本地套接字访问。每个会话通过 MCP 获得 `list_sessions`、`send`、`inbox`、`spawn_session` 和 `stop_helper` 等工具。该服务保存会话列表，在消息被读取前一直保留，并按上表所述的方式唤醒空闲会话。在后台运行的协助会话通过 [Agent Client Protocol](https://agentclientprotocol.com) 驱动。在你关联另一台电脑之前，没有任何内容离开你的电脑。
+设置会把 Conveno 的 MCP 服务器添加到每个工具中。会话启动时，它的工具会启动这个服务器，服务器再连接到 Conveno 服务。Conveno 服务是你电脑上的一个后台进程，通过只有你的用户才能打开的本地套接字访问。每个会话通过 MCP 获得 `list_sessions`、`send`、`inbox`、`spawn_session` 和 `stop_helper` 等工具。该服务保存会话列表，在消息被读取前一直保留，并按上表所述的方式唤醒空闲会话。在后台运行的协助会话通过 [Agent Client Protocol](https://agentclientprotocol.com) 驱动。在你关联另一台电脑之前，没有任何消息离开你的电脑。
 
 关联电脑之后，服务还会连接到中继。每条消息都会为目标电脑加密封装（HPKE，使用 X25519 和 ChaCha20-Poly1305，并用 Ed25519 签名）。中继能看到哪台电脑发给哪台电脑、何时发送、数据量多大，但看不到消息的内容，也看不到消息发给哪个会话。只有当你把两台电脑各自显示的代码输入到对方之后，这台电脑才会加入。详情见 [PROTOCOL.md](packages/protocol/PROTOCOL.md)。
 
 ## 隐私
 
-Conveno 从不读取你的工具登录信息或 API 密钥。它会发送少量匿名使用数据，设置 `DO_NOT_TRACK=1` 或 `CONVENO_TELEMETRY=0` 即可关闭（见[隐私政策](https://conveno.dev/privacy#usage-data)）。它每天会向 npm 查询一次最新版本号，设置 `CONVENO_NO_UPDATE_CHECK=1` 即可关闭。`conveno uninstall` 会停止服务，并移除 setup 添加到你的工具中的所有内容，之后再用 `npm uninstall -g @conveno/cli` 就能移除 Conveno 本身。要报告安全问题，请看 [SECURITY.md](SECURITY.md)。
+Conveno 从不读取你的工具登录信息或 API 密钥。它会发送少量匿名使用数据（见下文）。它每天会向 npm 查询一次最新版本号，设置 `CONVENO_NO_UPDATE_CHECK=1` 即可关闭。`conveno uninstall` 会停止服务，并移除 setup 添加到你的工具中的所有内容，之后再用 `npm uninstall -g @conveno/cli` 就能移除 Conveno 本身。要报告安全问题，请看 [SECURITY.md](SECURITY.md)。
+
+## 使用数据
+
+Conveno 会发送几个匿名数字，好让我们知道该修什么。在 Conveno 向你显示过一次条款说明之前，不会发送任何内容。这行说明会在 setup 结束时显示；如果你从没运行过 setup，则在你第一次运行命令之后或关闭应用时显示。
+
+会发送的内容：Conveno 版本、系统（macOS、Linux 或 Windows）、CPU 类型、Node.js 主版本号、发布渠道、一个每月更换的随机 ID、哪些工具有过会话、你最近一次使用 Conveno 那天的大致数量区间（同时打开的会话数最大值、消息、协助会话）、你是否已登录以及使用哪个方案、你是否打开过应用、setup 的结束方式和耗时、你已卸载以及卸载是否成功，以及遇到已知故障时的一个简短代码、它来自 Conveno 的哪个部分、涉及哪个工具。
+
+从不发送的内容：消息、会话名称、文件夹、文件路径、模型名称、主机名或用户名、账户 ID、错误文本，以及来自你的工具的任何内容。
+
+要关闭它，请设置 `DO_NOT_TRACK=1` 或 `CONVENO_TELEMETRY=0`。在 CI 中它也是关闭的。请在启动 AI 工具的环境里也设置它，让 Conveno 的每个部分都能读到。正在运行的 Conveno 一旦有带着这个设置启动的命令或 AI 会话连上来，就会停止发送。想看会发送什么而不真正发送，请设置 `CONVENO_TELEMETRY_DEBUG=1`；后台服务会把这些内容写入它的日志文件。详见[隐私政策](https://conveno.dev/privacy#usage-data)。
 
 ## 状态
 

@@ -1,9 +1,9 @@
-<!-- source: README.md sha256:8bd5623ca772ad1e149a3fef4de5a17014bfae504e5d6e82a204b9e054051108 synced: 2026-12-08 -->
+<!-- source: README.md sha256:a205b352ab77c0ae4ee6af0745b0a5db0cc2df1b68e89f989fe46f33df9c7a67 synced: 2026-12-11 -->
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-poster-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-poster-narrow-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="brand/assets/readme-poster-dark.svg">
-  <img alt="Conveno。伝言役はもう不要です。AI コーディングのセッション同士がメッセージを送り合います。" src="brand/assets/readme-poster-light.svg" width="100%">
+  <img alt="Conveno。伝言役はもう不要です。AI コーディングのセッション同士がメッセージを送り合います。セッションの一覧：Claude Code、Codex、OpenCode は作業中、Antigravity は起きたところ、Grok Build はあなたの対応を待っています。" src="brand/assets/readme-poster-light.svg" width="100%">
 </picture>
 
 <p align="center">AI コーディングのセッション間で、メッセージをコピーして回す必要はありません。Conveno を使うと、Claude Code、Codex、OpenCode、Antigravity、Grok Build のセッションが互いにメッセージを送り合えます。どのセッションも、ほかのどのセッションにもメッセージを送って起こせます。あなたが対応するのは、セッションから尋ねられたときだけです。</p>
@@ -63,7 +63,7 @@ Claude Code に、昼までに失敗している認証テストを直し、ロ�
 
 ### すべてのセッションを 1 つの画面に
 
-ホームには、すべてのセッションがそれぞれの作業内容とともにフォルダーごとに並び、セッションが起動したヘルパーはそのセッションの下に続きます。あなたの対応が必要なセッションは琥珀色になり、上部のバーにその数が表示されます。選択すると質問を読んで答えられます。スペースキーを押すと、そのセッションが何に取り組んでいるかを確認できます。ヘルパーが質問したり、何かの許可を求めたりすると、ここに表示されて待機します。答えられるのはあなただけです。質問は、そのヘルパーを起動したセッションのウィンドウにも表示されます。
+ホームには、すべてのセッションがそれぞれの作業内容とともにコンピューターごと、さらにフォルダーごとに並び、セッションが起動したヘルパーはそのセッションの下に続きます。あなたの対応が必要なセッションは琥珀色になり、上部のバーにその数が表示されます。選択すると質問を読んで答えられます。スペースキーを押すと、そのセッションが何に取り組んでいるかを確認できます。ヘルパーが質問したり、何かの許可を求めたりすると、ここに表示されて待機します。答えられるのはあなただけです。質問は、そのヘルパーを起動したセッションのウィンドウにも表示されます。
 
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-home-narrow-dark.svg">
@@ -80,7 +80,7 @@ Claude Code に、昼までに失敗している認証テストを直し、ロ�
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-helper-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-helper-narrow-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="brand/assets/readme-helper-dark.svg">
-  <img alt="Conveno のホーム画面からヘルパーを起動しているところ。ダイアログで内容の確認を求められています。~/code/shop での Codex セッション、バックグラウンド実行、読み取りと編集を許可、タスクはカートのテストを書くことです。" src="brand/assets/readme-helper-light.svg">
+  <img alt="Conveno のホーム画面からヘルパーを起動しているところ。ダイアログで内容の確認を求められています。~/code/shop での Codex セッション、バックグラウンド実行、編集を許可、タスクはカートのテストを書くことです。" src="brand/assets/readme-helper-light.svg">
 </picture>
 
 ### ほかのコンピューターをつなぐ
@@ -118,16 +118,26 @@ T3 Code は、多くのエージェントを 1 か所で動かすアプリで、
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-diagram-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-diagram-narrow-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="brand/assets/readme-diagram-dark.svg">
-  <img alt="このコンピューターでは、5 つのセッション（Claude Code、Codex、OpenCode、Antigravity、Grok Build）がそれぞれ MCP で Conveno サービスに接続します。サービスはバックグラウンドで動き、セッションの一覧を保持し、メッセージが読まれるまで預かり、待機中のセッションを起こし、ヘルパーを起動します。別のコンピューターをリンクするまで、データはこのコンピューターの外に出ません。リンクすると、サービスは中継サーバーを経由してもう一方のコンピューターの Conveno サービスにも接続し、その間のメッセージはエンドツーエンドで暗号化されます。" src="brand/assets/readme-diagram-light.svg" width="100%">
+  <img alt="Conveno のしくみ。このコンピューターでは、5 つのセッション（Claude Code、Codex、OpenCode、Antigravity、Grok Build）がそれぞれ MCP で Conveno サービスに接続します。サービスはバックグラウンドで動き、セッションの一覧を保持し、メッセージが読まれるまで預かり、待機中のセッションを起こし、ヘルパーを起動します。別のコンピューターをリンクするまで、メッセージはこのコンピューターの外に出ません。リンクすると、サービスは中継サーバーを経由してもう一方のコンピューターの Conveno サービスにも接続します。コンピューター間のメッセージはエンドツーエンドで暗号化され、中継サーバーはその内容を読めません。" src="brand/assets/readme-diagram-light.svg" width="100%">
 </picture>
 
-セットアップでは、各ツールに Conveno の MCP サーバーを追加します。セッションが始まると、そのツールがこのサーバーを起動し、サーバーが Conveno サービスに接続します。Conveno サービスはお使いのコンピューター上のバックグラウンドプロセスで、あなたのユーザーだけが開けるローカルソケットを通じて接続します。各セッションは MCP を通じて、`list_sessions`、`send`、`inbox`、`spawn_session`、`stop_helper` などのツールを使えます。サービスはセッションの一覧を保持し、各メッセージが読まれるまで預かり、上の表のとおりの方法で待機中のセッションを起こします。バックグラウンドで動くヘルパーは [Agent Client Protocol](https://agentclientprotocol.com) で操作します。別のコンピューターをリンクするまで、データがコンピューターの外に出ることはありません。
+セットアップでは、各ツールに Conveno の MCP サーバーを追加します。セッションが始まると、そのツールがこのサーバーを起動し、サーバーが Conveno サービスに接続します。Conveno サービスはお使いのコンピューター上のバックグラウンドプロセスで、あなたのユーザーだけが開けるローカルソケットを通じて接続します。各セッションは MCP を通じて、`list_sessions`、`send`、`inbox`、`spawn_session`、`stop_helper` などのツールを使えます。サービスはセッションの一覧を保持し、各メッセージが読まれるまで預かり、上の表のとおりの方法で待機中のセッションを起こします。バックグラウンドで動くヘルパーは [Agent Client Protocol](https://agentclientprotocol.com) で操作します。別のコンピューターをリンクするまで、メッセージがお使いのコンピューターの外に出ることはありません。
 
 コンピューターをリンクすると、サービスは中継サーバーにも接続します。各メッセージは、送り先のコンピューター向けに封印されます（X25519 と ChaCha20-Poly1305 による HPKE で、署名は Ed25519 です）。中継サーバーに見えるのは、どのコンピューターからどのコンピューターへ、いつ、どれくらいの量が送られたかです。メッセージの内容や、宛先のセッションは見えません。コンピューターが参加できるのは、2 台が表示するコードを互いに入力したあとだけです。詳しくは [PROTOCOL.md](packages/protocol/PROTOCOL.md) をご覧ください。
 
 ## プライバシー
 
-Conveno はツールのログイン情報や API キーを読みません。匿名の利用データを少し送ります。`DO_NOT_TRACK=1` または `CONVENO_TELEMETRY=0` で止められます（[プライバシーポリシー](https://conveno.dev/privacy#usage-data)）。1 日に 1 回、npm に最新のバージョン番号を問い合わせます。`CONVENO_NO_UPDATE_CHECK=1` を設定すると、この問い合わせは行われません。`conveno uninstall` はサービスを停止し、セットアップがツールに追加したものをすべて取り除きます。そのあと `npm uninstall -g @conveno/cli` で Conveno 本体も削除できます。セキュリティ上の問題を報告するときは、[SECURITY.md](SECURITY.md) をご覧ください。
+Conveno はツールのログイン情報や API キーを読みません。匿名の利用データを少し送ります（下記参照）。1 日に 1 回、npm に最新のバージョン番号を問い合わせます。`CONVENO_NO_UPDATE_CHECK=1` を設定すると、この問い合わせは行われません。`conveno uninstall` はサービスを停止し、セットアップがツールに追加したものをすべて取り除きます。そのあと `npm uninstall -g @conveno/cli` で Conveno 本体も削除できます。セキュリティ上の問題を報告するときは、[SECURITY.md](SECURITY.md) をご覧ください。
+
+## 利用データ
+
+Conveno は、どこを直すべきかを知るために、匿名の数値をいくつか送ります。Conveno が利用条件の行を一度表示するまでは、何も送りません。表示されるのはセットアップの最後です。セットアップを一度も実行していない場合は、最初のコマンドのあと、またはアプリを閉じたときです。
+
+送るもの：Conveno のバージョン、システム（macOS、Linux、Windows）、CPU の種類、Node.js のメジャーバージョン、リリースチャンネル、毎月変わるランダムな ID、セッションがあったツール、Conveno を最後に使った日の大まかな件数の範囲（同時に開いていたセッションの最大数、メッセージ、ヘルパー）、サインインしているかどうかとそのプラン、アプリを開いたかどうか、セットアップがどう終わったかとかかった時間、アンインストールしたことと成功したかどうか、既知の失敗については短いコード、それが Conveno のどの部分から出たか、どのツールが関わっていたか。
+
+送らないもの：メッセージ、セッション名、フォルダー、ファイルパス、モデル名、ホスト名やユーザー名、アカウント ID、エラーの文面、ツールからのあらゆる情報。
+
+止めるには、`DO_NOT_TRACK=1` または `CONVENO_TELEMETRY=0` を設定します。CI でも止まります。Conveno のすべての部分がこの設定を読めるように、AI ツールを起動する環境にも設定してください。動作中の Conveno は、この設定で起動したコマンドや AI セッションが接続した時点で送信を止めます。実際には送らずに送る内容を確認するには、`CONVENO_TELEMETRY_DEBUG=1` を設定します。バックグラウンドのサービスがその内容をログファイルに書き出します。詳しくは[プライバシーポリシー](https://conveno.dev/privacy#usage-data)をご覧ください。
 
 ## ステータス
 
