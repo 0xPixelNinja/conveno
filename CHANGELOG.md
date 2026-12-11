@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixed
+
+- A permission prompt from a Claude background helper stays on Conveno's screen after the main turn ends, until it is answered.
+
 ### Changed
 
 - Conveno keeps its 20 newest error logs and removes older ones.
