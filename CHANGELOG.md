@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.2.6-rc.6 (2026-12-11)
+
+Setup now ends with one line: by using Conveno you agree to the Terms and Privacy Policy.
 
 ### Added
 
@@ -8,7 +10,7 @@
 
 ### Fixed
 
-- With two Codex windows open in one folder, the list no longer shows a third idle row for the folder's shared connection.
+- With two Codex windows open in one folder, the list no longer shows a third idle row for the folder's shared connection, here or on linked computers.
 
 ## 0.2.6-rc.5 (2026-12-10)
 
