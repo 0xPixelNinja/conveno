@@ -871,7 +871,8 @@ export function createServer(opts: CreateServerOptions): McpServer {
       try {
         return ok(withNotes(await body(await sessionFor(conversation), args, ex)));
       } catch (err) {
-        if (!isSessionGone(err)) return fail(err);
+        // Codex's shared server outlives a closed window: a tool call comes from another one.
+        if (!isSessionGone(err) && !isSessionOffline(err)) return fail(err);
         forgetSession();
       }
       try {

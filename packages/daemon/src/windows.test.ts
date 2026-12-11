@@ -1,4 +1,9 @@
-import type { DaemonObserver, ObserverSink } from "@conveno/core";
+import {
+  type DaemonObserver,
+  type ObserverSink,
+  spawnRecordPath,
+  writeSpawnRecord,
+} from "@conveno/core";
 import type { Message } from "@conveno/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import { type Harness, type RawClient, register, startHarness } from "./test-utils.js";
@@ -178,18 +183,40 @@ describe("windows reported by an observer", () => {
     expect(rows.find((r) => r.id === m2.id)?.nativeId).toBe("thread-a");
   });
 
-  it("a window the server unloads goes offline unless its MCP process holds it", async () => {
+  it("a closed window's session goes offline even though the server's shared MCP process lives on", async () => {
     const { o, c } = await setup();
     const m = (await mcp(c)).session;
     open(o, "thread-a");
     await settled();
-    open(o, "thread-b");
-    await settled();
-    o.sink?.threadClosed("thread-b");
+    await c.call("turn.start", { sessionId: m.id });
     o.sink?.threadClosed("thread-a");
+    // The shared process keeps beating; that must not bring the closed window back.
+    await c.rpc("session.heartbeat", { sessionId: m.id, pid: 4001 });
+    const online = (await codexRows(c)).filter((r) => r.status !== "offline");
+    expect(online).toEqual([]);
+  });
+
+  it("a window a spawn opened gets the requested name, its starter and its first task", async () => {
+    const { o, c } = await setup();
+    const peer = (await register(c, { name: "peer" })).session;
+    const m = (await mcp(c)).session;
+    writeSpawnRecord(spawnRecordPath(h?.dir ?? "", "codex@rc8-a"), {
+      name: "codex@rc8-a",
+      cli: "codex",
+      cwd: CWD,
+      spawnedBy: peer.id,
+      task: "Write the notes",
+      startedAt: new Date(h?.clock.ms ?? 0).toISOString(),
+    });
+    open(o, "thread-a");
+    await settled();
     const rows = await codexRows(c);
-    expect(rows.find((r) => r.nativeId === "thread-b")?.status).toBe("offline");
-    expect(rows.find((r) => r.id === m.id)?.status).not.toBe("offline");
+    const w = rows.find((r) => r.nativeId === "thread-a");
+    expect(w).toMatchObject({ name: "codex@rc8-a", spawned: true, startedBy: peer.id });
+    expect(w?.id).not.toBe(m.id);
+    expect(rows.some((r) => r.id === m.id)).toBe(false);
+    const inbox = await c.call("message.inbox", { sessionId: w?.id ?? "", unreadOnly: false });
+    expect(inbox.messages.map((x) => x.body)).toEqual([{ text: "Write the notes" }]);
   });
 
   it("brings an offline session back when its window is listed again", async () => {

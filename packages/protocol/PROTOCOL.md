@@ -385,11 +385,22 @@ so there is no `spawn.*` IPC method. They rely on two existing fields:
 - `session.register` `name` is how a spawned session gets the name chosen for it. A name that is
   taken is a `Conflict`, and the MCP server then registers again without a name.
 
-The spawner leaves `<data dir>/spawn/<name>.json` (`{ name, cli, spawnedBy?, pid, startedAt,
+The spawner leaves `<data dir>/spawn/<name>.json` (`{ name, cli, cwd, spawnedBy?, pid, startedAt,
 headless, acp?, sessionId?, agentPid? }`, mode 0600), where `pid` is the process the new CLI runs under: the terminal's runner, the
 headless CLI itself, or the ACP host. The new session's MCP server finds its record by looking for that pid among
 its own ancestors (`hostPids`), then registers with the record's `name` and, as `startedBy`, the record's `spawnedBy`. The record keeps
 the name `spawnedBy` on disk so that records of helpers still running read after an update.
+
+A Codex window that runs on Codex's shared app-server has its MCP server and hooks under that
+server, not under the window, so neither finds the record. The daemon matches it instead: a new
+window its observer reports in the record's `cwd`, of the record's `cli`, within 90 s of
+`startedAt`, while no online session has the record's `name`, is registered with that `name`,
+`spawned`, `startedBy` and the record's `task` as `firstTask`. With several such records in one
+folder the oldest is taken. Two windows opened in the same folder at the same moment, one by a spawn
+and one by a person, cannot be told apart.
+
+A window spawn that times out ends the runner's process tree. When the runner is already gone,
+nothing is ended and the error says so.
 
 `spawn_session` input: `{ cli: "claude"|"codex"|..., cwd?, name?, task?, headless?, mode?, allow? }` (`mode`: `visible`|`headless`|`acp`; `headless: true` is `mode: "headless"`; `allow` see 6.8). It returns
 text naming the new session once it has registered, or a tool error. `cwd` must be inside the user's

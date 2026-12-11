@@ -4,13 +4,30 @@
 // session of its own, keyed by its thread id, that Conveno can wake before its first prompt.
 
 import { existsSync } from "node:fs";
-import { baseName, detectRepo, generateSessionName, type OpenedThread } from "@conveno/core";
-import type { CliKind } from "@conveno/protocol";
+import {
+  activeSpawnRecords,
+  baseName,
+  ConvenoError,
+  detectRepo,
+  generateSessionName,
+  type OpenedThread,
+  PENDING_GRACE_MS,
+  type SpawnRecord,
+} from "@conveno/core";
+import { type CliKind, RpcErrorCode, SessionId } from "@conveno/protocol";
 import type { SessionRow } from "../store.js";
 import { merge } from "./binding.js";
 import type { Daemon } from "./context.js";
 import { emitSession } from "./events.js";
-import { depart, isRetired, namesTaken, register, samePath, windowGone } from "./sessions.js";
+import {
+  attachedOf,
+  depart,
+  isRetired,
+  namesTaken,
+  register,
+  samePath,
+  windowGone,
+} from "./sessions.js";
 import { daemonWake } from "./wake.js";
 
 const online = (r: SessionRow): boolean => r.status !== "offline";
@@ -76,10 +93,10 @@ export function windowClosed(daemon: Daemon, cli: CliKind, nativeId: string): vo
   const cwd = daemon.windows.get(nativeId)?.cwd;
   if (cwd === undefined || !daemon.windows.delete(nativeId)) return;
   for (const row of holders(daemon, cli, nativeId)) {
-    // A session an MCP process keeps alive stays as it is; one only the observer kept goes.
-    const mcp = daemon.attached.get(row.id);
-    if (mcp && mcp.size > 0) continue;
-    if (row.pid !== undefined && daemon.isAlive(row.pid)) continue;
+    // The MCP process attached to it is the server's, shared by the folder's windows, and
+    // outlives this one: its beats must not bring the window's session back.
+    const live = [...attachedOf(daemon, row)].some((pid) => daemon.isAlive(pid));
+    if (live) daemon.windowClosed.add(row.id);
     daemon.droppedThreads.add(nativeId);
     depart(daemon, row.id, "offline");
   }
@@ -114,9 +131,15 @@ async function settle(daemon: Daemon, cli: CliKind, cwd: string): Promise<void> 
   const revived = fresh.filter((id) => revive(daemon, cli, id));
   const left = fresh.filter((id) => !revived.includes(id));
   if (left.length === 0) return;
-  // Exactly one window and one MCP session in the folder: they are the same window.
+  // Exactly one window and one MCP session in the folder: they are the same window, unless the
+  // window is one a spawn opened.
   const mcp = unboundIn(daemon, cli, cwd);
-  if (left.length === 1 && mcp.length === 1 && unclaimedIn(daemon, cli, cwd).length === 1) {
+  if (
+    left.length === 1 &&
+    mcp.length === 1 &&
+    unclaimedIn(daemon, cli, cwd).length === 1 &&
+    spawnedWindow(daemon, cli, cwd) === undefined
+  ) {
     const row = mcp[0] as SessionRow;
     daemon.store.updateSession(row.id, { nativeId: left[0] as string });
     emitSession(daemon, row.id, "updated");
@@ -130,7 +153,7 @@ async function settle(daemon: Daemon, cli: CliKind, cwd: string): Promise<void> 
       const repo = found.root ? { root: found.root } : undefined;
       // It may have been claimed or closed while the folder was looked at.
       if (!daemon.windows.has(id) || holders(daemon, cli, id).length > 0) continue;
-      const { session } = register(daemon, { cli, cwd, spawned: false, acp: false }, repo);
+      const { session } = registerWindow(daemon, cli, cwd, repo);
       daemon.store.updateSession(session.id, { nativeId: id });
       emitSession(daemon, session.id, "updated");
       daemonWake(daemon, session.id);
@@ -140,14 +163,74 @@ async function settle(daemon: Daemon, cli: CliKind, cwd: string): Promise<void> 
   }
 }
 
+/**
+ * The spawn record of a window that `conveno spawn --window` or `spawn_session` opened in this
+ * folder and that has no session yet. Its CLI's MCP server and hooks run under the shared server,
+ * not under the window, so they cannot find the record by their ancestors; the folder and the
+ * time of the spawn can. With several, the oldest.
+ */
+function spawnedWindow(daemon: Daemon, cli: CliKind, cwd: string): SpawnRecord | undefined {
+  const dir = daemon.hostAt?.dataDir;
+  if (dir === undefined) return undefined;
+  const nowMs = daemon.now().getTime();
+  const named = new Set(
+    daemon.store
+      .allSessions()
+      .filter((r) => r.status !== "offline")
+      .map((r) => r.name),
+  );
+  return activeSpawnRecords(dir, daemon.isAlive, nowMs)
+    .filter(
+      (r) =>
+        r.cli === cli &&
+        !r.acp &&
+        r.cwd !== undefined &&
+        samePath(r.cwd, cwd, daemon.platform) &&
+        nowMs - Date.parse(r.startedAt) < PENDING_GRACE_MS &&
+        !named.has(r.name),
+    )
+    .sort((a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt))[0];
+}
+
+function registerWindow(
+  daemon: Daemon,
+  cli: CliKind,
+  cwd: string,
+  repo: { root: string } | undefined,
+) {
+  const base = { cli, cwd, spawned: false, acp: false };
+  const rec = spawnedWindow(daemon, cli, cwd);
+  if (!rec) return register(daemon, base, repo);
+  const startedBy = SessionId.safeParse(rec.spawnedBy);
+  try {
+    return register(
+      daemon,
+      {
+        ...base,
+        name: rec.name,
+        spawned: true,
+        ...(startedBy.success ? { startedBy: startedBy.data } : {}),
+        ...(rec.task !== undefined ? { firstTask: rec.task } : {}),
+      },
+      repo,
+    );
+  } catch (e) {
+    if (e instanceof ConvenoError && e.code === RpcErrorCode.Conflict) {
+      return register(daemon, base, repo);
+    }
+    throw e;
+  }
+}
+
 /** Bring back an offline session that held this window's conversation. */
 function revive(daemon: Daemon, cli: CliKind, nativeId: string): boolean {
   const row = daemon.store
     .allSessions()
     .find((r) => r.cli === cli && r.nativeId === nativeId && r.status === "offline");
-  if (!row || isRetired(row) || daemon.ended.has(row.id) || daemon.windowClosed.has(row.id)) {
-    return false;
-  }
+  if (!row || isRetired(row) || daemon.ended.has(row.id)) return false;
+  // Closed by the server unloading it is the same window listed again; closed for want of a
+  // window process is not.
+  if (daemon.windowClosed.has(row.id) && !daemon.droppedThreads.has(nativeId)) return false;
   const taken = daemon.store
     .allSessions()
     .some((r) => r.id !== row.id && online(r) && r.name === row.name);
