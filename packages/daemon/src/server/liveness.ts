@@ -228,6 +228,8 @@ export function sweep(daemon: Daemon, sweepMs = DEFAULT_SWEEP_MS): void {
     if (pids) for (const q of [...pids]) if (!daemon.isAlive(q)) pids.delete(q);
     clearStuckBusy(daemon, row, nowMs);
   }
+  daemon.usageStats.peakSessions = Math.max(daemon.usageStats.peakSessions, online);
+  if (appOpen(daemon)) daemon.usageStats.tui = true;
   stopOrphanedHelpers(daemon);
   void sweepWindows(daemon).catch((e) => daemon.log.error("window check failed", e));
   if (online > 0 || appOpen(daemon) || daemon.relay?.pairingActive()) {

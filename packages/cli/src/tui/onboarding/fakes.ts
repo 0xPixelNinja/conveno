@@ -49,6 +49,8 @@ export interface FakeDeps extends OnboardingDeps {
   calls: string[];
   /** What was saved for helper access, in order. */
   access: WorkerAccess[];
+  /** `notice`, `done:<result>:<clis>` as the setup reported them. */
+  usage: string[];
   /** How many times the probes were reset (a retry looks again). */
   resets: { count: number };
 }
@@ -57,6 +59,7 @@ export function fakeDeps(opts: FakeOptions = {}): FakeDeps {
   const calls: string[] = [];
   const access: WorkerAccess[] = [];
   const resets = { count: 0 };
+  const usage: string[] = [];
   const run = async (key: string, io: StepIo): Promise<StepResult> => {
     for (const l of opts.lines?.[key] ?? []) io.line(l);
     const r = opts.results?.[key];
@@ -67,6 +70,7 @@ export function fakeDeps(opts: FakeOptions = {}): FakeDeps {
     calls,
     access,
     resets,
+    usage,
     detect: async () => (opts.detect ? opts.detect() : (opts.tools ?? [tool("claude")])),
     install: async (cli, io) => {
       calls.push(`install:${cli}`);
@@ -104,6 +108,12 @@ export function fakeDeps(opts: FakeOptions = {}): FakeDeps {
     },
     resetProbes: () => {
       resets.count++;
+    },
+    noticeShown: () => {
+      usage.push("notice");
+    },
+    setupDone: (result, clis) => {
+      usage.push(`done:${result}:${clis.join(",")}`);
     },
     prepareWorkers: async (clis, io) => {
       if (!opts.workers) return true;

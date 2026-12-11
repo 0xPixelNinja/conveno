@@ -47,14 +47,26 @@ describe("connect", () => {
   it("sends hello with protocol version, kind and a nonce, never the token", async () => {
     const s = await setup();
     await client(s);
-    expect(s.hellos).toEqual([
-      {
-        protocolVersion: "conveno/1",
-        client: "cli",
-        nonce: expect.stringMatching(/^[0-9a-f]{64}$/),
-      },
-    ]);
+    expect(s.hellos).toHaveLength(1);
+    // usageOff depends on this machine's environment (CI turns usage data off): checked below.
+    const { usageOff: _off, ...hello } = s.hellos[0] as Record<string, unknown>;
+    expect(hello).toEqual({
+      protocolVersion: "conveno/1",
+      client: "cli",
+      nonce: expect.stringMatching(/^[0-9a-f]{64}$/),
+    });
     expect(s.raw.join("")).not.toContain(TOKEN);
+  });
+
+  it("tells the daemon when usage data is off in its environment", async () => {
+    vi.stubEnv("DO_NOT_TRACK", "1");
+    try {
+      const s = await setup();
+      await client(s);
+      expect((s.hellos[0] as Record<string, unknown>).usageOff).toBe(true);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("exposes the daemon's version from the handshake", async () => {

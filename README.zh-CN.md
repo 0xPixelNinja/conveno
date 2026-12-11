@@ -127,7 +127,7 @@ T3 Code 是一个在同一处运行多个代理的应用，每一个都要你自
 
 ## 隐私
 
-Conveno 没有遥测，也从不读取你的工具登录信息或 API 密钥。它每天会向 npm 查询一次最新版本号，设置 `CONVENO_NO_UPDATE_CHECK=1` 即可关闭。`conveno uninstall` 会停止服务，并移除 setup 添加到你的工具中的所有内容，之后再用 `npm uninstall -g @conveno/cli` 就能移除 Conveno 本身。要报告安全问题，请看 [SECURITY.md](SECURITY.md)。
+Conveno 从不读取你的工具登录信息或 API 密钥。它会发送少量匿名使用数据，设置 `DO_NOT_TRACK=1` 或 `CONVENO_TELEMETRY=0` 即可关闭（见[隐私政策](https://conveno.dev/privacy#usage-data)）。它每天会向 npm 查询一次最新版本号，设置 `CONVENO_NO_UPDATE_CHECK=1` 即可关闭。`conveno uninstall` 会停止服务，并移除 setup 添加到你的工具中的所有内容，之后再用 `npm uninstall -g @conveno/cli` 就能移除 Conveno 本身。要报告安全问题，请看 [SECURITY.md](SECURITY.md)。
 
 ## 状态
 

@@ -13,6 +13,7 @@ import {
   dataPaths,
   newAuthNonce,
   proofsMatch,
+  usageMode,
 } from "@conveno/core";
 import {
   type ClientKind,
@@ -433,6 +434,8 @@ async function handshake(
       protocolVersion: PROTOCOL_VERSION,
       client: kind,
       nonce,
+      // Tell the daemon when usage data is off here, whatever its own environment says.
+      ...(usageMode(process.env) === "off" ? { usageOff: true } : {}),
     })) as { proof: string; challenge: string; daemonVersion?: string; instance?: string };
     if (!proofsMatch(hello.proof, daemonProof(token, nonce))) {
       throw new ClientError(

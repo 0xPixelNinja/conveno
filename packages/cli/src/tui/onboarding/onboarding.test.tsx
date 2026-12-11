@@ -129,6 +129,19 @@ describe("happy path", () => {
     expect(t.done).toEqual(["home"]);
   });
 
+  it("shows the terms line at the end, records it and reports the result once", async () => {
+    const t = start({ tools: [tool("claude")] });
+    await toTools(t);
+    await next(t);
+    await through(t);
+    await t.see("Other computers");
+    await t.press(ENTER); // Maybe later
+    await t.see("Conveno is ready.");
+    expect(t.frame()).toContain("By using Conveno you agree to the Terms and Privacy");
+    expect(t.frame()).toContain("https://conveno.dev/terms and https://conveno.dev/privacy");
+    expect(t.deps.usage).toEqual(["notice", "done:ok:claude"]);
+  });
+
   it("three tools: no extra question, goes on to the work, and saves the tools", async () => {
     const t = start({ tools: [tool("claude"), tool("codex"), tool("grok")] });
     await toTools(t);

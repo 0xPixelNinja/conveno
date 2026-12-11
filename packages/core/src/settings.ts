@@ -57,6 +57,8 @@ export interface Settings {
    * you). `false` turns the check off. `CONVENO_NO_UPDATE_CHECK=1` does the same.
    */
   updateCheck?: boolean;
+  /** When the terms line (see usage.ts) was first shown, as an ISO date. Nothing is sent before. */
+  usageNoticeShown?: string;
 }
 
 export const WORKER_UNANSWERED = ["deny", "allow"] as const;
@@ -133,6 +135,7 @@ export function readSettings(path: string): Settings {
         ? { workerUnanswered: o.workerUnanswered as WorkerUnanswered }
         : {}),
       ...(typeof o.updateCheck === "boolean" ? { updateCheck: o.updateCheck } : {}),
+      ...(typeof o.usageNoticeShown === "string" ? { usageNoticeShown: o.usageNoticeShown } : {}),
       ...(Object.keys(parseWorkerModels(o.workerModels)).length > 0
         ? { workerModels: parseWorkerModels(o.workerModels) }
         : {}),

@@ -297,6 +297,7 @@ function hello(daemon: Daemon, conn: Conn, p: IpcParams<"hello">) {
   }
   conn.challenge = newAuthNonce();
   conn.client = p.client;
+  if (p.usageOff === true) daemon.usage?.optOut();
   return {
     protocolVersion: PROTOCOL_VERSION,
     daemonVersion: DAEMON_VERSION,

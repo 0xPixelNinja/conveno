@@ -54,6 +54,8 @@ const HelloParams = z.object({
   client: ClientKind,
   /** 32 random bytes, hex. The daemon proves it knows the token by signing this. */
   nonce: Hex32,
+  /** The client's own environment has usage data switched off. Absent from older clients. */
+  usageOff: z.boolean().optional(),
 });
 const HelloResult = z.object({
   protocolVersion: z.literal(PROTOCOL_VERSION),

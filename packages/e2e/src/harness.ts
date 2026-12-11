@@ -74,6 +74,8 @@ export async function makeEnv(): Promise<TestEnv> {
     CLAUDE_CODE_ENTRYPOINT: "",
     // Fake Claude windows must not share the conversation id of the session running the tests.
     CLAUDE_CODE_SESSION_ID: "",
+    // Real daemon and CLI processes: they must never send usage data.
+    CONVENO_TELEMETRY: "0",
   };
   const merged = { ...process.env, ...env } as Record<string, string>;
   return {

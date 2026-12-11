@@ -53,6 +53,12 @@ export function dataPaths(platform: string, dir: string) {
     account: p.join(dir, "account.json"),
     /** Choices the user made, such as whether ACP adapters may be fetched with npx. See settings.ts. */
     settings: p.join(dir, "settings.json"),
+    /** The random secret behind the monthly usage id, mode 0600. See usage.ts. */
+    usageId: p.join(dir, "usage-id"),
+    /** The daemon's counters for the daily usage event. Only the daemon writes it. */
+    usageState: p.join(dir, "usage-state.json"),
+    /** Which error events the CLI sent today. Only the CLI writes it. See usage.ts. */
+    usageErrors: p.join(dir, "usage-errors.json"),
     /** The last good copy of compat.json fetched from the public repo. See compat-source.ts. */
     compatCache: p.join(dir, "compat-cache.json"),
     /** The models and effort levels each CLI offered its last helper. See helper-models.ts. */

@@ -469,6 +469,8 @@ export function register(
     daemon.store.insertSession(r);
     return r;
   });
+  if (p.spawned) daemon.usageStats.spawned++;
+  daemon.usageStats.clis.add(p.cli);
   attachedOf(daemon, row);
   if (p.firstTask !== undefined && p.firstTask.trim() !== "")
     recordFirstTask(daemon, row, p.firstTask);

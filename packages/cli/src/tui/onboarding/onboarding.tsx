@@ -1,10 +1,12 @@
 // The onboarding screens (tui/DESIGN.md, "Onboarding"): each step is one centred card (kit/card.tsx)
 // with its question as the title, a list and/or text, and buttons at the bottom.
 // State lives in `state.ts`; every side effect goes through `OnboardingDeps`.
+import { NOTICE_INTRO, NOTICE_URLS } from "@conveno/core";
 import type { CliKind } from "@conveno/protocol";
 import { Box, Text } from "ink";
 import { type ReactNode, useEffect, useReducer, useRef, useState } from "react";
 import { ACCESS_TEXT, WORKER_ACCESS } from "../../helper-access.js";
+import type { SetupResult } from "../../usage.js";
 import {
   CardButtons,
   type CardFocus,
@@ -763,6 +765,8 @@ function FinishStep({
         for (const a of approvals) lines.push(...text(a));
       }
     }
+    // Shown once at the end of setup (see usage.ts in core). The links get their own rows.
+    lines.push(...blank(5), ...text(NOTICE_INTRO, "quiet"), ...text(NOTICE_URLS, "quiet"));
     return lines;
   };
   // The card alone: borders, the blank row under the title, a gap and the buttons, and the key bar.
@@ -863,6 +867,8 @@ export function Onboarding({
   depsRef.current = deps;
   const abort = useRef<AbortController | null>(null);
   const led = useRef(false);
+  const startedAt = useRef(Date.now());
+  const reported = useRef(false);
 
   useEffect(() => {
     live.current = true;
@@ -893,6 +899,10 @@ export function Onboarding({
           new Promise<boolean>((resolve) => setTimeout(() => resolve(false), stopWaitMs)),
         ]);
         if (!quick) unfinished = sRef.current.rows.find((r) => r.cli === run.cli)?.name;
+      }
+      if (!reported.current) {
+        reported.current = true;
+        depsRef.current.setupDone("cancelled", [], startedAt.current);
       }
       return stopLine(finished.current, unfinished);
     };
@@ -925,6 +935,28 @@ export function Onboarding({
     const tools = connectedRows(s).map((r) => r.cli);
     if (tools.length === 0) return;
     void depsRef.current.saveChoice(tools).catch(() => {});
+  }, [s]);
+
+  // The last screen shows the terms line and ends the setup: record both. Fire and forget.
+  useEffect(() => {
+    if (s.step !== "finish" || reported.current) return;
+    reported.current = true;
+    const setup = s.rows.filter((r) => r.state === "done" || r.state === "failed");
+    const done = setup.filter((r) => r.state === "done").length;
+    const result: SetupResult =
+      done === 0
+        ? setup.length > 0
+          ? "failed"
+          : "cancelled"
+        : done < setup.length
+          ? "partial"
+          : "ok";
+    depsRef.current.noticeShown();
+    depsRef.current.setupDone(
+      result,
+      connectedRows(s).map((r) => r.cli),
+      startedAt.current,
+    );
   }, [s]);
 
   // Look at every tool at once, so one that hangs costs one wait, not one for each question.

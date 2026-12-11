@@ -39,6 +39,7 @@ import {
   updatePlan,
 } from "../../installers.js";
 import { chosenTools, saveChoice } from "../../tools.js";
+import { noticeShownBySetup, reportSetupDone, type SetupResult } from "../../usage.js";
 import { applyFix, fixIdWith, planFix } from "../setup-data.js";
 import { TOOL_ORDER, toolName } from "./copy.js";
 
@@ -123,6 +124,10 @@ export interface OnboardingDeps {
   probe(clis: CliKind[], io: { signal?: AbortSignal }): Promise<void>;
   /** Forget what the probes found, so a retry looks again. */
   resetProbes(): void;
+  /** The last screen showed the terms line: record that, so usage data may be sent. Never throws. */
+  noticeShown(): void;
+  /** Setup ended. Anonymous usage data, fire and forget. Never throws. */
+  setupDone(result: SetupResult, clis: CliKind[], startedMs: number): void;
   /**
    * Get the helpers' adapters ready (see `acp-warm.ts`). `io.start` is called only when there is
    * something to download, which is when the row shows. Never rejects; resolves with whether
@@ -506,6 +511,8 @@ export function createOnboardingDeps(ctx: Ctx): OnboardingDeps {
       await Promise.allSettled(clis.map((c) => exec(processName(c), ["--version"])));
     },
     resetProbes: () => probes.reset(),
+    noticeShown: () => noticeShownBySetup(ctx),
+    setupDone: (result, clis, startedMs) => reportSetupDone(ctx, result, clis, startedMs),
     chosen: () => chosenTools(ctx),
     saveChoice: async (tools) => {
       saveChoice(ctx, tools);

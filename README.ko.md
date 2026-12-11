@@ -127,7 +127,7 @@ T3 Code는 여러 에이전트를 한곳에서 실행하는 앱이며, 각각을
 
 ## 개인정보
 
-Conveno에는 텔레메트리가 없으며, 도구의 로그인 정보나 API 키를 읽지 않습니다. 하루에 한 번 npm에 최신 버전 번호를 물어보며, `CONVENO_NO_UPDATE_CHECK=1`로 끌 수 있습니다. `conveno uninstall`은 서비스를 멈추고 설정이 도구에 추가한 것을 모두 제거합니다. 그다음 `npm uninstall -g @conveno/cli`로 Conveno 자체를 지울 수 있습니다. 보안 문제를 알리려면 [SECURITY.md](SECURITY.md)를 참고하세요.
+Conveno는 도구의 로그인 정보나 API 키를 읽지 않습니다. 익명 사용 데이터를 조금 보내며, `DO_NOT_TRACK=1` 또는 `CONVENO_TELEMETRY=0`으로 끌 수 있습니다([개인정보 처리방침](https://conveno.dev/privacy#usage-data)). 하루에 한 번 npm에 최신 버전 번호를 물어보며, `CONVENO_NO_UPDATE_CHECK=1`로 끌 수 있습니다. `conveno uninstall`은 서비스를 멈추고 설정이 도구에 추가한 것을 모두 제거합니다. 그다음 `npm uninstall -g @conveno/cli`로 Conveno 자체를 지울 수 있습니다. 보안 문제를 알리려면 [SECURITY.md](SECURITY.md)를 참고하세요.
 
 ## 상태
 
