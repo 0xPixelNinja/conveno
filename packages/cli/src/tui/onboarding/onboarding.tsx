@@ -765,13 +765,16 @@ function FinishStep({
         for (const a of approvals) lines.push(...text(a));
       }
     }
-    // Shown once at the end of setup (see usage.ts in core). The links get their own rows.
-    lines.push(...blank(5), ...text(NOTICE_INTRO, "quiet"), ...text(NOTICE_URLS, "quiet"));
     return lines;
   };
+  // Shown once at the end of setup (see usage.ts in core). It stays under the scrolling part, so
+  // it is on screen whatever the card holds; sending starts only once it was shown.
+  const notice = [...text(NOTICE_INTRO, "quiet"), ...text(NOTICE_URLS, "quiet")];
   // The card alone: borders, the blank row under the title, a gap and the buttons, and the key bar.
   // The dots and the header line give way before the words do.
-  const lines = [0, 1].map((l) => build(l)).find((l) => l.length + 2 + 3 + 1 <= rows) ?? build(1);
+  const lines =
+    [0, 1].map((l) => build(l)).find((l) => l.length + notice.length + 1 + 2 + 3 + 1 <= rows) ??
+    build(1);
 
   const items: ButtonDef[] = nothing
     ? [
@@ -792,20 +795,31 @@ function FinishStep({
       keys={buttonKeys(focus, items, {
         extra: [hint("q", "quit", "q", 2)],
       })}
-      need={lines.length + 2}
+      need={lines.length + notice.length + 3}
     >
-      <FinishBody lines={lines}>
+      <FinishBody lines={lines} notice={notice}>
         <CardButtons items={items} {...focus.buttons} />
       </FinishBody>
     </Page>
   );
 }
 
-function FinishBody({ lines, children }: { lines: ReactNode[]; children: ReactNode }) {
+function FinishBody({
+  lines,
+  notice,
+  children,
+}: {
+  lines: ReactNode[];
+  notice: ReactNode[];
+  children: ReactNode;
+}) {
   const room = useCardRoom();
+  const height = Math.max(1, Math.min(lines.length, room.height - 3 - notice.length));
   return (
     <>
-      <ScrollView lines={lines} height={Math.max(1, Math.min(lines.length, room.height - 2))} />
+      <ScrollView lines={lines} height={height} />
+      <Gap />
+      {notice}
       <Gap />
       {children}
     </>

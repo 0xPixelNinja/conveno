@@ -181,6 +181,12 @@ describe("debug mode", () => {
     expect(existsSync(join(dir, "usage-id"))).toBe(false);
   });
 
+  it("lists each tool once", async () => {
+    const t = setup({ CONVENO_TELEMETRY_DEBUG: "1" });
+    await createUsage(t.deps).send({ ...daily, clis: ["claude", "codex", "claude"] });
+    expect(JSON.parse(t.lines[0] as string).clis).toEqual(["claude", "codex"]);
+  });
+
   it("prints id none-yet when there is no id file, and the real id when there is", async () => {
     const t = setup({ CONVENO_TELEMETRY_DEBUG: "1" });
     await createUsage(t.deps).send(daily);
