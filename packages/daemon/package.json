@@ -1,6 +1,6 @@
 {
   "name": "@conveno/daemon",
-  "version": "0.2.6-rc.13",
+  "version": "0.2.6-rc.14",
   "private": true,
   "description": "convenod, the local Conveno daemon: IPC server, SQLite store and process management.",
   "license": "Apache-2.0",

@@ -1,6 +1,6 @@
 {
   "name": "@conveno/client",
-  "version": "0.2.6-rc.13",
+  "version": "0.2.6-rc.14",
   "private": true,
   "description": "Client that connects to the local Conveno daemon over its IPC socket.",
   "license": "Apache-2.0",
