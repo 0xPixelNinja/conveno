@@ -16,6 +16,7 @@ import {
   sessionState,
   sessionStatus,
   turnEndOf,
+  turnError,
 } from "./agent-host.js";
 
 const SID = "7e57295b-4def-4f92-9496-7e73d9fd77c9";
@@ -90,7 +91,12 @@ describe.skipIf(process.platform === "win32")("calls over the host's socket", ()
   let socket: string;
   let server: http2.Http2Server;
   let seen: { path: string; type: string | undefined; body: unknown }[];
-  let reply: (path: string) => { status: number; body: string; delayMs?: number };
+  let reply: (path: string) => {
+    status: number;
+    body: string;
+    delayMs?: number;
+    frames?: unknown[];
+  };
 
   beforeEach(async () => {
     dir = await mkdtemp(join(tmpdir(), "grok-ah-"));
@@ -104,12 +110,24 @@ describe.skipIf(process.platform === "win32")("calls over the host's socket", ()
         raw += c;
       });
       req.on("end", () => {
-        seen.push({
-          path: req.url ?? "",
-          type: req.headers["content-type"],
-          body: raw === "" ? undefined : JSON.parse(raw),
-        });
+        const type = req.headers["content-type"];
+        // A streaming call's body is one envelope: a flag byte and a length, then the JSON.
+        const json = type === "application/connect+json" ? raw.slice(5) : raw;
+        seen.push({ path: req.url ?? "", type, body: json === "" ? undefined : JSON.parse(json) });
         const r = reply(req.url ?? "");
+        if (r.frames) {
+          const frame = (flags: number, v: unknown) => {
+            const b = Buffer.from(JSON.stringify(v));
+            const head = Buffer.alloc(5);
+            head[0] = flags;
+            head.writeUInt32BE(b.length, 1);
+            return Buffer.concat([head, b]);
+          };
+          res.writeHead(200, { "content-type": "application/connect+json" });
+          for (const f of r.frames) res.write(frame(0, f));
+          // The host's attach stays open for new events: never end it here.
+          return;
+        }
         setTimeout(() => {
           res.writeHead(r.status, { "content-type": "application/json" });
           res.end(r.body);
@@ -314,6 +332,47 @@ describe.skipIf(process.platform === "win32")("calls over the host's socket", ()
       expect(await hostAnswer(socket, SID)).toBeUndefined();
       expect(await hostAnswer(socket, "../x")).toBeUndefined();
     });
+  });
+
+  it("reads why a woken turn failed from the host's record of the session", async () => {
+    const settled = (turnId: string, extra: Record<string, unknown>) => ({
+      eventId: turnId === "t2" ? "90" : "80",
+      turnSettled: { turnId, outcome: "AGENT_HOST_TURN_OUTCOME_FAILED", ...extra },
+    });
+    let frames: unknown[] = [];
+    reply = (path) =>
+      path.endsWith("/ListSessions")
+        ? {
+            status: 200,
+            body: JSON.stringify({ sessions: [{ sessionId: SID, lastEventId: "90" }] }),
+          }
+        : { status: 200, body: "", frames };
+    const failure = {
+      detail: "Private inference gateway rejected the credential (HTTP 401)",
+      error: {
+        title: "Inference gateway rejected the credential",
+        detail: "x".repeat(400),
+        httpStatus: 401,
+      },
+    };
+    frames = [settled("t1", { detail: "older" }), settled("t2", failure)];
+    expect(await turnError(socket, SID, "t2")).toBe(failure.detail);
+    expect(seen.at(-1)).toEqual({
+      path: "/agent.v1.AgentHostService/AttachSession",
+      type: "application/connect+json",
+      body: { sessionId: SID, lastEventId: "26" },
+    });
+    frames = [settled("t2", { detail: "y".repeat(300), error: failure.error })];
+    expect(await turnError(socket, SID, "t2")).toBe(failure.error.title);
+    frames = [settled("t2", { error: { httpStatus: 402 } })];
+    expect(await turnError(socket, SID)).toBe("Grok's model endpoint refused the request (402)");
+    frames = [
+      {
+        eventId: "90",
+        turnSettled: { turnId: "t2", outcome: "AGENT_HOST_TURN_OUTCOME_COMPLETED" },
+      },
+    ];
+    expect(await turnError(socket, SID, "t2")).toBeUndefined();
   });
 
   it("reports a refusal, an answer that is not JSON and a call that hangs", async () => {

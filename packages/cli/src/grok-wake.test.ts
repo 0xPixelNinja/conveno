@@ -301,8 +301,9 @@ describe("runGrokWake: waking a window", () => {
         sent.push(text);
         return { turnId: "turn-9", deliveredAs: "QUEUE" };
       },
-      turnError: async (_home, _id, prompt) =>
-        prompt !== undefined && sent.includes(prompt) ? "You've hit your usage limit" : undefined,
+      turnEnd: async () => "failed",
+      turnError: async (_socket, _id, turnId) =>
+        turnId === "turn-9" ? "You've hit your usage limit" : undefined,
     });
     try {
       await vi.waitFor(async () => expect(await tier(t)).toBe("live"), { timeout: 5_000 });

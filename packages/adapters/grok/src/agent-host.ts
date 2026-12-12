@@ -170,6 +170,19 @@ export function call(
   });
 }
 
+/** The session's `ListSessions` row, or undefined when the host does not list it. */
+async function sessionRow(
+  socket: string,
+  sessionId: string,
+  timeoutMs?: number,
+): Promise<Record<string, unknown> | undefined> {
+  const r = await call(socket, "ListSessions", { allWorkspaces: true, sessionId }, timeoutMs);
+  return (Array.isArray(r.sessions) ? r.sessions : []).find(
+    (s): s is Record<string, unknown> =>
+      s !== null && typeof s === "object" && (s as Record<string, unknown>).sessionId === sessionId,
+  );
+}
+
 /**
  * The model the session's window uses, from its `ListSessions` row: `requestedModel` and `modelId`.
  * Empty when the host names none or cannot be asked.
@@ -180,13 +193,7 @@ async function sessionModel(
   timeoutMs?: number,
 ): Promise<Record<string, unknown>> {
   try {
-    const r = await call(socket, "ListSessions", { allWorkspaces: true, sessionId }, timeoutMs);
-    const row = (Array.isArray(r.sessions) ? r.sessions : []).find(
-      (s): s is Record<string, unknown> =>
-        s !== null &&
-        typeof s === "object" &&
-        (s as Record<string, unknown>).sessionId === sessionId,
-    );
+    const row = await sessionRow(socket, sessionId, timeoutMs);
     const requested = row?.requestedModel;
     return {
       ...(typeof row?.modelId === "string" && row.modelId !== "" ? { modelId: row.modelId } : {}),
@@ -266,12 +273,7 @@ export async function sessionState(
   sessionId: string,
   timeoutMs?: number,
 ): Promise<HostState> {
-  const r = await call(socket, "ListSessions", { allWorkspaces: true, sessionId }, timeoutMs);
-  const list = Array.isArray(r.sessions) ? r.sessions : [];
-  const row = list.find(
-    (s): s is Record<string, unknown> =>
-      s !== null && typeof s === "object" && (s as Record<string, unknown>).sessionId === sessionId,
-  );
+  const row = await sessionRow(socket, sessionId, timeoutMs);
   if (!row) return { status: "missing" };
   const lastTurn = turnEndOf(row);
   return {
@@ -287,6 +289,130 @@ export async function sessionStatus(
   timeoutMs?: number,
 ): Promise<HostStatus> {
   return (await sessionState(socket, sessionId, timeoutMs)).status;
+}
+
+/**
+ * One server-streaming Connect call (enveloped JSON) on the host's socket. Each message goes to
+ * `take` until it returns true; then, at the stream's end or after `timeoutMs`, this resolves.
+ * Throws `AgentHostError` when the host refuses the call or the socket does not answer.
+ */
+function stream(
+  socket: string,
+  method: string,
+  body: Record<string, unknown>,
+  take: (message: Record<string, unknown>) => boolean,
+  timeoutMs: number,
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const session = http2.connect("http://localhost", {
+      createConnection: () => createConnection(socket),
+    });
+    const finish = (err?: AgentHostError) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      session.destroy();
+      if (err) reject(err);
+      else resolve();
+    };
+    const timer = setTimeout(() => finish(), timeoutMs);
+    session.on("error", (e) => finish(new AgentHostError("unreachable", e.message)));
+    session.on("close", () => finish());
+    const req = session.request({
+      ":method": "POST",
+      ":path": `${SERVICE}${method}`,
+      "content-type": "application/connect+json",
+    });
+    let buf = Buffer.alloc(0);
+    req.on("response", (h) => {
+      if (Number(h[":status"]) !== 200) {
+        finish(new AgentHostError("rejected", `${method} was refused (${h[":status"]})`));
+      }
+    });
+    req.on("data", (chunk: Buffer) => {
+      buf = Buffer.concat([buf, chunk]);
+      while (!settled && buf.length >= 5) {
+        const size = buf.readUInt32BE(1);
+        if (buf.length < 5 + size) return;
+        const end = (buf[0] ?? 0) & 2;
+        let message: unknown;
+        try {
+          message = JSON.parse(buf.subarray(5, 5 + size).toString("utf8"));
+        } catch {
+          return finish(
+            new AgentHostError("rejected", `${method} answered something else than JSON`),
+          );
+        }
+        buf = buf.subarray(5 + size);
+        const obj =
+          message !== null && typeof message === "object"
+            ? (message as Record<string, unknown>)
+            : {};
+        if (end) {
+          return finish(
+            obj.error === undefined
+              ? undefined
+              : new AgentHostError("rejected", `${method} was refused`),
+          );
+        }
+        if (take(obj)) return finish();
+      }
+    });
+    req.on("error", (e) => finish(new AgentHostError("unreachable", e.message)));
+    req.on("end", () => finish());
+    const json = Buffer.from(JSON.stringify(body));
+    const head = Buffer.alloc(5);
+    head.writeUInt32BE(json.length, 1);
+    req.end(Buffer.concat([head, json]));
+  });
+}
+
+/** How many of the session's newest events are read to find how a turn ended. */
+const EVENTS_LOOKED_AT = 64;
+/** How long reading them may take. */
+const EVENTS_TIMEOUT_MS = 3_000;
+
+/**
+ * Why the turn `turnId` (else the session's last turn) failed, in Grok's own words: the `detail`
+ * or the error's `title` of its `turnSettled` event, which `AttachSession` replays from the
+ * host's record. Neither the transcript nor `ListSessions` has it (Grok 2.0.15). The attach names
+ * no client, so the host routes nothing to this reader. A failure Grok gives no short text for
+ * says the endpoint's HTTP status. Undefined when the turn did not fail.
+ */
+export async function turnError(
+  socket: string,
+  sessionId: string,
+  turnId?: string,
+): Promise<string | undefined> {
+  if (!SAFE_ID.test(sessionId)) return undefined;
+  const last = Number((await sessionRow(socket, sessionId))?.lastEventId);
+  if (!Number.isSafeInteger(last) || last <= 0) return undefined;
+  let settled: Record<string, unknown> | undefined;
+  const from = String(Math.max(0, last - EVENTS_LOOKED_AT));
+  await stream(
+    socket,
+    "AttachSession",
+    { sessionId, lastEventId: from },
+    (event) => {
+      const s = event.turnSettled;
+      if (s !== null && typeof s === "object") {
+        const row = s as Record<string, unknown>;
+        if (turnId === undefined || row.turnId === turnId) settled = row;
+      }
+      return (turnId !== undefined && settled !== undefined) || Number(event.eventId) >= last;
+    },
+    EVENTS_TIMEOUT_MS,
+  );
+  if (!settled || !enumIs(settled.outcome, "FAILED", 3)) return undefined;
+  const error = (settled.error ?? {}) as { title?: unknown; httpStatus?: unknown };
+  const own = [settled.detail, error.title].find(
+    (v): v is string => typeof v === "string" && v.trim() !== "" && v.length <= 200,
+  );
+  if (own !== undefined) return own.trim();
+  return typeof error.httpStatus === "number"
+    ? `Grok's model endpoint refused the request (${error.httpStatus})`
+    : undefined;
 }
 
 /* ---------- the answer, from the host itself ---------- */
@@ -462,26 +588,10 @@ async function transcriptFile(grokHome: string, sessionId: string): Promise<stri
   return undefined;
 }
 
-/** One prompt of a transcript: the last assistant text after it, and the error its turn ended with. */
+/** One prompt of a transcript and the last assistant text after it. */
 interface TranscriptTurn {
   asked: boolean;
   answer: string;
-  error?: string;
-}
-
-/**
- * A failed turn's end in the transcript: `status:"error"` with Grok's error text (seen in Grok's
- * code, not yet in a real file).
- */
-function lineError(row: unknown): string | undefined {
-  if (row === null || typeof row !== "object") return undefined;
-  const r = row as { status?: unknown; detail?: unknown; error?: unknown };
-  if (r.status !== "error") return undefined;
-  // Which field holds the text is not confirmed: `detail` first, then a plain `error`.
-  const text = [r.detail, r.error].find(
-    (v): v is string => typeof v === "string" && v.trim() !== "",
-  );
-  return text?.trim();
 }
 
 /**
@@ -515,12 +625,7 @@ async function transcriptTurn(
         } catch {
           continue;
         }
-        const error = lineError(parsed);
         const turn = turns.at(-1);
-        if (error !== undefined) {
-          if (turn) turn.error = error;
-          continue;
-        }
         const row = lineText(parsed);
         if (!row) continue;
         if (row.role === "user" && row.hasText) {
@@ -556,13 +661,4 @@ export async function lastAnswer(
 ): Promise<string | undefined> {
   const text = (await transcriptTurn(grokHome, sessionId, prompt))?.answer.trim() ?? "";
   return text === "" ? undefined : text;
-}
-
-/** Grok's error text for the turn of `prompt` (else the last turn), when that turn failed. */
-export async function turnError(
-  grokHome: string,
-  sessionId: string,
-  prompt?: string,
-): Promise<string | undefined> {
-  return (await transcriptTurn(grokHome, sessionId, prompt))?.error;
 }

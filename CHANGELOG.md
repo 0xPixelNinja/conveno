@@ -10,6 +10,9 @@
 ### Fixed
 
 - When Conveno wakes a Grok window and the turn fails, the sender now gets a failed note with Grok's own error text, such as a usage limit. Before, the sender heard nothing.
+- On Windows, the Grok listener no longer dies a few seconds after the window opens. Grok ended it with the session start hook, which then showed as timed out in the window.
+- A failed woken Grok turn now says why, in Grok's own words. Before, the reason was lost.
+- When a message you send wakes a turn that fails, the message now shows "Couldn't deliver" with the reason, in the app and in `conveno`.
 
 ## 0.2.6-rc.13 (2026-12-12)
 

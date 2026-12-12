@@ -162,7 +162,7 @@ export interface HookContext {
    * terminal). For a hook that must leave something running, such as Grok's window listener. Unset
    * when the runner cannot (tests).
    */
-  startBackground?: (args: string[]) => void;
+  startBackground?: (args: string[]) => void | Promise<void>;
 }
 
 /**

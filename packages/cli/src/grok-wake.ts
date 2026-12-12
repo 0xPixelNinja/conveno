@@ -79,8 +79,8 @@ export interface HostApi {
     sessionId: string,
     prompt?: string,
   ): Promise<string | undefined>;
-  /** Grok's error text for the turn of `prompt`, when it failed. */
-  turnError(grokHome: string, sessionId: string, prompt?: string): Promise<string | undefined>;
+  /** Grok's reason the turn `turnId` failed. */
+  turnError(socket: string, sessionId: string, turnId?: string): Promise<string | undefined>;
 }
 
 const REAL_HOST: HostApi = {
@@ -361,21 +361,18 @@ async function listen(a: ListenArgs): Promise<Ended> {
           }> => {
             // A host that does not say how the turn ended is taken as finished: the daemon then
             // says that Conveno could not read the answer.
-            let outcome = await host
+            const outcome = await host
               .turnEnd(lease.socket, conversation)
               .catch(() => undefined)
               .then((o) => o ?? ("completed" as const));
-            let text: string | undefined;
-            let error: string | undefined;
+            // A failed turn's answer is Grok's reason, which the sender needs to see.
+            const error =
+              outcome === "failed"
+                ? await host.turnError(lease.socket, conversation, turnId).catch(() => undefined)
+                : undefined;
+            let text = error;
             for (let i = 0; i < ANSWER_TRIES && text === undefined && !signal.aborted; i++) {
               if (i > 0) await sleep(deps.answerWaitMs ?? ANSWER_WAIT_MS);
-              // A failed turn's answer is Grok's error text, which the sender needs to see.
-              error = await host.turnError(grokHome, conversation, sentText).catch(() => undefined);
-              if (error !== undefined) {
-                if (outcome === "completed") outcome = "failed";
-                text = error;
-                break;
-              }
               text = await host
                 .lastAnswer(lease.socket, grokHome, conversation, sentText)
                 .catch(() => undefined);

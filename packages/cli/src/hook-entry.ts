@@ -5,7 +5,7 @@
 
 import { spawn } from "node:child_process";
 import { homedir } from "node:os";
-import { connect } from "@conveno/client";
+import { connect, startViaWmi } from "@conveno/client";
 import { dataDir, hookLogPath, readAncestry } from "@conveno/core";
 import { adapterList } from "./adapters.js";
 import { type HookCtx, runHook } from "./hook.js";
@@ -35,12 +35,18 @@ function isProcessAlive(pid: number): boolean {
 
 /**
  * Runs this same conveno with `args`, detached: its own session, no terminal, outliving the hook
- * (a hook runner ends the hook's process group at its time limit). Nothing is awaited or logged.
+ * (a hook runner ends the hook's process group at its time limit). On Windows a hook runner ends
+ * the hook's job object instead, so WMI starts it outside any job; a plain detached start is the
+ * fallback. Nothing is logged.
  */
-function startBackground(args: string[]): void {
+async function startBackground(args: string[]): Promise<void> {
   const entry = process.argv[1];
   if (!entry) return;
-  const child = spawn(process.execPath, [entry, ...args], {
+  const node = process.execPath;
+  if (process.platform === "win32") {
+    if (await startViaWmi({ node, entry, args, env: process.env, cwd: process.cwd() })) return;
+  }
+  const child = spawn(node, [entry, ...args], {
     detached: true,
     stdio: "ignore",
     windowsHide: true,

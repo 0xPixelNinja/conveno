@@ -236,9 +236,8 @@ export function turnEnd(
     if (cleared) emitSession(daemon, row.id, "updated");
   }
   keepAnswer(daemon, row, p);
-  const woken = [...(daemon.woken.get(p.sessionId) ?? [])];
+  postFailedWake(daemon, row, p, [...(daemon.woken.get(p.sessionId) ?? [])]);
   const d = endTurn(daemon, row, p, () => postFinished(daemon, row, p));
-  postFailedWake(daemon, row, p, woken);
   stopOrphanedHelpers(daemon);
   return d;
 }
