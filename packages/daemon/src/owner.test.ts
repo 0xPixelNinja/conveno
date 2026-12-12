@@ -231,8 +231,6 @@ describe("message.recent", () => {
     const b = await peer("beta");
     await a.c.call("message.send", { sessionId: a.id, to: "beta", ...text("first\nsecond line") });
     await b.c.call("message.send", { sessionId: b.id, to: "alpha", ...text("a\u001b[31mred\tok") });
-    // Not between sessions: the owner's message.
-    await app.call("owner.send", { to: "alpha", text: "from you" });
     const { messages } = await app.call("message.recent", {});
     expect(messages.map((m) => [m.fromName, m.toName, m.text])).toEqual([
       ["alpha", "beta", "first"],
@@ -241,6 +239,16 @@ describe("message.recent", () => {
     expect(messages[0]).toMatchObject({ from: a.id, to: b.id, fromCli: "claude", toCli: "claude" });
     const last = await app.call("message.recent", { limit: 1 });
     expect(last.messages.map((m) => m.text)).toEqual(["a [31mred ok"]);
+  });
+
+  it("lists what the person sent, so their sends are not missing from the activity after reopening", async () => {
+    const app = await h.authed("cli");
+    await peer("alpha");
+    await app.call("owner.send", { to: "alpha", text: "from you" });
+    const { messages } = await app.call("message.recent", {});
+    expect(messages.map((m) => [m.fromName, m.toName, m.text])).toEqual([
+      ["you", "alpha", "from you"],
+    ]);
   });
 
   it("cuts a long text and uses a handoff's goal", async () => {

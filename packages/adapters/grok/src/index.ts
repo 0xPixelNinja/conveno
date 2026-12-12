@@ -58,7 +58,7 @@ import {
 export * from "./agent-host.js";
 
 /** The hidden command the SessionStart hook starts in the background (Grok 2's window listener). */
-export const WAKE_SUBCOMMAND = "grok-wake";
+const WAKE_SUBCOMMAND = "grok-wake";
 
 /** `$GROK_HOME`, else `~/.grok` (`%USERPROFILE%\.grok` on Windows). */
 const grokDir = (env: Pick<AdapterEnv, "home" | "env">): string =>
@@ -770,7 +770,7 @@ const ANSWER_TAIL_BYTES = 2 * 1024 * 1024;
  * The agent's last answer in full, from the session's `updates.jsonl` (17-sessions.md): the
  * `agent_message_chunk` text after the last tool call or prompt. Null when it cannot be read.
  */
-export async function answerFromUpdates(path: unknown): Promise<string | null> {
+async function answerFromUpdates(path: unknown): Promise<string | null> {
   if (typeof path !== "string" || path === "") return null;
   try {
     const file = await open(path, "r");

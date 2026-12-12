@@ -216,7 +216,7 @@ async function detect(env: AdapterEnv): Promise<Detection> {
  * 2.4.6. An older OpenCode gets the server plugin only. `compat.json` is left alone: 2.2.1 is
  * still the minimum for everything else.
  */
-export const WAKE_HOME_VERSION: readonly [number, number, number] = [2, 4, 5];
+const WAKE_HOME_VERSION: readonly [number, number, number] = [2, 4, 5];
 
 /** `<config dir>/plugins/`, the global plugin folder OpenCode loads. */
 const pluginsDir = (env: AdapterEnv): string => join(configDir(env), "plugins");
