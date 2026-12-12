@@ -1,14 +1,26 @@
 # Changelog
 
-## Unreleased
+## 0.2.7-rc.1 (2026-12-12)
 
 ### Changed
 
+- Linking computers is simpler. Sign in on the new computer, then say yes on a computer you already use: both show the same 8-digit number, and you press Yes on both. No codes to type and no "who goes first". Your first computer needs no linking at all.
+- A link request shows on top of any screen in Conveno, or as a system notification when Conveno is closed.
+- You can also approve a new computer on the web with a passkey you set up once from a linked computer. It is less secure, so your other computers tell you and wait an hour before sharing with it, unless you choose Keep it.
+- After three refusals within an hour, a computer stops showing new requests for an hour and tells you once.
+- Computers can rename themselves at any time, also after linking.
+- `conveno devices link` and `conveno devices approve` replace `pair` and `join`. `conveno devices requests` lists waiting requests.
+- Every computer needs Conveno 0.2.7 to link.
 - The background service no longer stops by itself after 10 minutes without a session. It keeps running, so linked computers stay reachable.
 - `conveno setup` and `conveno daemon start` now set the service to start when you log in (a systemd user unit on Linux, a LaunchAgent on macOS, a Run entry on Windows). On Linux and macOS it also starts again after a crash. `conveno daemon stop` keeps it stopped until your next login, and `conveno uninstall` removes the login start.
 - A linked computer whose person signed out now shows as signed out, quietly, in Other computers and `conveno devices`, instead of offline. It stays in the list until you remove it.
 - New command: `conveno update`. It does what `u` does in the app and prints the result.
 - If the update cannot replace files that are in use on Windows, it now says to close your AI tools and try again.
+
+### Fixed
+
+- The header no longer says other computers are connected when none is linked.
+- Activity shows your own sends again after reopening Conveno.
 
 ## 0.2.6 (2026-12-12)
 
