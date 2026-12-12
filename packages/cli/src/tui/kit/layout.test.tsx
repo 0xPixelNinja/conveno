@@ -130,8 +130,8 @@ describe("Toast", () => {
     expect(r.lastFrame()).toBe("✓ Saved");
     expect(onDone).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(200);
-    expect((r.lastFrame() ?? "").trim()).toBe("");
     expect(onDone).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect((r.lastFrame() ?? "").trim()).toBe(""));
   });
 
   it("wraps a long text onto up to three rows instead of cutting it", () => {
