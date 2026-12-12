@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- A Grok window that has not run a turn yet is no longer woken. Its messages wait until the first prompt typed there. Before, the woken turn could fail with Grok's "Model unavailable" error.
+
 ## 0.2.6-rc.15 (2026-12-12)
 
 ### Fixed

@@ -5,6 +5,7 @@ import {
   AgentHostError,
   agentHostSupported,
   type HostTurnEnd,
+  hasModel,
   hostAnswer,
   type Lease,
   lastAnswer,
@@ -67,6 +68,7 @@ export interface HostApi {
   readLease: typeof readLease;
   sendMessage: typeof sendMessage;
   sessionStatus: typeof sessionStatus;
+  hasModel: typeof hasModel;
   /** How the host says the last turn ended. */
   turnEnd(socket: string, sessionId: string): Promise<HostTurnEnd | undefined>;
   /**
@@ -87,6 +89,7 @@ const REAL_HOST: HostApi = {
   readLease,
   sendMessage,
   sessionStatus,
+  hasModel,
   turnEnd: async (socket, id) => (await sessionState(socket, id)).lastTurn,
   lastAnswer: async (socket, grokHome, id, prompt) =>
     (await hostAnswer(socket, id, prompt).catch(() => undefined)) ??
@@ -352,6 +355,11 @@ async function listen(a: ListenArgs): Promise<Ended> {
       }
       if (!session) {
         if (Date.now() - looking > findMs) return "no-session";
+        await sleep(pollMs);
+        continue;
+      }
+      // A window that never ran a turn waits for its first one: messages wait in the inbox.
+      if (!(await host.hasModel(lease.socket, conversation).catch(() => false))) {
         await sleep(pollMs);
         continue;
       }

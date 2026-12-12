@@ -25,6 +25,7 @@ const lease = (): Lease => ({ windowPid: process.pid, socket: SOCKET });
 const host = (over: Partial<HostApi> = {}): Partial<HostApi> => ({
   readLease: async () => lease(),
   sessionStatus: async () => "idle",
+  hasModel: async () => true,
   sendMessage: async () => ({ turnId: "t1" }),
   turnEnd: async () => undefined,
   lastAnswer: async () => undefined,
@@ -304,6 +305,28 @@ describe("runGrokWake: waking a window", () => {
         await t.close();
       }
     });
+  });
+
+  it("a fresh Grok window is woken only after its first turn", async () => {
+    const sent: string[] = [];
+    let firstTurnDone = false;
+    const t = await setup({
+      hasModel: async () => firstTurnDone,
+      sendMessage: async (_s, _id, text) => {
+        sent.push(text);
+        return { turnId: "t1" };
+      },
+    });
+    try {
+      await say(t, "rename the migration");
+      await new Promise((r) => setTimeout(r, 80));
+      expect(sent).toHaveLength(0);
+      expect(await tier(t)).not.toBe("live");
+      firstTurnDone = true;
+      await vi.waitFor(() => expect(sent).toHaveLength(1), { timeout: 5_000 });
+    } finally {
+      await t.close();
+    }
   });
 
   it("a woken Grok turn that fails tells the sender why", async () => {

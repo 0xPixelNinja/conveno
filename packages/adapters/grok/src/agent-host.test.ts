@@ -178,31 +178,6 @@ describe.skipIf(process.platform === "win32")("calls over the host's socket", ()
     expect(seen[1]?.body).not.toHaveProperty("clientInstanceId");
   });
 
-  it("a woken turn in a fresh Grok window uses the window's model", async () => {
-    reply = (path) => {
-      if (path.endsWith("/ListSessions")) {
-        return { status: 200, body: JSON.stringify({ sessions: [{ sessionId: SID }] }) };
-      }
-      if (path.endsWith("/ListModels")) {
-        return {
-          status: 200,
-          body: JSON.stringify({
-            models: [{ modelId: "default" }, { modelId: "grok-4.7" }],
-            defaultModelId: "grok-4.7",
-          }),
-        };
-      }
-      return { status: 200, body: '{"turnId":"t1"}' };
-    };
-    await sendMessage(socket, SID, "hi");
-    expect(seen.map((s) => s.path.split("/").pop())).toEqual([
-      "ListSessions",
-      "ListModels",
-      "SendMessage",
-    ]);
-    expect(seen[2]?.body).toEqual({ sessionId: SID, text: "hi", modelId: "grok-4.7" });
-  });
-
   it("maps the host's session status to idle, busy or missing", async () => {
     const row = (status: string) =>
       JSON.stringify({
