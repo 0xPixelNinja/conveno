@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.6 (2026-12-12)
+
+The stable release of the 0.2.6 test builds (rc.1 to rc.17, below). In short:
+
+- Every session is equal: no lead. Helpers ask you, not another session, when they need a permission or an answer, and you can answer from Conveno's screen.
+- Messages show what happened to them: delivered, read, waiting, couldn't deliver, or its turn failed with the reason.
+- Grok and Antigravity windows wake by themselves on Windows, macOS and Linux, after their first message.
+- Clearer screens: no odd line breaks at normal window sizes, plainer linking steps, and a terms notice that fits.
+- Pressing `u` installs exactly the new version and restarts the background service on it.
+- Linked computers: up to 64 on Pro, with daily message limits that keep the relay fair.
+
 ## 0.2.6-rc.17 (2026-12-12)
 
 ### Fixed
