@@ -133,7 +133,7 @@ function keySchedule(mode: HpkeMode, sharedSecret: Uint8Array, info: Uint8Array)
 }
 
 /** An HPKE encryption context (RFC 9180 section 5.2). Sequence numbers start at 0. */
-export class HpkeContext {
+class HpkeContext {
   private seq = 0;
 
   constructor(

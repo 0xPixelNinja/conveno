@@ -338,7 +338,7 @@ function agentApiEnv(w: RelayWindow): NodeJS.ProcessEnv {
  * log names for that agy process, when `agentapi get-conversation-metadata` knows the
  * conversation there with that token. Undefined otherwise.
  */
-export async function findLsAddress(
+async function findLsAddress(
   io: AgentApiIo,
   exe: string,
   conversationId: string,
@@ -359,7 +359,7 @@ export async function findLsAddress(
  * folder while a window has the conversation open, and unlocks it at once on /clear or /resume,
  * before any hook runs (agy 1.5.29). Undefined when it cannot tell.
  */
-export async function conversationShown(
+async function conversationShown(
   appDataDir: string,
   conversationId: string,
   platform: NodeJS.Platform,
@@ -594,7 +594,7 @@ export const agyRelayHost: DaemonWakeHost = {
 };
 
 /** Hand the window to the daemon. False when it cannot take it: none runs, or it is older. */
-export const handOver: HandOver = async (ctx, w) => {
+const handOver: HandOver = async (ctx, w) => {
   let c: ConvenoClient | undefined;
   try {
     c = await ctx.connect(connectOpts(ctx, false));
@@ -624,7 +624,7 @@ const CHILD_AGY_PID = "CONVENO_AGY_PID";
  * command's job object when the command ends and allows no breakaway, so WMI starts it (a process
  * WMI creates is in no job); the environment goes to PowerShell over stdin.
  */
-export const detach: Detach = async (ctx, agyPid) => {
+const detach: Detach = async (ctx, agyPid) => {
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(process.env)) if (v !== undefined) env[k] = v;
   env[CHILD] = "1";

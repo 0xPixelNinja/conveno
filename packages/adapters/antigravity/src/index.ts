@@ -60,17 +60,17 @@ type HookEvent = (typeof HOOK_EVENTS)[number];
  * holds matcher groups (`[{ "matcher": ..., "hooks": [handler] }]`): agy ignores a flat handler
  * under them (checked live, agy 1.5.25).
  */
-export const TOOL_HOOK_EVENTS = ["PreToolUse", "PostToolUse"] as const;
+const TOOL_HOOK_EVENTS = ["PreToolUse", "PostToolUse"] as const;
 type ToolHookEvent = (typeof TOOL_HOOK_EVENTS)[number];
 const ALL_HOOK_EVENTS = [...HOOK_EVENTS, ...TOOL_HOOK_EVENTS] as const;
 /** The tool the tool hooks are for. */
 export const QUESTION_TOOL = "ask_question";
 /** Seconds. `PreToolUse` may wait for an answer from Conveno's screen, so it gets more time. */
-export const QUESTION_HOOK_TIMEOUT_SECONDS = 150;
+const QUESTION_HOOK_TIMEOUT_SECONDS = 150;
 /** The hook's own budget (ms): under the 150 s above, so the process ends by itself. */
 const QUESTION_HOOK_BUDGET_MS = 140_000;
 /** How long a helper's question waits for an answer from Conveno's screen (ms). */
-export const QUESTION_WAIT_MS = 120_000;
+const QUESTION_WAIT_MS = 120_000;
 /** The id of the need a question sets on the session. */
 const QUESTION_NEED = "agy-question";
 /**

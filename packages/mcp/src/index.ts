@@ -163,7 +163,7 @@ export interface ClaudeInboxOptions {
  * that never starts means it holds the message (an inbound `hold`, perhaps from a `--settings` flag
  * Conveno cannot see).
  */
-export const INBOX_TURN_WAIT_MS = 20_000;
+const INBOX_TURN_WAIT_MS = 20_000;
 
 /** Poll `check` until it is true (resolves true) or `signal` fires (false). */
 function waitUntil(check: () => boolean, signal: AbortSignal, everyMs: number): Promise<boolean> {
