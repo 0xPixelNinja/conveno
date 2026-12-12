@@ -27,6 +27,7 @@ import {
 import type { EventPayload, Session, SessionId } from "@conveno/protocol";
 import { openInBrowser } from "../account.js";
 import { type Ctx, connectOpts } from "../ctx.js";
+import { stopDaemonIfRunning } from "../daemon.js";
 import { tilde } from "../fmt.js";
 import { readWorkerAccess, saveWorkerAccess } from "../helper-access.js";
 import { realInstallDeps } from "../installers.js";
@@ -463,14 +464,30 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
       return { current: VERSION, ...(latest ? { latest } : {}) };
     },
     async installUpdate(onLine) {
-      const out = await runUpdate({
-        scriptPath: realScript(),
-        install: realInstallDeps(),
-        onLine: onLine ?? (() => undefined),
-      });
-      const u = state.update;
-      if (out.kind === "done" && u) set({ update: { ...u, installed: true } });
-      return out;
+      let stopped = false;
+      try {
+        const out = await runUpdate({
+          scriptPath: realScript(),
+          install: realInstallDeps(),
+          onLine: onLine ?? (() => undefined),
+          async stopService() {
+            // This app's own connection would start the service again at once: let go of it first.
+            stopped = true;
+            const old = client;
+            client = undefined;
+            offEvent?.();
+            offEvent = undefined;
+            await old?.close().catch(() => undefined);
+            await stopDaemonIfRunning({ ...ctx, out: () => undefined, err: () => undefined });
+          },
+        });
+        const u = state.update;
+        if (out.kind === "done" && u) set({ update: { ...u, installed: true } });
+        return out;
+      } finally {
+        // Connecting starts the service again, from the files now installed.
+        if (stopped) void reconnect();
+      }
     },
     async refreshAccount() {
       await loadAccount();

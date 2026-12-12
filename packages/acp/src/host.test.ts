@@ -16,7 +16,7 @@ import {
 import { type DaemonHandle, startDaemon } from "@conveno/daemon";
 import { type Message, RpcErrorCode, type Session } from "@conveno/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { mcpPathEnv, runAcpHost, sessionGone } from "./host.js";
+import { type HostDeps, mcpPathEnv, runAcpHost, sessionGone } from "./host.js";
 import { startAgentProcess } from "./process.js";
 
 const FAKE_AGENT = fileURLToPath(new URL("./fixtures/fake-agent.mjs", import.meta.url));
@@ -105,7 +105,7 @@ interface Started {
 async function start(
   over: Partial<AcpLaunchSpec> = {},
   agentEnv: Record<string, string> = {},
-  hostDeps: { askTimeoutMs?: number } = {},
+  hostDeps: Pick<HostDeps, "askTimeoutMs" | "mcpInConfig"> = {},
 ): Promise<Started> {
   const starterClient = await client();
   const { session: main } = await starterClient["session.register"]({ cli: "claude", cwd: dir });
@@ -231,6 +231,25 @@ describe("conveno acp-host with a fake ACP agent", () => {
     await waitFor("session/new", () => agentRequests().some((r) => r.method === "session/new"));
     const created = agentRequests().find((r) => r.method === "session/new");
     expect(created?.params).toMatchObject({ _meta: { yoloMode: false } });
+    expect(await stop(s)).toBe(0);
+  });
+
+  it("passes no second Conveno MCP server when the CLI's own config starts one", async () => {
+    const asked: string[] = [];
+    const s = await start(
+      {},
+      {},
+      {
+        mcpInConfig: async (cli) => {
+          asked.push(cli);
+          return true;
+        },
+      },
+    );
+    await waitFor("session/new", () => agentRequests().some((r) => r.method === "session/new"));
+    const created = agentRequests().find((r) => r.method === "session/new");
+    expect(created?.params.mcpServers).toEqual([]);
+    expect(asked).toEqual(["opencode"]);
     expect(await stop(s)).toBe(0);
   });
 

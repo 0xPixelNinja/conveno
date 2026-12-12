@@ -2,6 +2,7 @@
 // by `conveno spawn`) and `conveno stop`.
 import { writeFileSync } from "node:fs";
 import { killProcessTree, runAcpHostFromFile, stopRequestPath } from "@conveno/acp";
+import { hasConvenoServer } from "@conveno/adapter-grok";
 import {
   readSpawnRecord,
   type SpawnRecord,
@@ -33,6 +34,7 @@ export async function runAcpHostCmd(ctx: Ctx, argv: string[]): Promise<number> {
       dataDir: ctx.dataDir,
       ...(ctx.socketPath ? { socketPath: ctx.socketPath } : {}),
       ...(ctx.daemonEntry ? { daemonEntry: ctx.daemonEntry } : {}),
+      mcpInConfig: async (cli) => cli === "grok" && hasConvenoServer(ctx),
     });
   } catch (e) {
     return fail(ctx, {

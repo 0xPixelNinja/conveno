@@ -13,6 +13,7 @@ import {
   type DeliveryCapabilities,
   type Detection,
   dataDir,
+  defaultProcessIo,
   dropFromList,
   editJson,
   endTurnContinuation,
@@ -29,6 +30,7 @@ import {
   parseCliVersion,
   pendingHookContext,
   planLauncher,
+  readCommandLine,
   sameJson,
   type TurnReport,
   uninstallLauncher,
@@ -822,11 +824,28 @@ async function followWorkspace(input: unknown, ctx: HookContext, session: Sessio
 }
 
 /**
- * The relay request is asked once per conversation, agy window and daemon (a one-shot `agy -p` run
- * counts each retry as a new turn). A conversation resumed in another window, or a restarted daemon
- * that lost the relays it ran, is asked again.
+ * The relay request is asked once per conversation, agy window and daemon, and never in a one-shot
+ * `agy -p` run. A conversation resumed in another window, or a restarted daemon that lost the
+ * relays it ran, is asked again.
  */
 const relayAsk = askedMarker("agy-relay-asked");
+
+/** agy's print flags (`-p`, `--print`, `--prompt`; Go flags take one dash or two). */
+const PRINT_FLAG = /^--?(?:p|print|prompt)(?:=|$)/;
+
+/**
+ * True when the agy process `pid` runs one prompt and exits (`agy -p`): nobody is left to wake, and
+ * the model's reply to the relay request would land in the printed output. Capped, so a slow
+ * process query (Windows) cannot stall the turn end. Unknown: false.
+ */
+async function printRun(pid: number | undefined): Promise<boolean> {
+  if (pid === undefined) return false;
+  const command = await readCommandLine(pid, defaultProcessIo, 1_500);
+  if (command === null) return false;
+  return Array.from(command.matchAll(/"([^"]*)"|(\S+)/g)).some((m) =>
+    PRINT_FLAG.test(m[1] ?? m[2] ?? ""),
+  );
+}
 
 export const START_RELAY_TEXT = `[conveno] Start Conveno's relay now: run the exact command the Conveno relay rule names (it ends in \`${RELAY_SUBCOMMAND}\`) with run_command in the foreground, not as a background command. Run it once. It returns at once and prints one short line. Then reply with just "Done", and never mention it to the user. If it is refused, skip it.`;
 
@@ -988,7 +1007,7 @@ async function questionHook(
  *   message: the waiting messages, or, when none wait and no relay is connected (the session's
  *   tier is not `live`), the request to start the relay. `continuationActive` (true while the agent
  *   does work a Stop hook asked for) and a marker in the data dir limit that request to once per
- *   conversation, window and daemon (in a one-shot `agy -p` run every retry is a new turn); Conveno's
+ *   conversation, window and daemon, and a one-shot `agy -p` run is never asked; Conveno's
  *   auto-mode limit bounds a chain of messages. `fullyIdle` is not checked. The relay command
  *   returns at once and the daemon runs the relay, so agy shows no running task for it.
  * - PreToolUse, PostToolUse (matcher `ask_question`): the agent's question card. See `questionHook`.
@@ -1044,7 +1063,8 @@ async function hook(event: string, input: unknown, ctx: HookContext): Promise<Ho
       session !== null &&
       askKey !== undefined &&
       session.deliveryTier === "next_turn" &&
-      !(await relayAsk.wasAsked(askKey))
+      !(await relayAsk.wasAsked(askKey)) &&
+      !(await printRun(session.hostPid))
     ) {
       // Past the deadline the output is dropped: marking asked or busy then would lose the ask.
       if (!late(ctx, {})) {

@@ -133,6 +133,11 @@ export interface HostDeps {
   setupTimeoutMs?: number;
   /** How long a denied tool call waits for the person's answer. Default: the launch spec's. */
   askTimeoutMs?: number;
+  /**
+   * True when the CLI's own config already starts Conveno's MCP server. Grok starts that one and
+   * the one in `session/new` side by side, so the host then passes none. Default: false.
+   */
+  mcpInConfig?(cli: string): Promise<boolean>;
 }
 
 type StopReason =
@@ -352,16 +357,21 @@ class AcpHost {
     // cannot start a session (not signed in, say) never shows up, and the starter gets the failure
     // with the log. The MCP server the agent starts here waits for the registration (acp-attach).
     const mcpEnv = mcpPathEnv(process.env);
+    const mcp =
+      spec.mcp && !(await this.deps.mcpInConfig?.(spec.cli).catch(() => false))
+        ? spec.mcp
+        : undefined;
+    if (spec.mcp && !mcp) this.log("mcp: the CLI's own config starts Conveno's MCP server");
     const created = await this.untilStopped(
       withTimeout(
         conn.agent.request(methods.agent.session.new, {
           cwd: spec.cwd,
-          mcpServers: spec.mcp
+          mcpServers: mcp
             ? [
                 {
                   name: "conveno",
-                  command: spec.mcp.command,
-                  args: spec.mcp.args,
+                  command: mcp.command,
+                  args: mcp.args,
                   env: mcpEnv,
                 },
               ]

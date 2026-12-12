@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- A Grok helper starts one Conveno connection instead of two.
+- `agy -p` no longer prints a stray "Done" after its answer.
+- Updating from the app stops Conveno's background service first. On Windows, if open AI tools still hold Conveno's files, it says to close them and press u again.
+
 ## 0.2.6-rc.10 (2026-12-12)
 
 ### Fixed
