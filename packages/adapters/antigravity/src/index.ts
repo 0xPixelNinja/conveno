@@ -45,6 +45,7 @@ import {
   type NeedAnswer,
   type Session,
 } from "@conveno/protocol";
+import { planAgyLauncher, uninstallAgyLauncher } from "./agy-launcher.js";
 
 export const SERVER_NAME = "conveno";
 /** The name of our entry in hooks.json. Antigravity keys hooks by an arbitrary name. */
@@ -575,6 +576,7 @@ async function plan(env: AdapterEnv): Promise<ConfigChange[]> {
   }
   const launcher = await planLauncher(env, "antigravity");
   if (launcher) changes.push(launcher);
+  changes.push(...(await planAgyLauncher(env)));
   const rulesRaw = await readText(p.rules);
   const wantRulesText = relayRuleText(env);
   if (rulesRaw !== wantRulesText) {
@@ -675,6 +677,7 @@ async function uninstallPlan(env: AdapterEnv, baseline?: Baseline): Promise<Conf
   for (const c of [
     await deleteOwned(p.rules, 1, "Remove the Conveno relay rule."),
     await uninstallLauncher(env),
+    ...(await uninstallAgyLauncher(env)),
     await deleteOwned(p.sidecar, 2, "Remove the old Conveno wake sidecar."),
     await deleteOwned(p.plugin, 1, "Remove the Conveno plugin from Antigravity."),
     await deleteOwned(p.legacySidecar, 2, "Remove the old Conveno sidecar location."),

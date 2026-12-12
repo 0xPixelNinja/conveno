@@ -5,6 +5,7 @@
 ### Changed
 
 - Antigravity windows Conveno opens are woken without any step in the chat.
+- `conveno setup` adds an `agy` launcher, so Antigravity windows you open yourself wake the same quiet way.
 - In other Antigravity windows the relay step ends quietly: no "Done" reply and no extra model turn.
 
 ### Fixed
