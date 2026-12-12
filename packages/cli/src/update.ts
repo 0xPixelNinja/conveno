@@ -5,9 +5,10 @@ import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { type Env, readSettings } from "@conveno/core";
 import { type InstallDeps, type InstallStep, runSteps } from "./installers.js";
-import { PACKAGE_NAME } from "./version.js";
+import { PACKAGE_NAME, VERSION } from "./version.js";
 
-export const REGISTRY_URL = `https://registry.npmjs.org/${PACKAGE_NAME.replace("/", "%2F")}/latest`;
+export const registryUrl = (tag: "latest" | "next"): string =>
+  `https://registry.npmjs.org/${PACKAGE_NAME.replace("/", "%2F")}/${tag}`;
 const CHECK_EVERY_MS = 24 * 60 * 60 * 1000;
 const CHECK_TIMEOUT_MS = 4000;
 const CACHE_FILE = "update-check.json";
@@ -63,6 +64,8 @@ export interface CheckDeps {
   now(): number;
   /** Default: the global fetch. */
   fetch?: typeof fetch;
+  /** The running version. Default: this build's. */
+  current?: string;
 }
 
 /** Has the person turned the daily check off, with the environment or the settings. */
@@ -104,14 +107,25 @@ export async function latestVersion(
     const file = d.settingsFile ? join(dirname(d.settingsFile), CACHE_FILE) : undefined;
     const cached = readCache(file);
     if (!opts.force && cached && d.now() - cached.checkedAt < CHECK_EVERY_MS) return cached.latest;
-    const res = await (d.fetch ?? fetch)(REGISTRY_URL, {
-      headers: { accept: "application/json" },
-      signal: AbortSignal.timeout(CHECK_TIMEOUT_MS),
-    });
-    if (!res.ok) return cached?.latest;
-    const body = (await res.json()) as { version?: unknown };
-    const latest = typeof body.version === "string" ? body.version : undefined;
-    if (!latest || !parse(latest)) return cached?.latest;
+    const ask = async (tag: "latest" | "next"): Promise<string | undefined> => {
+      const res = await (d.fetch ?? fetch)(registryUrl(tag), {
+        headers: { accept: "application/json" },
+        signal: AbortSignal.timeout(CHECK_TIMEOUT_MS),
+      });
+      if (!res.ok) return undefined;
+      const body = (await res.json()) as { version?: unknown };
+      return typeof body.version === "string" && parse(body.version) ? body.version : undefined;
+    };
+    // A test build (a version with a dash) also follows the test channel, so it is offered the
+    // next test build or the release, whichever is newer.
+    const found = [
+      await ask("latest"),
+      ...((d.current ?? VERSION).includes("-") ? [await ask("next")] : []),
+    ];
+    const latest = found
+      .filter((v): v is string => v !== undefined)
+      .reduce<string | undefined>((a, v) => (a === undefined || isNewer(v, a) ? v : a), undefined);
+    if (!latest) return cached?.latest;
     if (file) {
       try {
         mkdirSync(dirname(file), { recursive: true, mode: 0o700 });

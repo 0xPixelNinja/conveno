@@ -46,6 +46,6 @@ describe("which commands may start the daemon", () => {
     const { c, seen } = await recording();
     await main(["daemon", "start"], c).catch(() => undefined);
     expect(seen.length).toBeGreaterThan(0);
-    expect(seen.every((o) => o.autoStart === true)).toBe(true);
+    expect(seen.at(-1)?.autoStart).toBe(true);
   });
 });

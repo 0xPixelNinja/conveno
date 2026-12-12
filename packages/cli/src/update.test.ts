@@ -10,7 +10,7 @@ import {
   latestVersion,
   manualCommand,
   packageDir,
-  REGISTRY_URL,
+  registryUrl,
   runUpdate,
   updateCheckOff,
   updateStep,
@@ -26,7 +26,13 @@ const reply = (version: unknown, ok = true) =>
   vi.fn(async () => ({ ok, json: async () => ({ version }) }) as unknown as Response);
 
 function deps(over: Partial<CheckDeps> = {}): CheckDeps {
-  return { settingsFile: join(dir, "settings.json"), env: {}, now: () => 1_000_000, ...over };
+  return {
+    settingsFile: join(dir, "settings.json"),
+    env: {},
+    now: () => 1_000_000,
+    current: "0.2.5",
+    ...over,
+  };
 }
 
 describe("isNewer", () => {
@@ -53,12 +59,28 @@ describe("the daily check", () => {
     expect(await latestVersion(deps({ fetch }))).toBe("0.2.2");
     expect(fetch).toHaveBeenCalledTimes(1);
     const [url, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
-    expect(url).toBe(REGISTRY_URL);
+    expect(url).toBe(registryUrl("latest"));
     expect(Object.keys(init.headers as object)).toEqual(["accept"]);
     expect(await latestVersion(deps({ fetch, now: () => 1_000_000 + 3_600_000 }))).toBe("0.2.2");
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(await latestVersion(deps({ fetch, now: () => 1_000_000 + 90_000_000 }))).toBe("0.2.2");
     expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("an rc build is offered the newer of the next rc and the release", async () => {
+    const answer = (url: string) =>
+      new Response(JSON.stringify({ version: url.endsWith("/next") ? "0.2.6-rc.17" : "0.2.5" }));
+    const fetch = vi.fn(async (url: string) => answer(url));
+    expect(await latestVersion(deps({ fetch: fetch as never, current: "0.2.6-rc.16" }))).toBe(
+      "0.2.6-rc.17",
+    );
+    const stable = vi.fn(async (url: string) => answer(url));
+    expect(
+      await latestVersion(
+        deps({ fetch: stable as never, current: "0.2.5", settingsFile: undefined }),
+      ),
+    ).toBe("0.2.5");
+    expect(stable).toHaveBeenCalledTimes(1);
   });
 
   it("says nothing when offline, and keeps the last answer", async () => {

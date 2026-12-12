@@ -608,9 +608,11 @@ describe("daemon", () => {
       }) as never,
     });
     expect(await main(["daemon", "start"], c)).toBe(0);
-    expect(seen).toMatchObject([
-      { kind: "cli", autoStart: true, daemonEntry: "/opt/conveno/daemon/bin.js" },
-    ]);
+    expect(seen.at(-1)).toMatchObject({
+      kind: "cli",
+      autoStart: true,
+      daemonEntry: "/opt/conveno/daemon/bin.js",
+    });
   });
 
   it("status reflects a real daemon", async () => {

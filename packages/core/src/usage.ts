@@ -20,8 +20,7 @@ export const NOTICE_LINKS = [
   "Terms    https://conveno.dev/terms",
   "Privacy  https://conveno.dev/privacy",
 ] as const;
-export const USAGE_NOTICE =
-  "By using Conveno you agree to the Terms and Privacy Policy: https://conveno.dev/terms and https://conveno.dev/privacy";
+export const USAGE_NOTICE = [NOTICE_INTRO, ...NOTICE_LINKS.map((l) => `  ${l}`)].join("\n");
 
 /** Known failures. Anything else is `unknown`. */
 export const ERROR_CODES = [

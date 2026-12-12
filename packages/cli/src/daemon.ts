@@ -216,6 +216,8 @@ export async function runDaemon(ctx: Ctx, argv: string[]): Promise<number> {
   const t = ctx.theme;
   const sub = argv[0];
   if (sub === "start") {
+    const restarted = await replaceStaleDaemon(ctx);
+    if (restarted) ctx.out(`${t.status("info")} ${restarted}\n`);
     try {
       const c = await ctx.connect(connectOpts(ctx, true));
       await c.close().catch(() => undefined);
