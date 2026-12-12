@@ -28,6 +28,7 @@ const host = (over: Partial<HostApi> = {}): Partial<HostApi> => ({
   sendMessage: async () => ({ turnId: "t1" }),
   turnEnd: async () => undefined,
   lastAnswer: async () => undefined,
+  turnError: async () => undefined,
   ...over,
 });
 const logOf = async (c: TestCtx): Promise<string> =>
@@ -290,6 +291,43 @@ describe("runGrokWake: waking a window", () => {
         await t.close();
       }
     });
+  });
+
+  it("a woken Grok turn that fails tells the sender why", async () => {
+    const sent: string[] = [];
+    // The turn fails before the first status poll: the host is never seen busy.
+    const t = await setup({
+      sendMessage: async (_s, _id, text) => {
+        sent.push(text);
+        return { turnId: "turn-9", deliveredAs: "QUEUE" };
+      },
+      turnError: async (_home, _id, prompt) =>
+        prompt !== undefined && sent.includes(prompt) ? "You've hit your usage limit" : undefined,
+    });
+    try {
+      await vi.waitFor(async () => expect(await tier(t)).toBe("live"), { timeout: 5_000 });
+      await say(t, "rename the migration");
+      const note = await vi.waitFor(
+        async () => {
+          const { messages } = await t.client["message.inbox"]({ sessionId: t.peer.id } as never);
+          const m = (
+            messages as { from: string; body: { text?: string }; finished?: unknown }[]
+          ).find((x) => x.from === t.me.id);
+          expect(m).toBeDefined();
+          return m;
+        },
+        { timeout: 5_000 },
+      );
+      expect(note?.finished).toEqual({ outcome: "failed" });
+      expect(note?.body.text).toContain("its turn failed");
+      expect(note?.body.text).toContain("You've hit your usage limit");
+      const log = await logOf(t.c);
+      expect(log).toContain("sent: ok deliveredAs=QUEUE turnId=turn-9");
+      expect(log).toContain("turn ended: failed (You've hit your usage limit)");
+      expect(log).not.toContain("rename the migration");
+    } finally {
+      await t.close();
+    }
   });
 
   it("keeps the session busy while the host waits for the person", async () => {

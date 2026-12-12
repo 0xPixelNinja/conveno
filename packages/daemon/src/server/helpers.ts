@@ -13,6 +13,7 @@ import {
   type IpcParams,
   type IpcResult,
   type Message,
+  type MessageId,
   newMessageId,
   OWNER_ALIAS,
   OWNER_SESSION_ID,
@@ -89,13 +90,47 @@ export function postFinished(
   if (daemon.finishedSent.has(row.id) || daemon.stoppingHelpers.has(row.id)) return undefined;
   const starter = starterOf(daemon, row);
   if (!starter || isRetired(starter) || starter.id === row.id) return undefined;
-  if (daemon.store.unreadCount(starter.id) >= MAX_UNREAD_PER_SESSION) return undefined;
-  const note = finishedNoteText(row.name, p.finalText ?? "", p.outcome);
+  if (!sendFinished(daemon, row, starter.id, p.outcome, p.finalText)) return undefined;
+  daemon.finishedSent.add(row.id);
+  return starter.id;
+}
+
+/**
+ * A turn that messages woke failed: each session that sent one gets a finished note with the
+ * reason, as a helper's starter does. A helper's starter already gets its own note.
+ */
+export function postFailedWake(
+  daemon: Daemon,
+  row: SessionRow,
+  p: Pick<IpcParams<"turn.end">, "outcome" | "finalText">,
+  woken: readonly string[],
+): void {
+  if (p.outcome !== "failed" || isHelper(row) || woken.length === 0) return;
+  const senders = new Set(
+    daemon.store.entries(row.id, { ids: woken as MessageId[] }).map((e) => e.message.from),
+  );
+  for (const from of senders) {
+    const to = daemon.store.getSession(from);
+    if (!to || isRetired(to) || to.id === row.id) continue;
+    sendFinished(daemon, row, to.id, p.outcome, p.finalText);
+  }
+}
+
+/** One finished note from `row` to `to`. False when `to`'s mailbox is full. */
+function sendFinished(
+  daemon: Daemon,
+  row: SessionRow,
+  to: SessionId,
+  outcome: TurnOutcome,
+  finalText: string | undefined,
+): boolean {
+  if (daemon.store.unreadCount(to) >= MAX_UNREAD_PER_SESSION) return false;
+  const note = finishedNoteText(row.name, finalText ?? "", outcome);
   const at = daemon.iso();
   const m = {
     id: newMessageId(),
     from: row.id,
-    to: starter.id,
+    to,
     kind: "text",
     body: { text: note.text },
     urgent: false,
@@ -103,15 +138,14 @@ export function postFinished(
     fromName: row.name,
     fromCli: row.cli,
     finished: {
-      outcome: p.outcome,
+      outcome,
       ...(note.cut ? { cut: true as const } : {}),
       ...(note.noText ? { noText: true as const } : {}),
     },
   } as Message;
-  daemon.store.insertMessage(m, starter.id, at, row.turnHops);
-  daemon.finishedSent.add(row.id);
-  emitMessage(daemon, m, starter.id);
-  return starter.id;
+  daemon.store.insertMessage(m, to, at, row.turnHops);
+  emitMessage(daemon, m, to);
+  return true;
 }
 
 /**

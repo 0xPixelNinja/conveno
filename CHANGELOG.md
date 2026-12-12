@@ -7,6 +7,10 @@
 - `conveno setup` no longer adds an `agy` launcher. It lost to agy's own folder on PATH.
 - A woken Antigravity turn no longer runs the relay step first.
 
+### Fixed
+
+- When Conveno wakes a Grok window and the turn fails, the sender now gets a failed note with Grok's own error text, such as a usage limit. Before, the sender heard nothing.
+
 ## 0.2.6-rc.13 (2026-12-12)
 
 ### Changed

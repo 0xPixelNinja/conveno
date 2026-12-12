@@ -210,10 +210,13 @@ export async function sendMessage(
   sessionId: string,
   text: string,
   timeoutMs?: number,
-): Promise<{ turnId?: string }> {
+): Promise<{ turnId?: string; deliveredAs?: string }> {
   const model = await sessionModel(socket, sessionId, timeoutMs);
   const r = await call(socket, "SendMessage", { sessionId, text, ...model }, timeoutMs);
-  return typeof r.turnId === "string" ? { turnId: r.turnId } : {};
+  return {
+    ...(typeof r.turnId === "string" ? { turnId: r.turnId } : {}),
+    ...(typeof r.deliveredAs === "string" ? { deliveredAs: r.deliveredAs } : {}),
+  };
 }
 
 /** What a session is doing: `idle`, `busy` (a turn runs or waits for the person) or `missing`. */
@@ -459,19 +462,37 @@ async function transcriptFile(grokHome: string, sessionId: string): Promise<stri
   return undefined;
 }
 
+/** One prompt of a transcript: the last assistant text after it, and the error its turn ended with. */
+interface TranscriptTurn {
+  asked: boolean;
+  answer: string;
+  error?: string;
+}
+
 /**
- * The last answer of a session's last turn, read from Grok's transcript on disk: the text of the
- * last assistant message after the last prompt. Undefined when there is no transcript or the turn
- * has no text yet. After a cancel it is whatever was written before it, which is the partial answer.
- * With `prompt` (the text Conveno sent), the answer is the one to that prompt, even when the person
- * typed something after it that the host queued behind. A prompt not found in the transcript's end
- * (a cancelled turn Grok wrote nothing for) has no answer: never an older turn's text.
+ * A failed turn's end in the transcript: `status:"error"` with Grok's error text (seen in Grok's
+ * code, not yet in a real file).
  */
-export async function lastAnswer(
+function lineError(row: unknown): string | undefined {
+  if (row === null || typeof row !== "object") return undefined;
+  const r = row as { status?: unknown; detail?: unknown; error?: unknown };
+  if (r.status !== "error") return undefined;
+  // Which field holds the text is not confirmed: `detail` first, then a plain `error`.
+  const text = [r.detail, r.error].find(
+    (v): v is string => typeof v === "string" && v.trim() !== "",
+  );
+  return text?.trim();
+}
+
+/**
+ * The turn of `prompt` (the text Conveno sent) in a session's transcript on disk, else the last
+ * turn. Undefined when there is no transcript, or a prompt not found in the transcript's end.
+ */
+async function transcriptTurn(
   grokHome: string,
   sessionId: string,
   prompt?: string,
-): Promise<string | undefined> {
+): Promise<TranscriptTurn | undefined> {
   const file = await transcriptFile(grokHome, sessionId);
   if (!file) return undefined;
   try {
@@ -485,35 +506,63 @@ export async function lastAnswer(
       // A tail cut inside a line: that line is not whole.
       if (size > length) lines.shift();
       const needle = prompt?.trim();
-      // One entry per prompt, with the last assistant text written after it.
-      const turns: { asked: boolean; answer: string }[] = [];
+      const turns: TranscriptTurn[] = [];
       for (const line of lines) {
         if (line.trim() === "") continue;
-        let row: ReturnType<typeof lineText>;
+        let parsed: unknown;
         try {
-          row = lineText(JSON.parse(line));
+          parsed = JSON.parse(line);
         } catch {
           continue;
         }
+        const error = lineError(parsed);
+        const turn = turns.at(-1);
+        if (error !== undefined) {
+          if (turn) turn.error = error;
+          continue;
+        }
+        const row = lineText(parsed);
         if (!row) continue;
         if (row.role === "user" && row.hasText) {
           turns.push({
             asked: needle !== undefined && needle !== "" && row.text.includes(needle),
             answer: "",
           });
-        } else if (row.role === "assistant" && row.text.trim() !== "") {
-          const turn = turns.at(-1);
-          if (turn) turn.answer = row.text;
+        } else if (row.role === "assistant" && row.text.trim() !== "" && turn) {
+          turn.answer = row.text;
         }
       }
-      const turn =
-        needle !== undefined && needle !== "" ? turns.findLast((t) => t.asked) : turns.at(-1);
-      const text = (turn?.answer ?? "").trim();
-      return text === "" ? undefined : text;
+      return needle !== undefined && needle !== "" ? turns.findLast((t) => t.asked) : turns.at(-1);
     } finally {
       await h.close();
     }
   } catch {
     return undefined;
   }
+}
+
+/**
+ * The last answer of a session's last turn, read from Grok's transcript on disk: the text of the
+ * last assistant message after the last prompt. Undefined when there is no transcript or the turn
+ * has no text yet. After a cancel it is whatever was written before it, which is the partial answer.
+ * With `prompt` (the text Conveno sent), the answer is the one to that prompt, even when the person
+ * typed something after it that the host queued behind. A prompt not found in the transcript's end
+ * (a cancelled turn Grok wrote nothing for) has no answer: never an older turn's text.
+ */
+export async function lastAnswer(
+  grokHome: string,
+  sessionId: string,
+  prompt?: string,
+): Promise<string | undefined> {
+  const text = (await transcriptTurn(grokHome, sessionId, prompt))?.answer.trim() ?? "";
+  return text === "" ? undefined : text;
+}
+
+/** Grok's error text for the turn of `prompt` (else the last turn), when that turn failed. */
+export async function turnError(
+  grokHome: string,
+  sessionId: string,
+  prompt?: string,
+): Promise<string | undefined> {
+  return (await transcriptTurn(grokHome, sessionId, prompt))?.error;
 }

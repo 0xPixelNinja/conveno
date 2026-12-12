@@ -12,6 +12,7 @@ import {
   sendMessage,
   sessionState,
   sessionStatus,
+  turnError,
 } from "@conveno/adapter-grok";
 import { type ConvenoClient, parseCliVersion, runWaker as sharedWaker } from "@conveno/core";
 import { FINAL_TEXT_MAX_CHARS, type Session } from "@conveno/protocol";
@@ -78,6 +79,8 @@ export interface HostApi {
     sessionId: string,
     prompt?: string,
   ): Promise<string | undefined>;
+  /** Grok's error text for the turn of `prompt`, when it failed. */
+  turnError(grokHome: string, sessionId: string, prompt?: string): Promise<string | undefined>;
 }
 
 const REAL_HOST: HostApi = {
@@ -88,6 +91,7 @@ const REAL_HOST: HostApi = {
   lastAnswer: async (socket, grokHome, id, prompt) =>
     (await hostAnswer(socket, id, prompt).catch(() => undefined)) ??
     (await lastAnswer(grokHome, id, prompt)),
+  turnError,
 };
 
 /** How many times, and how far apart, the answer is looked for when the turn ended without text. */
@@ -193,7 +197,7 @@ export async function runGrokWake(
   await log(`started socket=${lease.socket}`);
   let result: Ended = "stopped";
   try {
-    result = await listen({ ctx, conversation, lease, host, deps, signal, abort: stop });
+    result = await listen({ ctx, conversation, lease, host, deps, signal, abort: stop, log });
   } finally {
     deps.signal?.removeEventListener("abort", stop);
     for (const s of signals) process.off(s, stop);
@@ -263,11 +267,13 @@ interface ListenArgs {
   deps: GrokWakeDeps;
   signal: AbortSignal;
   abort: () => void;
+  /** One line in the listener's log. Never message text. */
+  log: (line: string) => Promise<void>;
 }
 
 /** The loop: find the Conveno session of the conversation, run the waker, find it again if lost. */
 async function listen(a: ListenArgs): Promise<Ended> {
-  const { ctx, conversation, lease, host, deps, signal } = a;
+  const { ctx, conversation, lease, host, deps, signal, log } = a;
   const runWaker = deps.runWaker ?? sharedWaker;
   const pollMs = deps.pollMs ?? 2_000;
   const findMs = deps.findMs ?? 600_000;
@@ -355,17 +361,32 @@ async function listen(a: ListenArgs): Promise<Ended> {
           }> => {
             // A host that does not say how the turn ended is taken as finished: the daemon then
             // says that Conveno could not read the answer.
-            const outcome = await host
+            let outcome = await host
               .turnEnd(lease.socket, conversation)
               .catch(() => undefined)
               .then((o) => o ?? ("completed" as const));
             let text: string | undefined;
+            let error: string | undefined;
             for (let i = 0; i < ANSWER_TRIES && text === undefined && !signal.aborted; i++) {
               if (i > 0) await sleep(deps.answerWaitMs ?? ANSWER_WAIT_MS);
+              // A failed turn's answer is Grok's error text, which the sender needs to see.
+              error = await host.turnError(grokHome, conversation, sentText).catch(() => undefined);
+              if (error !== undefined) {
+                if (outcome === "completed") outcome = "failed";
+                text = error;
+                break;
+              }
               text = await host
                 .lastAnswer(lease.socket, grokHome, conversation, sentText)
                 .catch(() => undefined);
             }
+            const why =
+              error !== undefined
+                ? oneLine(error)
+                : text === undefined
+                  ? "no answer"
+                  : "answer read";
+            await log(`turn ended: ${outcome} (${why})`);
             return {
               outcome,
               ...(text !== undefined ? { finalText: text.slice(0, FINAL_TEXT_MAX_CHARS) } : {}),
@@ -375,7 +396,10 @@ async function listen(a: ListenArgs): Promise<Ended> {
           try {
             for (;;) {
               await sleep(statusMs);
-              if (signal.aborted || !windowOpen()) return;
+              if (signal.aborted || !windowOpen()) {
+                await log("turn not reported: listener stopped or window closed");
+                return;
+              }
               let status: Awaited<ReturnType<HostApi["sessionStatus"]>>;
               try {
                 status = await host.sessionStatus(lease.socket, conversation);
@@ -393,10 +417,12 @@ async function listen(a: ListenArgs): Promise<Ended> {
               }
             }
             // The window is gone: the turn has no end to report, and the tasks wait for the next one.
+            if (gone) await log("turn ended: session missing in Grok");
             const report = gone ? {} : await reportOf();
             await c["turn.end"]({ sessionId, allowContinue: false, ...report });
           } catch {
             // An older daemon, or the connection broke: the next hook or wake corrects the state.
+            await log("turn not reported: Conveno did not take the turn end");
           } finally {
             tracking = undefined;
           }
@@ -417,12 +443,16 @@ async function listen(a: ListenArgs): Promise<Ended> {
           try {
             const shown = wakeText(text, messages.length);
             const sent = await host.sendMessage(lease.socket, conversation, shown);
+            await log(
+              `sent: ok deliveredAs=${sent.deliveredAs ?? "-"} turnId=${sent.turnId ?? "-"}`,
+            );
             turnId = sent.turnId;
             sentText = shown;
             failures = 0;
             void follow();
             return true;
           } catch (e) {
+            await log(`sent: failed ${e instanceof AgentHostError ? e.kind : "error"}`);
             // No answer in time: the host may have the text. Never send it twice.
             if (e instanceof AgentHostError && e.kind === "timeout") {
               await reportUnknown(
@@ -455,6 +485,12 @@ async function listen(a: ListenArgs): Promise<Ended> {
   } finally {
     await client?.close().catch(() => undefined);
   }
+}
+
+/** `text` on one line and at most 200 characters, for the log. */
+function oneLine(text: string): string {
+  const flat = text.replace(/\s+/g, " ").trim();
+  return flat.length > 200 ? `${flat.slice(0, 200)}...` : flat;
 }
 
 /**

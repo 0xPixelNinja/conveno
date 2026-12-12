@@ -128,7 +128,10 @@ describe.skipIf(process.platform === "win32")("calls over the host's socket", ()
       status: 200,
       body: '{"turnId":"f039","deliveredAs":"AGENT_HOST_SEND_DELIVERY_QUEUE"}',
     });
-    expect(await sendMessage(socket, SID, 'say "hi"\nnow')).toEqual({ turnId: "f039" });
+    expect(await sendMessage(socket, SID, 'say "hi"\nnow')).toEqual({
+      turnId: "f039",
+      deliveredAs: "AGENT_HOST_SEND_DELIVERY_QUEUE",
+    });
     // The host names no model for the session: the message goes without one.
     expect(seen.at(-1)).toEqual({
       path: "/agent.v1.AgentHostService/SendMessage",
