@@ -4,9 +4,14 @@ import { hostname } from "node:os";
 import {
   ACCOUNT_DEVICE_CLIENT_ID,
   AccountMeResponse,
+  APPROVER_SETUP_TICKET_HEADER,
+  ApproverSetupResponse,
+  ApproverSetupStatusResponse,
   AuthTokenResponse,
   DEVICE_GRANT_TYPE,
   DeviceCodeResponse,
+  DeviceLinkRequestResponse,
+  DeviceLinkStatusResponse,
   DeviceName,
   DevicePlatform,
   DeviceTokenError,
@@ -26,7 +31,8 @@ import type { Env } from "./win-spawn.js";
  * and every response below is checked against those schemas.
  *
  * A self-hosted setup points the CLI at its own servers with `CONVENO_API_URL`,
- * `CONVENO_APP_URL` and `CONVENO_RELAY_URL`. The account server a login came from is saved with its tokens, and the
+ * `CONVENO_APP_URL`, `CONVENO_RELAY_URL` and
+ * `CONVENO_APPROVE_ORIGIN`. The account server a login came from is saved with its tokens, and the
  * refresh token is only ever sent back there.
  *
  * The computer reports itself to the account server: its name and platform go with the device
@@ -37,6 +43,8 @@ import type { Env } from "./win-spawn.js";
 export const ACCOUNT_API = "https://api.conveno.dev";
 /** The hosted web app, where billing lives. */
 export const APP_URL = "https://app.conveno.dev";
+/** The page that approves a new computer, which a passkey is bound to. */
+export const APPROVE_ORIGIN = "https://approve.conveno.dev";
 /** The hosted relay. */
 export const RELAY_URL = "wss://relay.conveno.dev/v1/connect";
 /** The `client_id` of the device authorization grant. The server accepts only this one. */
@@ -186,6 +194,13 @@ export function signedInAccountApi(path: string, env: Env = process.env): string
 
 /** The web app: `CONVENO_APP_URL`, else {@link APP_URL}. Dev and test setups point it at their own app. */
 export const appUrl = (env: Env = process.env): string => trimBase(env.CONVENO_APP_URL || APP_URL);
+
+/**
+ * The origin web approval passkeys are bound to: `CONVENO_APPROVE_ORIGIN` (a self-hosted setup),
+ * else {@link APPROVE_ORIGIN}. Never taken from a server response.
+ */
+export const approveOrigin = (env: Env = process.env): string =>
+  trimBase(env.CONVENO_APPROVE_ORIGIN || APPROVE_ORIGIN);
 
 /** The relay the daemon connects to: `CONVENO_RELAY_URL`, else {@link RELAY_URL}. */
 export const relayUrl = (env: Env = process.env): string => env.CONVENO_RELAY_URL || RELAY_URL;
@@ -383,6 +398,105 @@ export async function bindAccountDevice(
   if (!res.ok) throw new AccountError("server", `The account server answered ${res.status}.`);
   // The 200 body (`DeviceBindResponse`) carries nothing the client needs: the renewed token does.
   return (await refreshAccountTokens(path, io)).accessToken;
+}
+
+// --- Linking calls --------------------------------------------------------------------------
+
+/** One call with the refresh token. A 401 is `session_expired`; any other failure is `server`. */
+async function linkCall(
+  path: string,
+  io: AccountIo,
+  method: "GET" | "POST" | "DELETE",
+  route: string,
+  o: { query?: Record<string, string>; headers?: Record<string, string>; body?: unknown } = {},
+): Promise<Response> {
+  const tokens = await readAccountTokens(path);
+  if (!tokens) throw new AccountError("not_logged_in", "Not logged in. Run conveno login.");
+  const query = o.query ? `?${new URLSearchParams(o.query).toString()}` : "";
+  let res: Response;
+  try {
+    res = await doFetch(io)(`${baseFor(tokens, io)}${route}${query}`, {
+      method,
+      headers: {
+        authorization: `Bearer ${tokens.refreshToken}`,
+        accept: "application/json",
+        ...o.headers,
+        ...(method === "POST" ? { "content-type": "application/json" } : {}),
+      },
+      ...(method === "POST" ? { body: JSON.stringify(o.body ?? {}) } : {}),
+    });
+  } catch {
+    throw new AccountError("network", "Could not reach the Conveno account server.");
+  }
+  if (res.status === 401) {
+    throw new AccountError("session_expired", "The login has expired or was revoked.");
+  }
+  if (!res.ok) throw new AccountError("server", `The account server answered ${res.status}.`);
+  return res;
+}
+
+const unexpected = () =>
+  new AccountError("server", "The account server sent an unexpected answer.");
+
+/** What a computer that asks to link tells the account service: the web entry it would sign. */
+export interface LinkRequestBody {
+  seq: number;
+  prev: string;
+  ts: number;
+  device: { deviceId: string; name: string; signingKey: string; kxKey: string };
+}
+
+/** `POST /api/device/link-request`: this computer waits. `web` says approval on the web is set up. */
+export async function postLinkRequest(
+  path: string,
+  request: LinkRequestBody | undefined,
+  io: AccountIo = {},
+): Promise<DeviceLinkRequestResponse> {
+  const res = await linkCall(path, io, "POST", "/api/device/link-request", { body: request });
+  const body = DeviceLinkRequestResponse.safeParse(await res.json().catch(() => null));
+  if (!body.success) throw unexpected();
+  return body.data;
+}
+
+/** `GET /api/device/link-request`: whether the web approved or declined. */
+export async function getLinkRequest(
+  path: string,
+  io: AccountIo = {},
+): Promise<DeviceLinkStatusResponse> {
+  const res = await linkCall(path, io, "GET", "/api/device/link-request");
+  const body = DeviceLinkStatusResponse.safeParse(await res.json().catch(() => null));
+  if (!body.success) throw unexpected();
+  return body.data;
+}
+
+/** `DELETE /api/device/link-request`: this computer stopped waiting. */
+export async function deleteLinkRequest(path: string, io: AccountIo = {}): Promise<void> {
+  await linkCall(path, io, "DELETE", "/api/device/link-request");
+}
+
+/** `POST /api/approver/setup`: a ticket and the page for setting up web approval. */
+export async function postApproverSetup(
+  path: string,
+  io: AccountIo = {},
+): Promise<ApproverSetupResponse> {
+  const res = await linkCall(path, io, "POST", "/api/approver/setup");
+  const body = ApproverSetupResponse.safeParse(await res.json().catch(() => null));
+  if (!body.success) throw unexpected();
+  return body.data;
+}
+
+/** `GET /api/approver/setup`: whether the passkey for `ticket` came back. */
+export async function getApproverSetup(
+  path: string,
+  ticket: string,
+  io: AccountIo = {},
+): Promise<ApproverSetupStatusResponse> {
+  const res = await linkCall(path, io, "GET", "/api/approver/setup", {
+    headers: { [APPROVER_SETUP_TICKET_HEADER]: ticket },
+  });
+  const body = ApproverSetupStatusResponse.safeParse(await res.json().catch(() => null));
+  if (!body.success) throw unexpected();
+  return body.data;
 }
 
 // --- Plan and trial -------------------------------------------------------------------------

@@ -1,9 +1,17 @@
 // Fake side effects for the onboarding's tests and its preview script. Nothing here touches the
 // machine. Every call is recorded in `calls`.
-import type { CliKind } from "@conveno/protocol";
+import type { CliKind, DeviceId, LinkStatus } from "@conveno/protocol";
 import type { WorkerAccess } from "../../helper-access.js";
+import type { LinkView } from "../pair.js";
 import { toolName } from "./copy.js";
-import type { OnboardingDeps, SignInResult, StepIo, StepResult, ToolInfo } from "./deps.js";
+import type {
+  Membership,
+  OnboardingDeps,
+  SignInResult,
+  StepIo,
+  StepResult,
+  ToolInfo,
+} from "./deps.js";
 import { type Action, initialState, reduce, type State } from "./state.js";
 
 /** A tool as `detect` reports it: installed and not connected, unless `over` says otherwise. */
@@ -42,6 +50,14 @@ export interface FakeOptions {
     signal: AbortSignal;
     onCode(info: { url: string; code: string }): void;
   }) => Promise<SignInResult>;
+  /** What the background service says after sign-in. Default: the first computer. */
+  membership?: Membership;
+  /** Replaces `membership`, to hold it back (the "Checking" case). */
+  membershipWait?: () => Promise<Membership>;
+  /** Why the link does not start. */
+  linkError?: Error;
+  /** The other computers' names once linked. */
+  peers?: string[];
 }
 
 export interface FakeDeps extends OnboardingDeps {
@@ -53,6 +69,8 @@ export interface FakeDeps extends OnboardingDeps {
   usage: string[];
   /** How many times the probes were reset (a retry looks again). */
   resets: { count: number };
+  /** The link as the daemon would report it: `push` sends the screen a new view. */
+  link: { push(v: LinkView): void };
 }
 
 export function fakeDeps(opts: FakeOptions = {}): FakeDeps {
@@ -60,6 +78,7 @@ export function fakeDeps(opts: FakeOptions = {}): FakeDeps {
   const access: WorkerAccess[] = [];
   const resets = { count: 0 };
   const usage: string[] = [];
+  let onView: ((v: LinkView) => void) | undefined;
   const run = async (key: string, io: StepIo): Promise<StepResult> => {
     for (const l of opts.lines?.[key] ?? []) io.line(l);
     const r = opts.results?.[key];
@@ -71,6 +90,7 @@ export function fakeDeps(opts: FakeOptions = {}): FakeDeps {
     access,
     resets,
     usage,
+    link: { push: (v) => onView?.(v) },
     detect: async () => (opts.detect ? opts.detect() : (opts.tools ?? [tool("claude")])),
     install: async (cli, io) => {
       calls.push(`install:${cli}`);
@@ -101,6 +121,22 @@ export function fakeDeps(opts: FakeOptions = {}): FakeDeps {
       calls.push("signIn");
       return opts.signIn ? opts.signIn(o) : { ok: true };
     },
+    membership: async () => {
+      calls.push("membership");
+      return opts.membershipWait ? opts.membershipWait() : (opts.membership ?? { kind: "first" });
+    },
+    startLink: async (cb) => {
+      calls.push("startLink");
+      if (opts.linkError) throw opts.linkError;
+      onView = cb;
+    },
+    answerLink: async (accept) => {
+      calls.push(`answerLink:${accept}`);
+    },
+    stopLink: () => {
+      calls.push("stopLink");
+    },
+    linkedPeers: async () => opts.peers ?? [],
     running: async (clis) => clis.filter((c) => opts.running?.includes(c)),
     probe: async (clis) => {
       if (opts.probe) calls.push(`probe:${clis.join(",")}`);
@@ -134,6 +170,13 @@ export interface Scene {
   /** Draw with motion on, at this tick. */
   at?: number;
 }
+
+const peer = { deviceId: "01KB0000000000000000000002" as DeviceId, name: "Office laptop" };
+
+const linkView = (status: Omit<LinkStatus, "linkId">, sawNumber = false): LinkView => ({
+  status: { linkId: "l1", ...status },
+  sawNumber,
+});
 
 const play = (s: State, ...actions: Action[]): State => actions.reduce(reduce, s);
 
@@ -294,6 +337,87 @@ export function scenes(): Scene[] {
       },
     ),
     2,
+  );
+  const signedIn = play(account, { type: "signInDone" });
+  add("6-link-checking", "6. Connecting after sign-in", signedIn, 2);
+  const asking = play(
+    signedIn,
+    { type: "membership", kind: { name: "Dev-PC" } },
+    { type: "linkView", view: linkView({ state: "waiting", online: 2 }) },
+  );
+  add("6-link-waiting", "6. Link this computer (N1)", asking, 2);
+  add(
+    "6-link-waiting-web",
+    "6. Link this computer (web approval is set up)",
+    play(asking, {
+      type: "linkView",
+      view: linkView({ state: "waiting", online: 2, web: true, webCode: "123 456" }),
+    }),
+    2,
+  );
+  add(
+    "6-link-none-online",
+    "6. Link this computer (no other computer is on)",
+    play(asking, { type: "linkView", view: linkView({ state: "waiting", online: 0 }) }),
+    2,
+  );
+  add(
+    "6-link-quiet",
+    "6. Link this computer (nobody answered yet)",
+    play(asking, { type: "linkQuiet" }),
+    2,
+  );
+  const compare = play(asking, {
+    type: "linkView",
+    view: linkView({ state: "confirm", sas: "4821 0937", peer }, true),
+  });
+  add("6-link-compare", "6. Check the number (N2)", compare);
+  add(
+    "6-link-waiting-peer",
+    "6. Waiting for the other computer to say yes",
+    play(compare, {
+      type: "linkView",
+      view: linkView({ state: "waiting_peer", sas: "4821 0937", peer }, true),
+    }),
+    2,
+  );
+  const linked = play(
+    compare,
+    { type: "linkView", view: linkView({ state: "done", peer }, true) },
+    { type: "linkPeers", names: ["Office laptop", "Home PC"] },
+  );
+  add("6-link-done", "6. Linked (N3)", linked);
+  add(
+    "6-link-done-web",
+    "6. Linked from the web",
+    play(linked, { type: "linkView", view: linkView({ state: "done", peer, via: "web" }, true) }),
+  );
+  add(
+    "6-link-failed",
+    "6. The other computer said no",
+    play(compare, {
+      type: "linkView",
+      view: linkView({ state: "failed", reason: "declined", peer }, true),
+    }),
+  );
+  add(
+    "6-link-limit",
+    "6. The plan links no more",
+    play(asking, {
+      type: "linkView",
+      view: linkView({ state: "failed", reason: "device_limit" }),
+    }),
+  );
+  add("7-finish-linked", "7. Finish (after linking)", play(linked, { type: "linkLeave" }));
+  add(
+    "7-finish-first",
+    "7. Finish (the first computer)",
+    play(signedIn, { type: "membership", kind: "first" }, { type: "running", clis: ["claude"] }),
+  );
+  add(
+    "7-finish-skipped",
+    "7. Finish (linking left for later)",
+    play(compare, { type: "linkLeave" }),
   );
   add(
     "7-finish",

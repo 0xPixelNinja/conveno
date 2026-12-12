@@ -1,0 +1,284 @@
+{
+  "endpoint": "POST, GET, DELETE /api/device/link-request",
+  "cases": [
+    {
+      "name": "waiting_plain",
+      "description": "The new computer asks. Web approval is not set up in the account.",
+      "setup": "session_bound_to_device",
+      "request": {
+        "method": "POST",
+        "path": "/api/device/link-request",
+        "headers": {
+          "authorization": "Bearer {{refreshToken}}",
+          "accept": "application/json",
+          "content-type": "application/json"
+        },
+        "body": {}
+      },
+      "response": {
+        "status": 200,
+        "schema": "DeviceLinkRequestResponse",
+        "exact": true,
+        "body": {
+          "web": false
+        }
+      }
+    },
+    {
+      "name": "waiting_with_web_fields",
+      "description": "The new computer sends the entry a web approval would sign. The account has an approval passkey.",
+      "setup": "session_bound_to_device_with_approver",
+      "request": {
+        "method": "POST",
+        "path": "/api/device/link-request",
+        "headers": {
+          "authorization": "Bearer {{refreshToken}}",
+          "accept": "application/json",
+          "content-type": "application/json"
+        },
+        "body": {
+          "seq": 2,
+          "prev": "abababababababababababababababababababababababababababababababab",
+          "ts": 1800000000000,
+          "device": {
+            "deviceId": "01KB0000000000000000000002",
+            "name": "Dev-PC",
+            "signingKey": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
+            "kxKey": "AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI="
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "schema": "DeviceLinkRequestResponse",
+        "exact": true,
+        "body": {
+          "web": true
+        }
+      }
+    },
+    {
+      "name": "partial_web_fields",
+      "description": "Only some of the four web fields.",
+      "setup": "session_bound_to_device",
+      "request": {
+        "method": "POST",
+        "path": "/api/device/link-request",
+        "headers": {
+          "authorization": "Bearer {{refreshToken}}",
+          "accept": "application/json",
+          "content-type": "application/json"
+        },
+        "body": {
+          "seq": 2,
+          "ts": 1800000000000
+        }
+      },
+      "response": {
+        "status": 400,
+        "schema": "ApiError",
+        "exact": true,
+        "body": {
+          "error": "bad link request"
+        }
+      }
+    },
+    {
+      "name": "not_bound",
+      "description": "The login is not bound to a device id yet.",
+      "setup": "valid_session",
+      "request": {
+        "method": "POST",
+        "path": "/api/device/link-request",
+        "headers": {
+          "authorization": "Bearer {{refreshToken}}",
+          "accept": "application/json",
+          "content-type": "application/json"
+        },
+        "body": {}
+      },
+      "response": {
+        "status": 409,
+        "schema": "ApiError",
+        "exact": true,
+        "body": {
+          "error": "session not bound to a device"
+        }
+      }
+    },
+    {
+      "name": "unknown_session_post",
+      "description": "The refresh token is not a valid session.",
+      "setup": "unknown_session",
+      "request": {
+        "method": "POST",
+        "path": "/api/device/link-request",
+        "headers": {
+          "authorization": "Bearer {{refreshToken}}",
+          "accept": "application/json",
+          "content-type": "application/json"
+        },
+        "body": {}
+      },
+      "response": {
+        "status": 401,
+        "schema": "ApiError",
+        "exact": true,
+        "body": {
+          "error": "unauthorized"
+        }
+      }
+    },
+    {
+      "name": "status_waiting",
+      "description": "The request waits.",
+      "setup": "link_request_waiting",
+      "request": {
+        "method": "GET",
+        "path": "/api/device/link-request",
+        "headers": {
+          "authorization": "Bearer {{refreshToken}}",
+          "accept": "application/json"
+        }
+      },
+      "response": {
+        "status": 200,
+        "schema": "DeviceLinkStatusResponse",
+        "exact": true,
+        "body": {
+          "state": "waiting"
+        }
+      }
+    },
+    {
+      "name": "status_declined",
+      "description": "Someone pressed Not me on the approve page.",
+      "setup": "link_request_declined",
+      "request": {
+        "method": "GET",
+        "path": "/api/device/link-request",
+        "headers": {
+          "authorization": "Bearer {{refreshToken}}",
+          "accept": "application/json"
+        }
+      },
+      "response": {
+        "status": 200,
+        "schema": "DeviceLinkStatusResponse",
+        "exact": true,
+        "body": {
+          "state": "declined"
+        }
+      }
+    },
+    {
+      "name": "status_approved",
+      "description": "The approve page posted a signed assertion.",
+      "setup": "link_request_approved",
+      "request": {
+        "method": "GET",
+        "path": "/api/device/link-request",
+        "headers": {
+          "authorization": "Bearer {{refreshToken}}",
+          "accept": "application/json"
+        }
+      },
+      "response": {
+        "status": 200,
+        "schema": "DeviceLinkStatusResponse",
+        "exact": true,
+        "body": {
+          "state": "approved",
+          "approval": {
+            "approverId": "01KB0000000000000000000009",
+            "authenticatorData": "AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAw==",
+            "clientDataJSON": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0In0=",
+            "signature": "BQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQ=="
+          }
+        }
+      }
+    },
+    {
+      "name": "status_none",
+      "description": "No request, or it ended.",
+      "setup": "session_bound_to_device",
+      "request": {
+        "method": "GET",
+        "path": "/api/device/link-request",
+        "headers": {
+          "authorization": "Bearer {{refreshToken}}",
+          "accept": "application/json"
+        }
+      },
+      "response": {
+        "status": 200,
+        "schema": "DeviceLinkStatusResponse",
+        "exact": true,
+        "body": {
+          "state": "none"
+        }
+      }
+    },
+    {
+      "name": "unknown_session_get",
+      "description": "The refresh token is not a valid session.",
+      "setup": "unknown_session",
+      "request": {
+        "method": "GET",
+        "path": "/api/device/link-request",
+        "headers": {
+          "authorization": "Bearer {{refreshToken}}",
+          "accept": "application/json"
+        }
+      },
+      "response": {
+        "status": 401,
+        "schema": "ApiError",
+        "exact": true,
+        "body": {
+          "error": "unauthorized"
+        }
+      }
+    },
+    {
+      "name": "withdrawn",
+      "description": "The request ends. Also fine when there is none.",
+      "setup": "link_request_waiting",
+      "request": {
+        "method": "DELETE",
+        "path": "/api/device/link-request",
+        "headers": {
+          "authorization": "Bearer {{refreshToken}}",
+          "accept": "application/json"
+        }
+      },
+      "response": {
+        "status": 204,
+        "schema": "NoContent",
+        "exact": true,
+        "body": null
+      }
+    },
+    {
+      "name": "unknown_session_delete",
+      "description": "The refresh token is not a valid session.",
+      "setup": "unknown_session",
+      "request": {
+        "method": "DELETE",
+        "path": "/api/device/link-request",
+        "headers": {
+          "authorization": "Bearer {{refreshToken}}",
+          "accept": "application/json"
+        }
+      },
+      "response": {
+        "status": 401,
+        "schema": "ApiError",
+        "exact": true,
+        "body": {
+          "error": "unauthorized"
+        }
+      }
+    }
+  ]
+}

@@ -4,7 +4,6 @@
  * devices). When the daemon goes away it says so and reconnects with a growing wait.
  */
 
-import { existsSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { probeModelMenu } from "@conveno/acp";
 import {
   appUrl,
@@ -27,13 +26,12 @@ import {
 import type { EventPayload, Session, SessionId } from "@conveno/protocol";
 import { openInBrowser } from "../account.js";
 import { type Ctx, connectOpts } from "../ctx.js";
-import { stopDaemonIfRunning } from "../daemon.js";
 import { tilde } from "../fmt.js";
 import { readWorkerAccess, saveWorkerAccess } from "../helper-access.js";
-import { realInstallDeps } from "../installers.js";
 import { readLimits, saveLimits } from "../limits.js";
-import { chosenTools, settingsFile } from "../tools.js";
-import { isNewer, latestVersion, runUpdate } from "../update.js";
+import { chosenTools } from "../tools.js";
+import { isNewer, latestVersion } from "../update.js";
+import { installUpdate as installNow, updateDeps } from "../update-run.js";
 import { VERSION } from "../version.js";
 import { ACTIVITY_MAX, appendActivity, createActivityTracker } from "./activity.js";
 import {
@@ -45,7 +43,7 @@ import {
   type Store,
 } from "./contract.js";
 import { answerErrorText } from "./needs.js";
-import { cancelPair, confirmPair, pairStatus, startPair } from "./pair.js";
+import { answerRequest, type LinkRun, startLink } from "./pair.js";
 import { applyFix, getExtras, loadCheckup, loadSetup, planFix, setHelpers } from "./setup-data.js";
 
 /** Where the 14-day trial starts: the billing page of the web app (`CONVENO_APP_URL`, else production). */
@@ -68,6 +66,7 @@ export interface StoreOptions {
 const initial = (): AppState => ({
   connection: "connecting",
   sessions: [],
+  requests: [],
   activity: [],
 });
 
@@ -76,13 +75,16 @@ const reason = (e: unknown): string => (e instanceof Error ? e.message : String(
 const downState = (e: unknown): "daemon-down" | "stopped" =>
   (e as { kind?: unknown } | null)?.kind === "uninstalled" ? "stopped" : "daemon-down";
 
-function upsert<T extends { id: string }>(list: T[], item: T): T[] {
-  const i = list.findIndex((x) => x.id === item.id);
+function upsertBy<T>(list: T[], item: T, key: (x: T) => string): T[] {
+  const i = list.findIndex((x) => key(x) === key(item));
   if (i < 0) return [...list, item];
   const next = list.slice();
   next[i] = item;
   return next;
 }
+
+const upsert = <T extends { id: string }>(list: T[], item: T): T[] =>
+  upsertBy(list, item, (x) => x.id);
 
 /** Open and away sessions show in the app. */
 const shown = (s: Session): boolean => s.status !== "offline";
@@ -99,6 +101,7 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
   let offEvent: (() => void) | undefined;
   let closed = false;
   let reconnecting = false;
+  let link: LinkRun | undefined;
   const timers = new Set<ReturnType<typeof setInterval>>();
   const tracker = createActivityTracker();
 
@@ -142,6 +145,12 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
         } else patch.sessions = upsert(state.sessions, s);
         break;
       }
+      case "devices.request": {
+        const r = e.data.request;
+        const next = upsertBy(state.requests, r, (x) => x.requestId);
+        patch.requests = next;
+        break;
+      }
     }
     set(patch);
   }
@@ -150,13 +159,15 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
 
   async function pollRelay(c: ConvenoClient): Promise<void> {
     // A daemon with the relay off answers MethodNotFound (or an error): leave both undefined.
-    const [relay, devices] = await Promise.all([
+    const [relay, devices, requests] = await Promise.all([
       c["relay.status"]({}).catch(() => undefined),
       c["devices.list"]({}).catch(() => undefined),
+      c["devices.requests"]({}).catch(() => undefined),
     ]);
     const patch: Partial<AppState> = {};
     if (relay) patch.relay = relay as RelayStatus;
     if (devices) patch.devices = devices as DeviceList;
+    if (requests) patch.requests = requests.requests;
     if (relay || devices || state.relay || state.devices) set(patch);
   }
 
@@ -343,33 +354,42 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
     async setHelpers(on) {
       setHelpers(ctx, on);
     },
-    pair: async (role, onNotice) => {
-      const r = await startPair(live(), {
-        ...(role ? { role } : {}),
-        ...(onNotice ? { onStatus: (s: { notice?: string }) => onNotice(s.notice) } : {}),
+    async startLink(onView) {
+      link?.stop();
+      link = undefined;
+      link = await startLink(live(), {
+        onView: (v) => {
+          onView(v);
+          // Linked: show the computers at once, not at the next poll.
+          if (v.status.state === "done") void pollRelay(live()).catch(() => undefined);
+        },
       });
-      return { words: r.words, expiresAt: r.expiresAt };
     },
-    async pairStatus() {
-      const s = await pairStatus(live());
-      // Linked: show the new computer in the list at once, not at the next poll.
-      if (s?.state === "done") await pollRelay(live());
-      return s
-        ? {
-            state: s.state,
-            ...(s.error ? { error: s.error } : {}),
-            ...(s.reason ? { reason: s.reason } : {}),
-            ...(s.notice ? { notice: s.notice } : {}),
-          }
-        : undefined;
+    async answerLink(accept) {
+      if (!link) throw new Error("Nothing is being linked.");
+      await link.answer(accept);
     },
-    async confirmPair(code) {
-      await confirmPair(live(), true, code);
+    stopLink() {
+      link?.stop();
+      link = undefined;
+    },
+    async answerRequest(requestId, answer) {
+      const r = await answerRequest(live(), requestId, answer);
+      set({ requests: upsertBy(state.requests, r, (x) => x.requestId) });
+      if (r.state === "done") await pollRelay(live());
+      return r;
+    },
+    async keepDevice(deviceId) {
+      await live()["devices.keep"]({ device: deviceId as never });
       await pollRelay(live());
     },
-    async cancelPair() {
-      const r = await cancelPair(live());
-      if (r === "linked") await pollRelay(live());
+    async webApproval(action, approverId) {
+      const r = await live()["devices.webApproval"]({
+        action,
+        ...(approverId ? { approverId: approverId as never } : {}),
+      });
+      if (action === "start" && r.url) openInBrowser(ctx.platform, r.url);
+      if (action !== "status") await pollRelay(live());
       return r;
     },
     async revokeDevice(deviceId) {
@@ -459,48 +479,30 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
       openInBrowser(ctx.platform, billingUrl(ctx.env));
     },
     async checkUpdate() {
-      const latest = await latestVersion(updateDeps(), { force: true });
+      const latest = await latestVersion(updateDeps(ctx), { force: true });
       if (latest && isNewer(latest, VERSION)) set({ update: { current: VERSION, latest } });
       return { current: VERSION, ...(latest ? { latest } : {}) };
     },
     async installUpdate(version, onLine) {
       let stopped = false;
-      const hold = dataPaths(ctx.platform, ctx.dataDir).uninstalled;
-      let held = false;
       try {
-        const out = await runUpdate({
-          scriptPath: realScript(),
-          version,
-          install: realInstallDeps(),
-          onLine: onLine ?? (() => undefined),
-          async stopService() {
-            try {
-              if (!held && !existsSync(hold)) {
-                writeFileSync(hold, "", { mode: 0o600 });
-                held = true;
-              }
-            } catch {}
-            // This app's own connection would start the service again at once: let go of it first.
+        const out = await installNow(ctx, version, {
+          retry: "press u",
+          ...(onLine ? { onLine } : {}),
+          // This app's own connection would start the service again at once: let go of it first.
+          async release() {
             stopped = true;
             const old = client;
             client = undefined;
             offEvent?.();
             offEvent = undefined;
             await old?.close().catch(() => undefined);
-            await stopDaemonIfRunning({ ...ctx, out: () => undefined, err: () => undefined });
-          },
-          async startService(daemonEntry) {
-            const c = await ctx.connect(connectOpts({ ...ctx, daemonEntry }, true));
-            const running = c.daemonVersion;
-            await c.close().catch(() => undefined);
-            return running;
           },
         });
         const u = state.update;
         if (out.kind === "done" && u) set({ update: { ...u, installed: true } });
         return out;
       } finally {
-        if (held) rmSync(hold, { force: true });
         if (stopped) void reconnect();
       }
     },
@@ -512,22 +514,9 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
 
   /* ---------- updates ---------- */
 
-  const updateDeps = () => ({
-    settingsFile: settingsFile(ctx),
-    env: ctx.env,
-    now: () => ctx.now().getTime(),
-  });
-  const realScript = (): string | undefined => {
-    try {
-      return process.argv[1] ? realpathSync(process.argv[1]) : undefined;
-    } catch {
-      return process.argv[1];
-    }
-  };
-
   /** Once a day at most, in the background, and silent when it cannot ask. */
   async function loadUpdate(): Promise<void> {
-    const latest = await latestVersion(updateDeps());
+    const latest = await latestVersion(updateDeps(ctx));
     if (latest && isNewer(latest, VERSION) && !closed)
       set({ update: { current: VERSION, latest } });
   }

@@ -1,5 +1,5 @@
 /** Fake sessions and a fake store for the home tests and the preview script. Not used by the app. */
-import type { Session } from "@conveno/protocol";
+import type { LinkRequest, Session } from "@conveno/protocol";
 import type { ActivityEntry, AppActions, AppState, Store } from "../contract.js";
 
 export const sid = (n: number): string => `1${String(n).padStart(25, "0")}`;
@@ -163,8 +163,21 @@ export function fleetActivity(): ActivityEntry[] {
   }));
 }
 
+/** A new computer's request, as a linked computer sees it. */
+export function fakeRequest(requestId = "r1", over: Partial<LinkRequest> = {}): LinkRequest {
+  return {
+    requestId,
+    deviceId: "01KB0000000000000000000009" as LinkRequest["deviceId"],
+    name: "Dev-PC",
+    platform: "windows",
+    since: "2026-12-12T10:00:00.000Z",
+    state: "new",
+    ...over,
+  };
+}
+
 function fakeState(over: Partial<AppState> = {}): AppState {
-  return { connection: "ready", sessions: [], activity: [], ...over };
+  return { connection: "ready", sessions: [], requests: [], activity: [], ...over };
 }
 
 export interface FakeStore extends Store {
@@ -197,10 +210,12 @@ export function fakeStore(
     applyFix: none,
     getExtras: async () => ({ helpers: false }),
     setHelpers: none,
-    pair: async () => ({ words: ["1234", "5678"], expiresAt: "2999-01-01T00:00:00Z" }),
-    pairStatus: async () => undefined,
-    confirmPair: none,
-    cancelPair: async () => "stopped" as const,
+    startLink: none,
+    answerLink: none,
+    stopLink: () => undefined,
+    answerRequest: async (requestId) => fakeRequest(requestId),
+    keepDevice: none,
+    webApproval: async () => ({ state: "off", approvers: [] }),
     revokeDevice: none,
     renameDevice: async (name) => name,
     acceptDeviceList: async () => ({ member: true }),

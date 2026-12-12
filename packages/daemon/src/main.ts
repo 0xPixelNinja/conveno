@@ -52,10 +52,6 @@ async function main(
     ...(opts.windowThreads ? { windowThreads: opts.windowThreads } : {}),
     ...(opts.observers ? { observers: opts.observers } : {}),
     ...(opts.wakeHosts ? { wakeHosts: opts.wakeHosts } : {}),
-    onIdleExit: () => {
-      process.stderr.write("convenod: no sessions for a while, exiting.\n");
-      process.exit(0);
-    },
     // `conveno daemon stop` asks over the socket. The daemon has closed everything by now.
     onShutdown: () => process.exit(0),
   });

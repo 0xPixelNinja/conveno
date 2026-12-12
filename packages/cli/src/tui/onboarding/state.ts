@@ -2,6 +2,7 @@
 // does the work through OnboardingDeps and dispatches what happened.
 import type { CliKind } from "@conveno/protocol";
 import type { WorkerAccess } from "../../helper-access.js";
+import type { LinkView } from "../pair.js";
 import { installQuestion, MISSING_TEXT, updateQuestion } from "./copy.js";
 import type { StepResult, ToolInfo } from "./deps.js";
 
@@ -13,6 +14,7 @@ type Step =
   | "access"
   | "working"
   | "account"
+  | "link"
   | "finish";
 
 type RowState = "waiting" | "working" | "done" | "failed" | "skipped";
@@ -52,6 +54,21 @@ export interface Row {
   slow?: boolean;
 }
 
+/** A new computer asking its linked computers to say yes, after sign-in. */
+export interface LinkState {
+  /** This computer's name. */
+  name: string;
+  /** Each retry starts a new link. */
+  attempt: number;
+  view?: LinkView;
+  /** Nothing answered for a while: the spinner says what to do. */
+  quiet: boolean;
+  /** Why the link did not start, in words. */
+  startError?: { text: string; limit?: boolean };
+  /** The other computers' names, once linked. */
+  peers: string[];
+}
+
 export interface State {
   step: Step;
   start: "welcome" | "tools";
@@ -76,6 +93,14 @@ export interface State {
   /** One quiet line for the current screen. */
   notice?: string;
   signedInNow: boolean;
+  /** Set after sign-in: this computer is the first one, so nothing needs linking. */
+  first: boolean;
+  /** Set after sign-in when this computer is not in the list yet. */
+  link?: LinkState;
+  /** The new computer is linked: the last screen has no sign-in line to add. */
+  linked: boolean;
+  /** The person left the link screen without linking this computer. */
+  skipped: boolean;
   runningTools: CliKind[];
   /** The "Getting helpers ready" row. Absent when there is nothing to download. */
   workers?: { state: "working" | "done" | "skipped"; log: string[] };
@@ -117,6 +142,13 @@ export type Action =
   | { type: "signInDone" }
   | { type: "signInCancel" }
   | { type: "later" }
+  | { type: "membership"; kind: "first" | "unknown" | { name: string } }
+  | { type: "linkView"; view: LinkView }
+  | { type: "linkQuiet" }
+  | { type: "linkNotStarted"; error: { text: string; limit?: boolean } }
+  | { type: "linkPeers"; names: string[] }
+  | { type: "linkAgain" }
+  | { type: "linkLeave" }
   | { type: "running"; clis: CliKind[] }
   | { type: "workersStart" }
   | { type: "workersLine"; line: string }
@@ -139,6 +171,9 @@ export const initialState = (start: "welcome" | "tools"): State => ({
   showDetails: false,
   signIn: "idle",
   signedInNow: false,
+  first: false,
+  linked: false,
+  skipped: false,
   runningTools: [],
   stopping: false,
 });
@@ -502,7 +537,7 @@ export function reduce(s: State, a: Action): State {
     }
     case "signInDone": {
       const { signInCode: _c, notice: _n, ...rest } = s;
-      return { ...rest, signIn: "idle", signedIn: true, signedInNow: true, step: "finish" };
+      return { ...rest, signIn: "idle", signedIn: true, signedInNow: true, step: "link" };
     }
     case "signInCancel": {
       const { signInCode: _c, ...rest } = s;
@@ -511,6 +546,33 @@ export function reduce(s: State, a: Action): State {
     case "later": {
       const { notice: _n, ...rest } = s;
       return { ...rest, step: "finish" };
+    }
+    case "membership": {
+      if (s.step !== "link" || s.link) return s;
+      if (a.kind === "first") return { ...s, step: "finish", first: true };
+      if (a.kind === "unknown") return { ...s, step: "finish" };
+      return { ...s, link: { name: a.kind.name, attempt: 1, quiet: false, peers: [] } };
+    }
+    case "linkView": {
+      if (!s.link) return s;
+      const { startError: _e, ...link } = s.link;
+      return { ...s, link: { ...link, view: a.view } };
+    }
+    case "linkQuiet":
+      return s.link ? { ...s, link: { ...s.link, quiet: true } } : s;
+    case "linkNotStarted":
+      return s.link ? { ...s, link: { ...s.link, startError: a.error } } : s;
+    case "linkPeers":
+      return s.link ? { ...s, link: { ...s.link, peers: a.names } } : s;
+    case "linkAgain": {
+      if (!s.link) return s;
+      const { view: _v, startError: _e, ...link } = s.link;
+      return { ...s, link: { ...link, attempt: link.attempt + 1, quiet: false } };
+    }
+    case "linkLeave": {
+      const { link, ...rest } = s;
+      const linked = link?.view?.status.state === "done";
+      return { ...rest, step: "finish", linked, skipped: !linked };
     }
     case "running":
       return { ...s, runningTools: a.clis };
@@ -541,7 +603,7 @@ function toQuestionsAt(s: State, index: number): State {
 
 /* ---------- progress ---------- */
 
-/** A group of screens in the progress list. `remove` counts as `tools`, `question` as `questions`. */
+/** A group of screens in the progress list. `remove` counts as `tools`, `question` as `questions`, `link` as `account`. */
 export type Stage = "welcome" | "tools" | "questions" | "access" | "working" | "account" | "finish";
 
 const STAGE_ORDER: readonly Stage[] = [
@@ -555,7 +617,13 @@ const STAGE_ORDER: readonly Stage[] = [
 ];
 
 const stageOf = (step: Step): Stage =>
-  step === "remove" ? "tools" : step === "question" ? "questions" : step;
+  step === "remove"
+    ? "tools"
+    : step === "question"
+      ? "questions"
+      : step === "link"
+        ? "account"
+        : step;
 
 /**
  * The stages this run goes through, as far as is known now, and where it is. Display only: the

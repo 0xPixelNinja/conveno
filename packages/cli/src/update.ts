@@ -212,6 +212,8 @@ export interface UpdateRun {
   scriptPath: string | undefined;
   version: string;
   install: InstallDeps;
+  /** How the person tries again, shown when files are in use: "press u" or "run conveno update". */
+  retry: string;
   onLine(line: string): void;
   /**
    * Stop Conveno's background service, as `conveno daemon stop` does, and keep it stopped until
@@ -242,7 +244,7 @@ export async function runUpdate(r: UpdateRun): Promise<UpdateOutcome> {
     // The open AI tools' Conveno processes still hold files. Conveno leaves those tools alone.
     const reason =
       r.install.platform === "win32" && FILES_IN_USE.test(res.log)
-        ? "Conveno's files are in use. Close your AI tools, then press u again."
+        ? `Some files are in use. Close your AI tools, then ${r.retry} again.`
         : res.reason;
     return { kind: "failed", reason, command: step.display };
   }

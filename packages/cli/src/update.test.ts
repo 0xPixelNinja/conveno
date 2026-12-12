@@ -202,7 +202,12 @@ describe("runUpdate", () => {
     mkdirSync(pkg(), { recursive: true });
     writeFileSync(join(pkg(), "package.json"), JSON.stringify({ version }));
   };
-  const base = { version: "0.2.7", onLine: () => undefined, stopService: async () => undefined };
+  const base = {
+    version: "0.2.7",
+    retry: "press u",
+    onLine: () => undefined,
+    stopService: async () => undefined,
+  };
 
   it("stops the service, installs the exact version, and starts the service from the new files", async () => {
     const order: string[] = [];
@@ -268,19 +273,41 @@ describe("runUpdate", () => {
     });
   });
 
-  it("on Windows says to close the AI tools when files stay in use", async () => {
-    const install = proc(1, ["npm error code EPERM", "npm error syscall rmdir"]);
-    const out = await runUpdate({
-      ...base,
-      scriptPath: "C:/Users/u/AppData/Roaming/npm/node_modules/@conveno/cli/dist/bin.js",
-      install: { ...install, platform: "win32" },
-      startService: async () => "0.2.7",
+  describe("when files stay in use", () => {
+    const winPath = "C:/Users/u/AppData/Roaming/npm/node_modules/@conveno/cli/dist/bin.js";
+    it.each(["EPERM", "EBUSY"])("on Windows (%s) says to close the AI tools", async (code) => {
+      const install = proc(1, [`npm error code ${code}`, "npm error syscall rmdir"]);
+      const out = await runUpdate({
+        ...base,
+        scriptPath: winPath,
+        install: { ...install, platform: "win32" },
+        startService: async () => "0.2.7",
+      });
+      expect(out).toEqual({
+        kind: "failed",
+        reason: "Some files are in use. Close your AI tools, then press u again.",
+        command: "npm install -g --prefer-online @conveno/cli@0.2.7",
+      });
     });
-    expect(out.kind).toBe("failed");
-    if (out.kind === "failed") {
-      expect(out.reason).toContain("Close your AI tools");
-      expect(out.command).toBe("npm install -g --prefer-online @conveno/cli@0.2.7");
-    }
+    it("names the command when the person ran it", async () => {
+      const out = await runUpdate({
+        ...base,
+        retry: "run conveno update",
+        scriptPath: winPath,
+        install: { ...proc(1, ["npm error code EPERM"]), platform: "win32" },
+        startService: async () => "0.2.7",
+      });
+      expect(out).toMatchObject({ reason: expect.stringMatching(/run conveno update again\.$/) });
+    });
+    it("is not claimed on other systems, where EPERM is a permissions problem", async () => {
+      const out = await runUpdate({
+        ...base,
+        scriptPath: scriptPath(),
+        install: proc(1, ["npm error code EPERM"]),
+        startService: async () => "0.2.7",
+      });
+      expect(out).toMatchObject({ kind: "failed", reason: expect.not.stringContaining("in use") });
+    });
   });
 
   it("says why it failed and what to run", async () => {

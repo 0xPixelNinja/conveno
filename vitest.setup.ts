@@ -10,6 +10,9 @@ for (const name of Object.keys(process.env)) {
 // Tests never send usage data, whatever a test sets up around it.
 process.env.CONVENO_TELEMETRY = "0";
 
+// Nor do they set up a login start: that would reach the real systemd, launchd or registry.
+process.env.CONVENO_NO_LOGIN_START = "1";
+
 // Ink redraws after a key or click take a few hundred ms, and busy CI runners (Windows most of
 // all) can push that past vitest's 1 s waitFor default. Give every waitFor 5 s unless a test asks
 // for something else. A passing wait still returns as soon as it passes.

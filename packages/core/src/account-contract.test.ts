@@ -4,9 +4,13 @@ import { join } from "node:path";
 import {
   type ACCOUNT_FIXTURE_FILES,
   AccountFixtureFile,
+  APPROVER_SETUP_TICKET_HEADER,
   type AccountFixtureCase as FixtureCase,
 } from "@conveno/protocol";
 import accountMe from "@conveno/protocol/fixtures/account-api/account-me.json" with {
+  type: "json",
+};
+import approverSetup from "@conveno/protocol/fixtures/account-api/approver-setup.json" with {
   type: "json",
 };
 import authToken from "@conveno/protocol/fixtures/account-api/auth-token.json" with {
@@ -18,6 +22,9 @@ import deviceBind from "@conveno/protocol/fixtures/account-api/device-bind.json"
 import deviceCode from "@conveno/protocol/fixtures/account-api/device-code.json" with {
   type: "json",
 };
+import deviceLinkRequest from "@conveno/protocol/fixtures/account-api/device-link-request.json" with {
+  type: "json",
+};
 import deviceToken from "@conveno/protocol/fixtures/account-api/device-token.json" with {
   type: "json",
 };
@@ -27,9 +34,14 @@ import {
   bindAccountDevice,
   DEVICE_CLIENT_ID,
   type DeviceDetails,
+  deleteLinkRequest,
   fetchAccountStatus,
+  getApproverSetup,
+  getLinkRequest,
   jwtClaim,
   pollDeviceCode,
+  postApproverSetup,
+  postLinkRequest,
   readAccountTokens,
   requestAccessToken,
   requestDeviceCode,
@@ -49,6 +61,8 @@ const FILES = {
   "account-me": accountMe,
   "device-code": deviceCode,
   "device-token": deviceToken,
+  "device-link-request": deviceLinkRequest,
+  "approver-setup": approverSetup,
 } satisfies Record<(typeof ACCOUNT_FIXTURE_FILES)[number], unknown>;
 
 const fixtures = Object.fromEntries(
@@ -94,7 +108,7 @@ function serve(...cases: FixtureCase[]): { fetch: typeof fetch; seen: string[] }
     } else {
       expect(init?.body ?? undefined).toBeUndefined();
     }
-    return new Response(JSON.stringify(c.response.body), {
+    return new Response(c.response.status === 204 ? null : JSON.stringify(c.response.body), {
       status: c.response.status,
       headers: { "content-type": "application/json" },
     });
@@ -291,7 +305,125 @@ const behaviour: Record<string, Behaviour> = {
     await rejectsWith((await poll([byName("device-token", "invalid_grant")])).result, "server");
   },
   "device-token/other_client": () => foreignClient("device-token", "other_client"),
+
+  "device-link-request/waiting_plain": () => linkPost("waiting_plain"),
+  "device-link-request/waiting_with_web_fields": () => linkPost("waiting_with_web_fields"),
+  "device-link-request/partial_web_fields": () => linkPostFails("partial_web_fields", "server"),
+  "device-link-request/not_bound": () => linkPostFails("not_bound", "server"),
+  "device-link-request/unknown_session_post": () =>
+    linkPostFails("unknown_session_post", "session_expired"),
+  "device-link-request/status_waiting": () => linkStatus("status_waiting"),
+  "device-link-request/status_declined": () => linkStatus("status_declined"),
+  "device-link-request/status_approved": () => linkStatus("status_approved"),
+  "device-link-request/status_none": () => linkStatus("status_none"),
+  "device-link-request/unknown_session_get": async () => {
+    await signedIn();
+    await rejectsWith(
+      getLinkRequest(file, io(serve(byName("device-link-request", "unknown_session_get")).fetch)),
+      "session_expired",
+    );
+  },
+  "device-link-request/withdrawn": async () => {
+    await signedIn();
+    await deleteLinkRequest(file, io(serve(byName("device-link-request", "withdrawn")).fetch));
+  },
+  "device-link-request/unknown_session_delete": async () => {
+    await signedIn();
+    await rejectsWith(
+      deleteLinkRequest(
+        file,
+        io(serve(byName("device-link-request", "unknown_session_delete")).fetch),
+      ),
+      "session_expired",
+    );
+  },
+
+  "approver-setup/ticket_issued": async () => {
+    await signedIn();
+    const c = byName("approver-setup", "ticket_issued");
+    expect(await postApproverSetup(file, io(serve(c).fetch))).toEqual(c.response.body);
+  },
+  "approver-setup/not_a_member": async () => {
+    await signedIn();
+    await rejectsWith(
+      postApproverSetup(file, io(serve(byName("approver-setup", "not_a_member")).fetch)),
+      "server",
+    );
+  },
+  "approver-setup/unknown_session_post": async () => {
+    await signedIn();
+    await rejectsWith(
+      postApproverSetup(file, io(serve(byName("approver-setup", "unknown_session_post")).fetch)),
+      "session_expired",
+    );
+  },
+  "approver-setup/setup_waiting": () => setupStatus("setup_waiting"),
+  "approver-setup/setup_ready": () => setupStatus("setup_ready"),
+  "approver-setup/setup_expired": () => setupStatus("setup_expired"),
+  "approver-setup/unknown_ticket": async () => {
+    await signedIn();
+    const c = byName("approver-setup", "unknown_ticket");
+    await rejectsWith(
+      getApproverSetup(
+        file,
+        c.request.headers?.[APPROVER_SETUP_TICKET_HEADER] ?? "",
+        io(serve(c).fetch),
+      ),
+      "server",
+    );
+  },
+  // The client always sends a ticket, so this case is only replayed as the server's answer.
+  "approver-setup/unknown_session_get": async () => {
+    const c = byName("approver-setup", "unknown_session_get");
+    const res = (await serve(c).fetch(`${API}/api/approver/setup`, {
+      headers: Object.fromEntries(
+        Object.entries(c.request.headers ?? {}).map(([k, v]) => [k, fill(v)]),
+      ),
+    })) as Response;
+    expect(res.status).toBe(401);
+  },
 };
+
+const signedIn = () => writeAccountTokens(file, tokens());
+
+async function linkPost(name: string) {
+  await signedIn();
+  const c = byName("device-link-request", name);
+  const body = c.request.body as Parameters<typeof postLinkRequest>[1];
+  const sent = body && Object.keys(body).length > 0 ? body : undefined;
+  expect(await postLinkRequest(file, sent, io(serve(c).fetch))).toEqual(c.response.body);
+}
+
+async function linkPostFails(name: string, code: string) {
+  await signedIn();
+  const c = byName("device-link-request", name);
+  await rejectsWith(
+    postLinkRequest(
+      file,
+      c.request.body as Parameters<typeof postLinkRequest>[1],
+      io(serve(c).fetch),
+    ),
+    code,
+  );
+}
+
+async function linkStatus(name: string) {
+  await signedIn();
+  const c = byName("device-link-request", name);
+  expect(await getLinkRequest(file, io(serve(c).fetch))).toEqual(c.response.body);
+}
+
+async function setupStatus(name: string) {
+  await signedIn();
+  const c = byName("approver-setup", name);
+  expect(
+    await getApproverSetup(
+      file,
+      c.request.headers?.[APPROVER_SETUP_TICKET_HEADER] ?? "",
+      io(serve(c).fetch),
+    ),
+  ).toEqual(c.response.body);
+}
 
 /**
  * The client only ever sends `conveno-cli`, so a case with another client id is not replayed

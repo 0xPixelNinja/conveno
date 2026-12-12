@@ -17,8 +17,8 @@ export const RELAY_MAX_DEVICES = 64;
  * `RELAY_MAX_DEVICES` for `pro`.
  */
 export const FREE_MAX_DEVICES = 2;
-/** Most entries a device list may have (256 adds, each revoked at most once). */
-export const RELAY_MAX_LIST_ENTRIES = 512;
+/** Most entries a device list may have (256 adds, each revoked at most once, 256 renames). */
+export const RELAY_MAX_LIST_ENTRIES = 768;
 
 const v = z.literal(RELAY_FRAME_VERSION);
 /** Unix epoch milliseconds. */
@@ -54,7 +54,7 @@ export type RelayClientInfo = z.infer<typeof RelayClientInfo>;
 /**
  * Device to relay, answering `challenge`: proves the device owns `signingKey`. The relay binds a
  * device id to the first signing key it sees for it (per account) and refuses a different key.
- * `client` and `features` are optional, and the relay accepts a hello without them.
+ * `client` is optional, and the relay accepts a hello without it (it may then refuse the version).
  */
 export const RelayHello = z.object({
   t: z.literal("hello"),
@@ -65,8 +65,6 @@ export const RelayHello = z.object({
   /** Ed25519 signature over the canonical hello bytes (PROTOCOL.md section 6.2). */
   sig: RelaySig,
   client: RelayClientInfo.optional(),
-  /** Optional protocol features the device supports, for the relay to branch on later. */
-  features: z.array(z.string().min(1).max(64)).max(32).optional(),
 });
 
 /** Relay to device after a good `hello`. `online` lists the account's other connected devices. */
@@ -131,9 +129,9 @@ export const RelayPair = z.object({
  * version, which the relay stores only if it verifies and strictly extends the stored one.
  * Relay to device: sent after `ready` and to every connected device whenever the list changes.
  * An active member gets the whole list (`chain`; empty when the account has none). Any other
- * device gets `chain: []` with only the stored list's `head` and `length`, which is all a device
- * being paired needs to check the list its inviter sends it. The entries are checked by
- * @conveno/crypto.
+ * device gets `chain: []` with only the stored list's `head` and `length`, which is all a new
+ * computer needs to check the list an old one sends it, plus `online`, the number of active
+ * members connected. The entries are checked by @conveno/crypto.
  */
 export const RelayList = z.object({
   t: z.literal("list"),
@@ -144,6 +142,19 @@ export const RelayList = z.object({
     .regex(/^[0-9a-f]{64}$/)
     .optional(),
   length: z.number().int().min(1).max(RELAY_MAX_LIST_ENTRIES).optional(),
+  /** To a device outside the list only: how many active members are connected. */
+  online: z.number().int().min(0).max(RELAY_MAX_DEVICES).optional(),
+});
+
+/**
+ * A device outside the list asks to be added with an entry a web approval signed (PROTOCOL.md
+ * section 6.4). The relay checks the entry, and if it extends the stored list stores it as
+ * `list` would. `entry` is a device list entry, checked by @conveno/crypto.
+ */
+export const RelayJoin = z.object({
+  t: z.literal("join"),
+  v,
+  entry: z.record(z.string(), z.unknown()),
 });
 
 export const RelayError = z.object({
@@ -154,7 +165,16 @@ export const RelayError = z.object({
   minVersion: z.string().min(1).max(64).optional(),
   /** With `device_limit`: how many computers the account may link. */
   maxDevices: z.number().int().min(1).max(RELAY_MAX_DEVICES).optional(),
+  /** With `list_rejected`: a short token for why (see {@link RELAY_LIST_REJECT_REASONS}). */
+  reason: z.string().min(1).max(64).optional(),
 });
+
+/**
+ * Tokens of `list_rejected`'s `reason`. `stale`: the stored list moved on, so a `join` entry no
+ * longer extends it; the sender builds it again. `invalid`: the list or entry does not verify.
+ * `not_allowed`: the sender may not publish or join (not a member, revoked, wrong id or key).
+ */
+export const RELAY_LIST_REJECT_REASONS = ["stale", "invalid", "not_allowed"] as const;
 
 export const RelayFrame = z.discriminatedUnion("t", [
   RelayChallenge,
@@ -165,6 +185,7 @@ export const RelayFrame = z.discriminatedUnion("t", [
   RelayAck,
   RelayPair,
   RelayList,
+  RelayJoin,
   RelayError,
 ]);
 export type RelayFrame = z.infer<typeof RelayFrame>;
@@ -176,6 +197,7 @@ export type RelayEnvelope = z.infer<typeof RelayEnvelope>;
 export type RelayAck = z.infer<typeof RelayAck>;
 export type RelayPair = z.infer<typeof RelayPair>;
 export type RelayList = z.infer<typeof RelayList>;
+export type RelayJoin = z.infer<typeof RelayJoin>;
 export type RelayError = z.infer<typeof RelayError>;
 
 /**
@@ -210,7 +232,7 @@ export const RELAY_ERROR_CODES = [
   "device_mismatch",
   /** The sender or recipient is not an active member of the stored device list. */
   "not_member",
-  /** A published list does not verify or does not strictly extend the stored one. */
+  /** A published list or joined entry does not verify or does not strictly extend the stored one. */
   "list_rejected",
   /**
    * The client is older than the relay accepts (its hello's `client.version` is below the
@@ -274,6 +296,10 @@ export const RelayPayload = z.discriminatedUnion("type", [
     message: Message,
     hops: z.number().int().min(0).max(1_000).optional(),
   }),
+  /** The sender's person signed out there. Peers show it quietly until it sends anything again. */
+  z.object({ type: z.literal("signed_out") }),
+  /** A linked computer ends the hold on a computer that was linked from the web. */
+  z.object({ type: z.literal("keep"), deviceId: DeviceId }),
   /** A message the recipient device could not deliver. */
   z.object({
     type: z.literal("bounce"),

@@ -1,34 +1,44 @@
 /**
- * Other computers: yours that are linked, adding one or joining one with a pairing code,
- * renaming this one, removing one, and fixing a list that does not match. Two clear actions: "Add a computer" (this one invites) and "Join with a code"
- * (this one is the new computer and joins).
+ * Other computers: yours that are linked, adding one (the new computer asks, you say yes here),
+ * linking this one, web approval, renaming this one, removing one, and fixing a list that does
+ * not match.
  */
 import { ConvenoError } from "@conveno/core";
-import type { IpcResult } from "@conveno/protocol";
+import type { IpcResult, LinkRequest } from "@conveno/protocol";
 import { Box, Text } from "ink";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { AppState, Store } from "../contract.js";
 import {
   atLeast,
   Buttons,
-  cellWidth,
   DialogConfirm,
   DialogPrompt,
   DialogSelect,
   type KeyHint,
-  Panel,
   Spinner,
   TitledBox,
   useDialog,
+  useDialogEntry,
+  useDialogRoom,
   useKeys,
   useViewport,
-  wrapRows,
   wrapWords,
 } from "../kit/index.js";
-import { strong, useKit } from "../kit/util.js";
+import { useKit } from "../kit/util.js";
+import {
+  compareText,
+  LINK_TEXT,
+  type LinkView,
+  linkEnd,
+  linkedText,
+  linkStartText,
+  waitingPeerText,
+  webText,
+} from "../pair.js";
 import { canStartTrial, planText, proEnded, useAccountRefresh } from "./account.js";
 import type { HomeDeps } from "./deps.js";
 import { useStoreState } from "./hooks.js";
+import { confirmRemove, NumberBox, openRequestDialog } from "./link-dialog.js";
 import { Keys, Lede, PickList, Quiet, useRoom } from "./parts.js";
 import { SignIn } from "./signin.js";
 import { reasonOf } from "./util.js";
@@ -66,19 +76,15 @@ export function needsSignIn(state: AppState): boolean {
 type Phase =
   | { k: "idle" }
   | { k: "signing-in" }
-  | { k: "waiting"; since: number; notice?: string }
-  | { k: "confirm"; words: string[]; expiresAt: number }
-  | { k: "finishing" }
-  | { k: "done" }
-  | { k: "failed"; error: string };
+  | { k: "link"; since: number; view?: LinkView; quiet: boolean }
+  | { k: "web"; step: "waiting" | "confirm"; url?: string };
 
-const MAX_TIMER = 2_147_483_647;
 /** The one wording of what the service can see. Short enough for a 60-column window. */
 const PRIVACY_LINE = "We only see names and message sizes, never content.";
 const CONFLICT_LINE = "Your computers' lists don't match, so linking is paused. Press f to fix it.";
-const EXPIRED = "Time ran out. Start again on both computers.";
-const STOPPED = "Linking stopped. Start again on both computers.";
-const BOTH = "Do this on both computers at the same time. It takes about a minute.";
+const WEB_ON_LINE = "Web approval is on.";
+/** After this long with no answer, the waiting screen says what to do. */
+const QUIET_MS = 20_000;
 
 /** A computer's name: 1 to 64 characters, no control characters. Returns the reason when wrong. */
 export function nameProblem(text: string, current: string): string | undefined {
@@ -117,13 +123,9 @@ export function matchListCode(
   return { head: t };
 }
 
-type Role = "invite" | "join";
-const TITLE: Record<Role, string> = { invite: "Add a computer", join: "Join with a code" };
-
 const REMOVED_NOTE =
   "This computer was removed from your linked computers. Press f to start over, then link it again.";
 const CONFLICT_NOTE = "Your computers' lists don't match, so linking is paused. Press f to fix it.";
-const LIMIT_NOTE = "Free links 2 computers. Pro links up to 64.";
 const LINKED_NOTE = "This computer is already linked. Choose Add a computer to add another one.";
 const NAME_LOCKED_NOTE =
   "Its name can't change while it's linked. To rename it, remove it on another computer, start over here, rename it, then link again.";
@@ -146,7 +148,7 @@ function hereText(e: unknown, fallback?: string): string {
       case "signed_out":
         return "Sign in again on this computer first.";
       case "device_limit":
-        return LIMIT_NOTE;
+        return LINK_TEXT.limit;
       case "device_not_in_list":
         return "This computer isn't in that list, so it can't use it. Choose Start over on this computer instead.";
       case "list_reset":
@@ -156,52 +158,41 @@ function hereText(e: unknown, fallback?: string): string {
   return reasonOf(e, fallback);
 }
 
-/** Step one of linking: the code this computer shows, to type on the other one. */
-function CodeToType({ words }: { words: string[] }) {
-  const k = useKit();
-  const room = useRoom();
-  const code = words.join(" ");
-  return (
-    <>
-      <Text {...k.ink}>{wrapWords("1. On the other computer, type this code:", room.width)}</Text>
-      <Panel width={cellWidth(code) + 4} accent>
-        <Text {...strong(k)} {...k.ink}>
-          {code}
-        </Text>
-      </Panel>
-    </>
-  );
-}
-
-/** Over the box for the other computer's code. In a short window only the two steps show. */
-function PromptHead({ words }: { words: string[] }) {
-  const k = useKit();
-  const room = useRoom();
-  const rows = (t: string): number => wrapRows(t, room.width).length;
-  const step2 = "2. Type the code the other computer shows:";
-  // The steps, the code's box (3), the text box, a two-row error, the buttons and a blank row.
-  const least = rows("1. On the other computer, type this code:") + 3 + rows(step2) + 5;
-  const roomy = least + rows(BOTH) + 2 <= room.height;
-  return (
-    <Box flexDirection="column">
-      {roomy ? (
-        <>
-          <Quiet>{BOTH}</Quiet>
-          <Text> </Text>
-        </>
-      ) : null}
-      <CodeToType words={words} />
-      {roomy ? <Text> </Text> : null}
-      <Text {...k.ink}>{wrapWords(step2, room.width)}</Text>
-    </Box>
-  );
-}
-
 export interface ComputersProps {
   store: Store;
   deps: HomeDeps;
   onBack(): void;
 }
+
+/** Add a computer, on a linked one: nothing starts here, the new computer does the asking. */
+function AddHint() {
+  const k = useKit();
+  const entry = useDialogEntry();
+  const room = useDialogRoom();
+  return (
+    <Box flexDirection="column" width={room.width}>
+      {[
+        "1. Install Conveno on the new computer.",
+        "2. Sign in with the same account.",
+        "3. Say yes here when this computer asks.",
+      ].map((line) => (
+        <Text key={line} wrap="wrap" {...k.ink}>
+          {wrapWords(line, room.width)}
+        </Text>
+      ))}
+      <Box marginTop={1}>
+        <Buttons
+          items={[{ id: "ok", label: "OK" }]}
+          value="ok"
+          onChange={() => undefined}
+          onSubmit={() => entry.close()}
+        />
+      </Box>
+    </Box>
+  );
+}
+
+const ACTIVE: LinkRequest["state"][] = ["new", "checking", "confirm", "waiting_peer"];
 
 export function ComputersScreen({ store, deps, onBack }: ComputersProps) {
   const k = useKit();
@@ -214,170 +205,197 @@ export function ComputersScreen({ store, deps, onBack }: ComputersProps) {
   const [focus, setFocus] = useState(0);
   const [note, setNote] = useState<{ text: string; ok: boolean; quiet?: boolean } | undefined>();
   const [pitchButton, setPitchButton] = useState("go");
-  const [role, setRole] = useState<Role>("invite");
   const [actionButton, setActionButton] = useState("");
+  const [linkButton, setLinkButton] = useState("");
   const [trialOpened, setTrialOpened] = useState(false);
-  // The last Add a computer was turned away because the plan links no more: offer the upgrade.
+  // The last link was turned away because the plan links no more: offer the upgrade.
   const [limitHit, setLimitHit] = useState(false);
-  const cancelled = useRef(false);
-  const startCount = useRef(0);
-  // The prompt for the other computer's words is open over this screen.
-  const asking = useRef(false);
+  const stopped = useRef(false);
 
   const machines = machinesOf(state);
   const conflict = state.devices?.conflict;
   // Another computer removed this one: its list is stale, and it can only start over.
   const removed = state.relay?.state === "revoked";
-  // In a signed list (members carry when they were added), and linked with another computer.
+  // In a signed list (members carry when they were added). A computer that is not is the new one.
   const inList = machines.some((d) => d.self && d.addedAt !== undefined);
-  const linked = inList && machines.length > 1;
+  const approvers = state.devices?.approvers ?? [];
+  const webOn = approvers.length > 0;
+  const requests = state.requests.filter((r) => ACTIVE.includes(r.state));
   const pitch = needsSignIn(state);
   useAccountRefresh(store, limitHit && trialOpened);
-  const at = Math.min(focus, Math.max(0, machines.length - 1));
-  const pairing = phase.k === "waiting" || phase.k === "confirm" || phase.k === "finishing";
+  const rowCount = machines.length + (inList ? requests.length : 0);
+  const at = Math.min(focus, Math.max(0, rowCount - 1));
+  const linking = phase.k === "link";
+  const linkState = phase.k === "link" ? phase.view?.status.state : undefined;
+  const linkOver = linkState === "done" || linkState === "failed";
 
-  const startPairing = async (as: Role): Promise<void> => {
-    if (pairing) return;
-    setRole(as);
-    // The most specific reason first: removed, then a list conflict, then already linked.
+  // The screen goes away mid-link: stop following it.
+  useEffect(
+    () => () => {
+      actions.stopLink();
+    },
+    [actions],
+  );
+
+  const startLinking = async (): Promise<void> => {
+    if (linking && !linkOver) return;
+    // The most specific reason first: removed, then a list conflict.
     if (removed) return setNote({ text: REMOVED_NOTE, ok: false });
-    // The conflict line is already on screen: the note only says what comes first.
     if (conflict) return setNote({ text: "Fix the lists first. Press f.", ok: false });
-    if (as === "join" && linked) return setNote({ text: LINKED_NOTE, ok: false });
     if (!state.relay) {
       setNote({ text: "Linking computers isn't on for this one yet. Sign in first.", ok: false });
       return;
     }
-    cancelled.current = false;
+    stopped.current = false;
     setLimitHit(false);
-    startCount.current = state.devices?.devices.length ?? 0;
-    const since = Date.now();
     setNote(undefined);
-    setPhase({ k: "waiting", since });
+    setLinkButton("");
+    setPhase({ k: "link", since: Date.now(), quiet: false });
     try {
-      const r = await actions.pair(as, (notice) => {
-        if (cancelled.current) return;
-        setPhase((p) => (p.k === "waiting" && p.notice !== notice ? { ...p, notice } : p));
+      await actions.startLink((view) => {
+        if (stopped.current) return;
+        setPhase((p) => (p.k === "link" ? { ...p, view } : p));
+        const end = view.status.state === "failed" ? linkEnd(view) : undefined;
+        if (end?.limit) {
+          setLimitHit(true);
+          setNote({ text: end.text, ok: false });
+          setPhase({ k: "idle" });
+        }
       });
-      if (cancelled.current) return;
-      setPhase({
-        k: "confirm",
-        words: r.words,
-        expiresAt: Date.parse(r.expiresAt) || since + 300_000,
-      });
-      askWords(r.words, as);
     } catch (e) {
-      if (cancelled.current) return;
-      const text = hereText(e, "Linking didn't start.");
-      // A refusal before anything started belongs on the list, next to the key that fixes it.
-      if (e instanceof ConvenoError && e.reason) {
-        setPhase({ k: "idle" });
-        setNote({ text, ok: false });
-        if (e.reason === "device_limit") setLimitHit(true);
-      } else setPhase({ k: "failed", error: text });
-    }
-  };
-
-  // Stop at any step, and say only what is true: the daemon may refuse (the new list is being
-  // stored), or the linking may have finished already.
-  const stopPairing = async (): Promise<void> => {
-    cancelled.current = true;
-    try {
-      const r = await actions.cancelPair();
-      if (r === "linked") return setPhase({ k: "done" });
+      if (stopped.current) return;
+      const known = linkStartText(e);
       setPhase({ k: "idle" });
-      setNote({ text: STOPPED, ok: false, quiet: true });
-    } catch (e) {
-      cancelled.current = false;
-      setNote({ text: reasonOf(e, "Couldn't stop linking. Try again."), ok: false });
+      setNote({ text: known?.text ?? hereText(e, "Linking didn't start."), ok: false });
+      if (known?.limit) setLimitHit(true);
     }
   };
 
-  // The words go in a prompt over this screen. A wrong guess stays in it; esc stops pairing.
-  const askWords = (words: string[], as: Role): void => {
-    asking.current = true;
-    dialog.push(
-      <DialogPrompt
-        head={<PromptHead words={words} />}
-        placeholder="the code on the other computer"
-        action="Link"
-        clearOnError
-        onSubmit={async (code) => {
-          try {
-            await actions.confirmPair(code);
-          } catch (e) {
-            return reasonOf(e, "That is not what the other computer shows.");
+  // No on the number, or cancel at any step. The daemon may refuse (the new list is being
+  // stored), so say only what it said.
+  const answerLink = async (accept: boolean): Promise<void> => {
+    try {
+      await actions.answerLink(accept);
+    } catch (e) {
+      setNote({ text: reasonOf(e, "That did not work. Try again."), ok: false });
+    }
+  };
+
+  // Nothing answered for a while: say what to do.
+  useEffect(() => {
+    if (phase.k !== "link" || phase.quiet) return;
+    if (phase.view && phase.view.status.state !== "waiting") return;
+    const t = setTimeout(
+      () => setPhase((p) => (p.k === "link" ? { ...p, quiet: true } : p)),
+      QUIET_MS,
+    );
+    return () => clearTimeout(t);
+  }, [phase]);
+
+  /* ---------- web approval ---------- */
+
+  const webStep = phase.k === "web" ? phase.step : undefined;
+  useEffect(() => {
+    if (webStep !== "waiting") return;
+    let live = true;
+    const poll = (): void => {
+      void actions.webApproval("status").then(
+        (r) => {
+          if (!live) return;
+          if (r.state === "confirm") setPhase({ k: "web", step: "confirm" });
+          else if (r.state === "on") {
+            setPhase({ k: "idle" });
+            setNote({ text: WEB_ON_LINE, ok: true });
           }
-          asking.current = false;
-          setPhase({ k: "finishing" });
-        }}
-        onCancel={() => {
-          if (!asking.current) return;
-          asking.current = false;
-          void stopPairing();
-        }}
+        },
+        () => undefined,
+      );
+    };
+    poll();
+    const id = setInterval(poll, 1000);
+    return () => {
+      live = false;
+      clearInterval(id);
+    };
+  }, [webStep, actions]);
+
+  const startWeb = (): void => {
+    void (async () => {
+      try {
+        const r = await actions.webApproval("start");
+        setPhase({ k: "web", step: "waiting", ...(r.url ? { url: r.url } : {}) });
+      } catch (e) {
+        setNote({ text: hereText(e, "Couldn't start web approval. Try again."), ok: false });
+      }
+    })();
+  };
+  const addPasskey = (): void => {
+    void (async () => {
+      try {
+        await actions.webApproval("add");
+        setPhase({ k: "idle" });
+        setNote({ text: WEB_ON_LINE, ok: true });
+      } catch (e) {
+        setPhase({ k: "idle" });
+        setNote({ text: hereText(e, "Couldn't add the passkey. Try again."), ok: false });
+      }
+    })();
+  };
+  const turnOffWeb = (): void => {
+    void (async () => {
+      try {
+        for (const a of approvers) await actions.webApproval("remove", a.approverId);
+        setNote({ text: "Web approval is off.", ok: true });
+      } catch (e) {
+        setNote({ text: hereText(e, "Couldn't turn it off. Try again."), ok: false });
+      }
+    })();
+  };
+  const openWeb = (): void => {
+    if (removed || conflict) {
+      setNote({ text: removed ? REMOVED_NOTE : "Fix the lists first. Press f.", ok: false });
+      return;
+    }
+    if (webOn) {
+      dialog.push(
+        <DialogConfirm
+          message="Web approval is on."
+          yes="Turn it off"
+          no="Not now"
+          defaultNo
+          onYes={turnOffWeb}
+        />,
+        { title: "Web approval", size: "medium" },
+      );
+      return;
+    }
+    dialog.push(
+      <DialogConfirm
+        message="Link a new computer from conveno.dev with a passkey."
+        detail="This is less secure than saying yes on a computer."
+        yes="Set it up"
+        no="Not now"
+        defaultNo
+        onYes={startWeb}
       />,
-      { title: TITLE[as], size: "medium" },
+      { title: "Web approval", size: "medium" },
     );
   };
 
-  // While the codes are up and after our side is confirmed, follow the other side: it may stop,
-  // or finish.
-  useEffect(() => {
-    if (phase.k !== "finishing" && phase.k !== "confirm") return;
-    const id = setInterval(() => {
-      void (async () => {
-        const s = await actions.pairStatus().catch(() => undefined);
-        if (cancelled.current || !s) return;
-        if (s.state === "done") {
-          if (asking.current) {
-            asking.current = false;
-            dialog.pop();
-          }
-          setPhase({ k: "done" });
-        } else if (s.state === "failed") {
-          // Close the prompt for the code, if open, without stopping again.
-          if (asking.current) {
-            asking.current = false;
-            dialog.pop();
-          }
-          if (s.reason === "device_limit") {
-            // Back to the list, where the note and the upgrade button are.
-            setLimitHit(true);
-            setNote({ text: s.error ?? LIMIT_NOTE, ok: false });
-            setPhase({ k: "idle" });
-            return;
-          }
-          setPhase({ k: "failed", error: s.error ?? "The other computer stopped linking." });
-        }
-      })();
-    }, 500);
-    return () => clearInterval(id);
-  }, [phase.k, actions, dialog]);
+  /* ---------- computers ---------- */
 
-  useEffect(() => {
-    if (phase.k === "finishing" && (state.devices?.devices.length ?? 0) > startCount.current) {
-      setPhase({ k: "done" });
+  const addHint = (): void => {
+    if (removed || conflict) {
+      setNote({ text: removed ? REMOVED_NOTE : "Fix the lists first. Press f.", ok: false });
+      return;
     }
-  }, [phase.k, state.devices]);
+    dialog.push(<AddHint />, { title: "Add a computer", size: "medium" });
+  };
 
-  // The words run out.
-  useEffect(() => {
-    if (phase.k !== "confirm") return;
-    // Close the prompt for the words, if open, without stopping again.
-    const expire = (): void => {
-      if (asking.current) {
-        asking.current = false;
-        dialog.pop();
-      }
-      setPhase({ k: "failed", error: EXPIRED });
-    };
-    const left = phase.expiresAt - Date.now();
-    if (left <= 0) return expire();
-    // A timer cannot be longer than about 24 days.
-    const id = setTimeout(expire, Math.min(left, MAX_TIMER));
-    return () => clearTimeout(id);
-  }, [phase, dialog]);
+  const checkRequest = (): void => {
+    const r = requests[at - machines.length];
+    if (r) openRequestDialog(dialog, store, r.requestId);
+  };
 
   const remove = async (device: Device): Promise<void> => {
     try {
@@ -392,39 +410,26 @@ export function ComputersScreen({ store, deps, onBack }: ComputersProps) {
     const d = machines[at];
     if (!d) return;
     if (d.self) setNote({ text: "That's this computer. Remove it from another one.", ok: false });
-    else
-      dialog.push(
-        <DialogConfirm
-          message={`Remove ${d.name}?`}
-          detail="It will stop seeing your sessions and can't send messages to them."
-          yes="Remove it"
-          no="Keep it"
-          defaultNo
-          onYes={() => void remove(d)}
-        />,
-        { title: "Remove a computer", size: "small" },
-      );
+    else confirmRemove(dialog, d.name, () => void remove(d));
   };
 
   const renameThis = (): void => {
     const d = machines[at];
     if (!d) return;
-    // The name is part of the signed list, which has no rename: once linked it is fixed, on
-    // every computer in the list.
     if (!d.self) {
       setNote({
-        text: `${d.name} is linked, so its name can't change. To rename it, remove it here, start over on it, rename it there, then link it again.`,
+        text: `${d.name} renames itself. Open Conveno on it and press r.`,
         ok: false,
       });
       return;
     }
-    if (inList) {
-      setNote({ text: NAME_LOCKED_NOTE, ok: false });
-      return;
-    }
     dialog.push(
       <DialogPrompt
-        detail="Your other computers see this name once you link them. It can't change after that."
+        detail={
+          inList
+            ? "Your other computers will show the new name."
+            : "Your other computers see this name once you link them."
+        }
         placeholder="a name for this computer"
         initial={d.name}
         action="Rename"
@@ -478,11 +483,11 @@ export function ComputersScreen({ store, deps, onBack }: ComputersProps) {
           void (async () => {
             try {
               const r = await actions.resetDeviceList();
-              setActionButton("join");
+              setActionButton("link");
               setNote({
                 text: r.newIdentity
-                  ? "Done. This is a new computer now. Sign in again if asked, then choose Join with a code here, and Add a computer on one you trust."
-                  : "Done. This computer forgot the list. Choose Join with a code here, and Add a computer on one you trust.",
+                  ? "Done. This is a new computer now. Sign in again if asked, then choose Link this computer here."
+                  : "Done. This computer forgot the list. Choose Link this computer here.",
                 ok: true,
               });
             } catch (e) {
@@ -523,9 +528,9 @@ export function ComputersScreen({ store, deps, onBack }: ComputersProps) {
                 ok: true,
               });
             } else {
-              setActionButton("join");
+              setActionButton("link");
               setNote({
-                text: "Done, but this computer isn't in that list. Choose Join with a code to link it again.",
+                text: "Done, but this computer isn't in that list. Choose Link this computer to link it again.",
                 ok: true,
               });
             }
@@ -587,22 +592,27 @@ export function ComputersScreen({ store, deps, onBack }: ComputersProps) {
 
   useKeys(
     (input, key) => {
-      if (phase.k === "waiting" || phase.k === "finishing") {
-        if (key.escape || input === "n") void stopPairing();
+      if (phase.k === "link") {
+        if (!key.escape) return;
+        if (linkOver) setPhase({ k: "idle" });
+        else void answerLink(false);
         return;
       }
-      if (phase.k === "done" || phase.k === "failed") {
-        if (key.return || key.escape) setPhase({ k: "idle" });
+      if (phase.k === "web") {
+        if (key.escape) setPhase({ k: "idle" });
         return;
       }
       if (key.escape) return onBack();
       if (pitch) return;
-      if (input === "a") void startPairing("invite");
-      else if (input === "j") void startPairing("join");
-      else if (input === "r") renameThis();
+      if (inList) {
+        if (input === "a") addHint();
+        else if (input === "w") openWeb();
+        else if (input === "x") removeAt();
+        else if (input === "c") checkRequest();
+      } else if (input === "l") void startLinking();
+      if (input === "r") renameThis();
       else if (input === "f") fixConflict();
       else if (input === "i") showListCode();
-      else if (input === "x") removeAt();
     },
     { isActive: phase.k !== "signing-in" },
   );
@@ -610,10 +620,21 @@ export function ComputersScreen({ store, deps, onBack }: ComputersProps) {
   const frame = (body: ReactNode, keys: KeyHint[]): ReactNode => (
     <Box flexDirection="column" width={room.width}>
       {body}
+      {note && (phase.k === "link" || phase.k === "web") ? (
+        <Text wrap="wrap" color={note.ok ? k.c.ok : k.c.error}>
+          {wrapWords(note.text, room.width)}
+        </Text>
+      ) : null}
       <Keys keys={keys} width={room.width} />
     </Box>
   );
   const back: KeyHint = { k: "esc", label: "back", run: onBack };
+  const text = (t: string, quiet = false): ReactNode => (
+    <Text wrap="wrap" {...(quiet ? k.quiet : k.ink)}>
+      {wrapWords(t, room.width)}
+    </Text>
+  );
+  const gap = <Text> </Text>;
 
   if (phase.k === "signing-in") {
     return (
@@ -656,46 +677,183 @@ export function ComputersScreen({ store, deps, onBack }: ComputersProps) {
     );
   }
 
-  if (pairing || phase.k === "done" || phase.k === "failed") {
-    const stop: KeyHint = { k: "esc", label: "stop", run: () => void stopPairing() };
-    const idle: KeyHint = { k: "enter", label: "back", run: () => setPhase({ k: "idle" }) };
+  if (phase.k === "web") {
+    const cancel: KeyHint = { k: "esc", label: "cancel", run: () => setPhase({ k: "idle" }) };
+    if (phase.step === "confirm") {
+      return frame(
+        <>
+          <Lede>Add this passkey?</Lede>
+          {gap}
+          {text("It can then link a computer from the web.")}
+          <Box marginTop={1}>
+            <Buttons
+              items={[
+                { id: "add", label: "Add it" },
+                { id: "cancel", label: "Cancel" },
+              ]}
+              value={linkButton || "cancel"}
+              onChange={setLinkButton}
+              onSubmit={(id) => (id === "add" ? addPasskey() : setPhase({ k: "idle" }))}
+            />
+          </Box>
+        </>,
+        [{ k: "enter", label: "choose" }, cancel],
+      );
+    }
     return frame(
       <>
-        <Lede>{TITLE[role]}</Lede>
-        <Text wrap="wrap" {...k.ink}>
-          {wrapWords(
-            role === "invite"
-              ? "On the other computer, open Conveno, choose Other computers, then Join with a code.\nDon't choose Add a computer there."
-              : "On the computer you are joining, open Conveno, choose Other computers, then Add a computer.",
-            room.width,
-          )}
-        </Text>
-        {pairing ? <Quiet>{BOTH}</Quiet> : null}
-        <Text> </Text>
-        {phase.k === "waiting" ? (
-          <Spinner label={phase.notice ?? "Waiting for the other computer"} />
+        <Lede>Finish in your browser</Lede>
+        {gap}
+        {text("Make a passkey on the page that just opened.")}
+        {phase.url ? (
+          <>
+            {gap}
+            {text("Open this page:", true)}
+            <Text wrap="wrap" {...k.ink}>
+              {wrapWords(phase.url, room.width)}
+            </Text>
+          </>
         ) : null}
-        {phase.k === "confirm" ? <CodeToType words={phase.words} /> : null}
-        {phase.k === "finishing" ? (
-          <Spinner label="Waiting for the other computer to confirm" />
-        ) : null}
-        {phase.k === "done" ? (
-          <Text wrap="wrap" color={k.c.ok}>
-            {wrapWords("Linked. The two computers can see each other now.", room.width)}
-          </Text>
-        ) : null}
-        {phase.k === "failed" ? (
-          <Text wrap="wrap" color={k.c.error}>
-            {wrapWords(phase.error, room.width)}
-          </Text>
-        ) : null}
-        {note && pairing ? (
-          <Text wrap="wrap" {...(note.quiet ? k.quiet : { color: note.ok ? k.c.ok : k.c.error })}>
-            {wrapWords(note.text, room.width)}
-          </Text>
-        ) : null}
+        {gap}
+        <Spinner label="Waiting for the passkey" />
       </>,
-      phase.k === "confirm" ? [stop] : phase.k === "done" || phase.k === "failed" ? [idle] : [stop],
+      [cancel],
+    );
+  }
+
+  if (phase.k === "link") {
+    const s = phase.view?.status;
+    const peer = s?.peer?.name ?? "Your other computer";
+    const stop: KeyHint = { k: "esc", label: "cancel", run: () => void answerLink(false) };
+    if (s?.state === "confirm" && s.sas) {
+      return frame(
+        <>
+          <Lede>Check the number</Lede>
+          {gap}
+          {text(compareText(peer))}
+          <Box marginTop={1}>
+            <NumberBox sas={s.sas} />
+          </Box>
+          <Box marginTop={1}>
+            <Buttons
+              items={[
+                { id: "yes", label: "Yes, same number" },
+                { id: "no", label: "No" },
+              ]}
+              value={linkButton || "no"}
+              onChange={setLinkButton}
+              onSubmit={(id) => void answerLink(id === "yes")}
+            />
+          </Box>
+        </>,
+        [
+          { k: "enter", label: "choose" },
+          { ...stop, label: "no" },
+        ],
+      );
+    }
+    if (s?.state === "waiting_peer") {
+      return frame(
+        <>
+          <Lede>Link this computer</Lede>
+          {gap}
+          <Spinner label={waitingPeerText(peer)} />
+        </>,
+        [{ ...stop, label: "stop" }],
+      );
+    }
+    if (s?.state === "done") {
+      const names = machines.filter((d) => !d.self).map((d) => d.name);
+      const done = (): void => setPhase({ k: "idle" });
+      return frame(
+        <>
+          <Lede>Linked</Lede>
+          {gap}
+          {text(linkedText(names.length > 0 ? names : s.peer ? [s.peer.name] : []))}
+          {s.via === "web" ? (
+            <>
+              {gap}
+              {text(LINK_TEXT.webLinked)}
+            </>
+          ) : null}
+          <Box marginTop={1}>
+            <Buttons
+              items={[{ id: "done", label: "Done" }]}
+              value="done"
+              onChange={() => undefined}
+              onSubmit={done}
+            />
+          </Box>
+        </>,
+        [{ k: "enter", label: "done", run: done }],
+      );
+    }
+    if (s?.state === "failed") {
+      const end = linkEnd(phase.view as LinkView);
+      const again = (): void => void startLinking();
+      const items = end.retry
+        ? [
+            { id: "again", label: "Try again" },
+            { id: "back", label: "Back" },
+          ]
+        : [{ id: "back", label: "Back" }];
+      return frame(
+        <>
+          <Lede>Link this computer</Lede>
+          {gap}
+          <Text wrap="wrap" color={k.c.error}>
+            {wrapWords(end.text, room.width)}
+          </Text>
+          <Box marginTop={1}>
+            <Buttons
+              items={items}
+              value={items.some((i) => i.id === linkButton) ? linkButton : "back"}
+              onChange={setLinkButton}
+              onSubmit={(id) => (id === "again" ? again() : setPhase({ k: "idle" }))}
+            />
+          </Box>
+        </>,
+        [
+          { k: "enter", label: "choose" },
+          { k: "esc", label: "back", run: () => setPhase({ k: "idle" }) },
+        ],
+      );
+    }
+    // Asking: N1.
+    const none = s?.online === 0;
+    return frame(
+      <>
+        <Lede>Link this computer</Lede>
+        {gap}
+        {none ? (
+          <>
+            {text(LINK_TEXT.none)}
+            {gap}
+            {text(s?.web ? webText(s.webCode) : LINK_TEXT.reachNone)}
+          </>
+        ) : (
+          <>
+            {text(LINK_TEXT.asking)}
+            {s?.web ? (
+              <>
+                {gap}
+                {text(webText(s.webCode), true)}
+              </>
+            ) : null}
+          </>
+        )}
+        {gap}
+        <Spinner label={s?.notice ?? (phase.quiet ? LINK_TEXT.quiet : LINK_TEXT.waiting)} />
+        <Box marginTop={1}>
+          <Buttons
+            items={[{ id: "cancel", label: "Cancel" }]}
+            value="cancel"
+            onChange={() => undefined}
+            onSubmit={() => void answerLink(false)}
+          />
+        </Box>
+      </>,
+      [stop],
     );
   }
 
@@ -703,30 +861,45 @@ export function ComputersScreen({ store, deps, onBack }: ComputersProps) {
   const line = a?.signedIn
     ? `Signed in · ${planText(a)}${/pro/i.test(a.plan ?? "") ? "" : ", links 2 computers"}`
     : "Checking…";
-  const rows = machines.map((d) => ({
-    id: d.deviceId,
-    label: d.self ? `${d.name} (this one)` : d.name,
-    hint: `${d.self && machines.length === 1 ? "not linked yet" : d.online ? "online" : "offline"}${
-      d.self ? "" : ` · ${d.sessions} ${d.sessions === 1 ? "session" : "sessions"}`
-    }`,
-  }));
+  const rows = [
+    ...machines.map((d) => ({
+      id: d.deviceId,
+      label: d.self ? `${d.name} (this one)` : d.name,
+      hint: `${
+        d.self && machines.length === 1
+          ? inList
+            ? "only this one so far"
+            : "not linked yet"
+          : d.online
+            ? "online"
+            : d.signedOut
+              ? "signed out"
+              : "offline"
+      }${d.self ? "" : ` · ${d.sessions} ${d.sessions === 1 ? "session" : "sessions"}`}${
+        d.via === "web" ? " · linked from the web" : ""
+      }`,
+    })),
+    ...(inList
+      ? requests.map((r) => ({
+          id: `request:${r.requestId}`,
+          label: `${r.name} wants to link`,
+          hint: "c to check",
+        }))
+      : []),
+  ];
   const inner = boxed ? room.width - 4 : room.width;
   // Lede line, blank, box border (2), conflict line, blank, the bottom part (3-4), key bar (2).
   // The rows under the list: the buttons, the privacy line, the key bar, and any warning (which
   // wraps when the room is narrow).
   const warnRows =
     (conflict ? wrapWords(CONFLICT_LINE, room.width).split("\n").length : 0) +
+    (webOn ? wrapWords(WEB_ON_LINE, room.width).split("\n").length : 0) +
     (state.relay?.state === "upgrade_required" ? 1 : 0);
   const spare = room.height - (boxed ? 2 : 1) - 8 - warnRows;
   // With a warning showing and no row to spare, the privacy line gives up its row, so the dialog
   // keeps its bottom edge.
   const tight = spare < 1 && !note;
   const listH = Math.max(1, spare + (tight ? 1 : 0));
-  // A computer that is not linked to any yet is most likely the new one: Join comes first.
-  const actions2 = [
-    { id: "add", label: "Add a computer" },
-    { id: "join", label: "Join with a code" },
-  ];
   const pro = /pro/i.test(state.account?.plan ?? "");
   const trial = canStartTrial(state.account);
   const upgradeLabel = trial
@@ -737,9 +910,13 @@ export function ComputersScreen({ store, deps, onBack }: ComputersProps) {
   const upgradeItem = limitHit && !pro ? [{ id: "upgrade", label: upgradeLabel }] : [];
   const actionItems = removed
     ? [{ id: "reset", label: "Start over on this computer" }]
-    : machines.length <= 1
-      ? [...[...actions2].reverse(), ...upgradeItem]
-      : [...actions2, ...upgradeItem];
+    : inList
+      ? [
+          { id: "add", label: "Add a computer" },
+          { id: "web", label: webOn ? "Web approval: on" : "Web approval" },
+          ...upgradeItem,
+        ]
+      : [{ id: "link", label: "Link this computer" }, ...upgradeItem];
   const actionNow = actionItems.some((i) => i.id === actionButton)
     ? actionButton
     : (actionItems[0]?.id ?? "add");
@@ -762,7 +939,9 @@ export function ComputersScreen({ store, deps, onBack }: ComputersProps) {
   const runAction = (id: string): void => {
     if (id === "upgrade") upgrade();
     else if (id === "reset") forget();
-    else void startPairing(id === "join" ? "join" : "invite");
+    else if (id === "add") addHint();
+    else if (id === "web") openWeb();
+    else void startLinking();
   };
   return frame(
     <>
@@ -783,7 +962,7 @@ export function ComputersScreen({ store, deps, onBack }: ComputersProps) {
               )}
             </Text>
           ) : machines.length === 0 ? (
-            <Quiet>Only this computer so far. Add one, or join one that is already set up.</Quiet>
+            <Quiet>Only this computer so far.</Quiet>
           ) : (
             <PickList
               rows={rows}
@@ -813,6 +992,11 @@ export function ComputersScreen({ store, deps, onBack }: ComputersProps) {
           {wrapWords(CONFLICT_LINE, room.width)}
         </Text>
       ) : null}
+      {webOn ? (
+        <Text wrap="wrap" {...k.quiet}>
+          {wrapWords(WEB_ON_LINE, room.width)}
+        </Text>
+      ) : null}
       <Box flexDirection="column">
         {note ? (
           <Text wrap="wrap" {...(note.quiet ? k.quiet : { color: note.ok ? k.c.ok : k.c.error })}>
@@ -823,18 +1007,30 @@ export function ComputersScreen({ store, deps, onBack }: ComputersProps) {
         )}
       </Box>
     </>,
-    [
-      { k: "↑↓", label: "move" },
-      { k: "a", label: "add", run: () => void startPairing("invite") },
-      { k: "j", label: "join", run: () => void startPairing("join") },
-      { k: "r", label: "rename", run: renameThis },
-      { k: "x", label: "remove", run: removeAt },
-      ...(removed
-        ? [{ k: "f", label: "start over", run: fixConflict }]
-        : conflict
-          ? [{ k: "f", label: "fix", run: fixConflict }]
-          : []),
-      back,
-    ],
+    inList
+      ? [
+          { k: "↑↓", label: "move" },
+          { k: "a", label: "add", run: addHint },
+          { k: "x", label: "remove", run: removeAt },
+          { k: "w", label: "web approval", run: openWeb },
+          ...(requests.length > 0 ? [{ k: "c", label: "check", run: checkRequest }] : []),
+          { k: "r", label: "rename", run: renameThis },
+          ...(removed
+            ? [{ k: "f", label: "start over", run: fixConflict }]
+            : conflict
+              ? [{ k: "f", label: "fix", run: fixConflict }]
+              : []),
+          back,
+        ]
+      : [
+          { k: "l", label: "link", run: () => void startLinking() },
+          { k: "r", label: "rename", run: renameThis },
+          ...(removed
+            ? [{ k: "f", label: "start over", run: fixConflict }]
+            : conflict
+              ? [{ k: "f", label: "fix", run: fixConflict }]
+              : []),
+          back,
+        ],
   );
 }

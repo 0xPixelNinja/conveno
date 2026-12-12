@@ -3,6 +3,7 @@ import { dataPaths } from "@conveno/core";
 import { type Ctx, connectOpts } from "./ctx.js";
 import { daemonProblem } from "./daemonError.js";
 import { closest, cmd, fail, plainError, warnBlock } from "./fmt.js";
+import { enableLoginStart } from "./login-start.js";
 import { VERSION } from "./version.js";
 
 async function lockPid(ctx: Ctx): Promise<number | null> {
@@ -218,6 +219,10 @@ export async function runDaemon(ctx: Ctx, argv: string[]): Promise<number> {
   if (sub === "start") {
     const restarted = await replaceStaleDaemon(ctx);
     if (restarted) ctx.out(`${t.status("info")} ${restarted}\n`);
+    const login = await enableLoginStart(ctx);
+    if (!login.ok) {
+      ctx.err(`${t.status("warn")} Conveno will not start by itself at login: ${login.why}.\n`);
+    }
     try {
       const c = await ctx.connect(connectOpts(ctx, true));
       await c.close().catch(() => undefined);

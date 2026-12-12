@@ -1,7 +1,7 @@
 import { existsSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { AccountError } from "@conveno/core";
-import { OWNER_SESSION_ID, type PairStatus, type Session } from "@conveno/protocol";
+import { OWNER_SESSION_ID, type Session } from "@conveno/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import { bodyOf, type Harness, type RawClient, register, startHarness } from "../test-utils.js";
 import { limitText } from "./hub-account.js";
@@ -31,54 +31,68 @@ afterEach(async () => {
 async function device(
   relay: FakeRelay,
   token: (refresh: boolean, did: string) => Promise<string | null> = pro,
+  o: { name?: string; noWait?: boolean } = {},
 ) {
+  // The name goes in the list when the computer first connects, so it is set before that.
+  let open: () => void = () => {};
+  const gate = new Promise<void>((r) => {
+    open = r;
+  });
   const h = await startHarness({
     relay: {
       connect: relay.connect,
-      accessToken: token,
+      accessToken: async (refresh, did) => {
+        await gate;
+        return token(refresh, did);
+      },
       renewToken: async () => null,
       renewIntervalMs: 50,
-      pairResendMs: 25,
+      publishIntervalMs: 30,
+      linkTimes: { resendMs: 25, webPollMs: 25 },
+      systemNotify: () => {},
     },
   });
   harnesses.push(h);
-  return { h, c: await h.authed() };
+  const c = await h.authed();
+  if (o.name) await c.call("devices.rename", { name: o.name });
+  open();
+  // The first computer starts the list; the others are created after it.
+  if (!o.noWait && relay.list === undefined) await until(() => relay.list, "the first list");
+  return { h, c };
 }
 
-/** Pair `inviter` and `joiner` through the relay, confirming the SAS on both. */
-async function pair(inviter: RawClient, joiner: RawClient) {
-  const inv = await inviter.call("devices.pair", { role: "invite" });
-  const join = await joiner.call("devices.pair", { role: "join" });
-  const status = (c: RawClient, id: string) => c.call("devices.pairStatus", { pairingId: id });
-  const a = await until(async () => {
-    const s = await status(inviter, inv.pairingId);
-    return s.state === "confirm" ? s : undefined;
-  }, "inviter SAS");
+/** Link `fresh` through `old`, saying yes on both after the numbers match. */
+async function pair(old: RawClient, fresh: RawClient) {
+  const freshId = (await fresh.call("relay.status")).device.deviceId;
+  const link = await fresh.call("devices.link", {});
+  const request = await until(async () => {
+    const { requests } = await old.call("devices.requests", {});
+    return requests.find((r) => r.deviceId === freshId && r.state === "new");
+  }, "the request");
+  await old.call("devices.requestAnswer", { requestId: request.requestId, answer: "check" });
   const b = await until(async () => {
-    const s = await status(joiner, join.pairingId);
+    const s = await fresh.call("devices.linkStatus", { linkId: link.linkId });
     return s.state === "confirm" ? s : undefined;
-  }, "joiner SAS");
+  }, "the number on the new computer");
+  const a = await until(async () => {
+    const { requests } = await old.call("devices.requests", {});
+    return requests.find((r) => r.requestId === request.requestId && r.state === "confirm");
+  }, "the number on the old computer");
   expect(a.sas).toMatch(/^\d{4} \d{4}$/);
-  expect(b.sas).toMatch(/^\d{4} \d{4}$/);
-  // The owner types each device's code into the other one.
-  await joiner.call("devices.pairConfirm", {
-    pairingId: join.pairingId,
-    accept: true,
-    code: a.sas,
-  });
-  await inviter.call("devices.pairConfirm", {
-    pairingId: inv.pairingId,
-    accept: true,
-    code: b.sas,
-  });
-  const done = (c: RawClient, id: string) =>
-    until(async () => {
-      const s = await status(c, id);
-      return s.state === "done" ? s : undefined;
-    }, "pairing done");
+  expect(b.sas).toBe(a.sas);
+  await fresh.call("devices.linkAnswer", { linkId: link.linkId, accept: true });
+  await old.call("devices.requestAnswer", { requestId: request.requestId, answer: "yes" });
   return {
-    inviter: await done(inviter, inv.pairingId),
-    joiner: await done(joiner, join.pairingId),
+    link,
+    request,
+    old: await until(async () => {
+      const { requests } = await old.call("devices.requests", {});
+      return requests.find((r) => r.requestId === request.requestId && r.state === "done");
+    }, "done on the old computer"),
+    fresh: await until(async () => {
+      const s = await fresh.call("devices.linkStatus", { linkId: link.linkId });
+      return s.state === "done" ? s : undefined;
+    }, "done on the new computer"),
   };
 }
 
@@ -90,37 +104,40 @@ const remoteNamed = async (c: RawClient, name: string) =>
   }, `remote session ${name}`);
 
 describe("relay status", () => {
-  it("reports logged out and unpaired, on any plan, without connecting", async () => {
+  it("reports logged out without a login, and does not connect", async () => {
     const relay = new FakeRelay();
-    const out = await device(relay, async () => null);
+    const out = await device(relay, async () => null, { noWait: true });
     expect((await out.c.call("relay.status")).state).toBe("logged_out");
-    const free = await device(relay, async () => jwt({ sub: "u", plan: "free", exp: 1 }));
-    expect((await free.c.call("relay.status")).state).toBe("unpaired");
-    const pro = await device(relay);
-    const s = await pro.c.call("relay.status");
-    expect(s.state).toBe("unpaired");
-    expect(s.device.fingerprint).toMatch(/^[0-9a-f]{4}( [0-9a-f]{4}){7}$/);
     expect(relay.links.size).toBe(0);
   });
 
-  it("refuses to pair when not logged in", async () => {
+  it("reports a signed-in computer outside the list as unpaired, whatever its plan", async () => {
     const relay = new FakeRelay();
-    const out = await device(relay, async () => null);
-    const r = await out.c.rpc("devices.pair", { role: "invite" });
+    await device(relay);
+    const free = await device(relay, async (_r, did) =>
+      jwt({ sub: "u", plan: "free", exp: 4_000_000_000, did }),
+    );
+    const s = await until(async () => {
+      const x = await free.c.call("relay.status");
+      return x.state === "unpaired" ? x : undefined;
+    }, "unpaired");
+    expect(s.device.fingerprint).toMatch(/^[0-9a-f]{4}( [0-9a-f]{4}){7}$/);
+  });
+
+  it("refuses to link when not logged in", async () => {
+    const relay = new FakeRelay();
+    const out = await device(relay, async () => null, { noWait: true });
+    const r = await out.c.rpc("devices.link", {});
     expect(r.error?.message).toMatch(/conveno login/);
   });
 
-  it("writes its keys only when it pairs, to a 0600 file", async () => {
+  it("writes its keys once signed in, to a 0600 file, and only then", async () => {
     const relay = new FakeRelay();
-    const { h, c } = await device(relay);
+    const out = await device(relay, async () => null, { noWait: true });
+    expect(existsSync(join(out.h.dir, "device-key.json"))).toBe(false);
+    const { h } = await device(relay);
     const key = join(h.dir, "device-key.json");
-    // An unpaired daemon has no key file: nothing to protect yet.
-    const before = (await c.call("relay.status")).device.deviceId;
-    expect(existsSync(key)).toBe(false);
-    await c.call("devices.pair", { role: "invite" });
     expect(existsSync(key)).toBe(true);
-    // The id it showed is the one it keeps.
-    expect((await c.call("relay.status")).device.deviceId).toBe(before);
     if (process.platform !== "win32") expect(statSync(key).mode & 0o777).toBe(0o600);
   });
 });
@@ -132,7 +149,7 @@ const login =
     jwt({ sub: "u1", plan, exp: 4_000_000_000, did, ...extra });
 
 describe("the free plan links two computers", { timeout: 30_000 }, () => {
-  it("pairs two, tells a third the limit, and lets it in once the plan is Pro", async () => {
+  it("links two, tells a third the limit, and lets it in once the plan is Pro", async () => {
     const relay = new FakeRelay();
     let plan = "free";
     const token = async (_r: boolean, did: string) =>
@@ -143,23 +160,24 @@ describe("the free plan links two computers", { timeout: 30_000 }, () => {
     await pair(A.c, B.c);
     expect((await A.c.call("relay.status")).state).toBe("connected");
 
-    // The inviter says so at once, before anything waits for the third computer.
-    const early = await A.c.rpc("devices.pair", { role: "invite" });
-    expect(early.error?.message).toBe(limitText(2));
-    expect((early.error?.data as { reason?: string } | undefined)?.reason).toBe("device_limit");
-
     // The third one is refused by the relay and says why.
-    const join = await C.c.call("devices.pair", { role: "join" });
-    const failed = await until(async () => {
-      const s = await C.c.call("devices.pairStatus", { pairingId: join.pairingId });
-      return s.state === "failed" ? s : undefined;
-    }, "pairing failed");
+    await until(async () => {
+      const s = await C.c.call("relay.status");
+      return s.state === "device_limit" ? s : undefined;
+    }, "the relay turns it away");
+    const failed = await C.c.call("devices.link", {});
+    expect(failed.state).toBe("failed");
+    expect(failed.reason).toBe("device_limit");
     expect(failed.error).toBe(limitText(2));
 
-    // Upgrading shows in the next token: the inviter now starts, and the third computer joins.
+    // Upgrading shows in the next token: the third computer connects and links.
     plan = "pro";
+    await until(
+      async () => ((await C.c.call("relay.status")).state === "unpaired" ? true : undefined),
+      "C connects",
+    );
     const second = await pair(A.c, C.c);
-    expect(second.joiner.peer).toBeDefined();
+    expect(second.fresh.peer).toBeDefined();
     expect((await C.c.call("relay.status")).state).toBe("connected");
   });
 
@@ -209,13 +227,11 @@ describe("the free plan links two computers", { timeout: 30_000 }, () => {
 describe("two devices through the relay", { timeout: 30_000 }, () => {
   it("pair with matching SAS, see each other's sessions, and exchange messages", async () => {
     const relay = new FakeRelay();
-    const A = await device(relay);
-    const B = await device(relay);
-    await A.c.call("devices.rename", { name: "laptop" });
-    await B.c.call("devices.rename", { name: "desktop" });
-    const { inviter, joiner } = await pair(A.c, B.c);
-    expect(inviter.peer?.name).toBe("desktop");
-    expect(joiner.peer?.name).toBe("laptop");
+    const A = await device(relay, pro, { name: "laptop" });
+    const B = await device(relay, pro, { name: "desktop" });
+    const linked = await pair(A.c, B.c);
+    expect(linked.old.name).toBe("desktop");
+    expect(linked.fresh.peer?.name).toBe("laptop");
 
     const a1 = (await register(A.c, { name: "web" })).session;
     const b1 = (await register(B.c, { name: "api" })).session;
@@ -386,9 +402,8 @@ describe("two devices through the relay", { timeout: 30_000 }, () => {
 
   it("an owner message to a session on another device arrives framed as from the user", async () => {
     const relay = new FakeRelay();
-    const A = await device(relay);
+    const A = await device(relay, pro, { name: "laptop" });
     const B = await device(relay);
-    await A.c.call("devices.rename", { name: "laptop" });
     await pair(A.c, B.c);
     await register(A.c, { name: "web" });
     const b1 = (await register(B.c, { name: "api" })).session;
@@ -506,10 +521,8 @@ describe("two devices through the relay", { timeout: 30_000 }, () => {
 
   it("revocation removes the device and its sessions on both sides", async () => {
     const relay = new FakeRelay();
-    const A = await device(relay);
-    const B = await device(relay);
-    await A.c.call("devices.rename", { name: "laptop" });
-    await B.c.call("devices.rename", { name: "desktop" });
+    const A = await device(relay, pro, { name: "laptop" });
+    const B = await device(relay, pro, { name: "desktop" });
     await pair(A.c, B.c);
     await register(B.c, { name: "api" });
     await remoteNamed(A.c, "api");
@@ -530,79 +543,36 @@ describe("two devices through the relay", { timeout: 30_000 }, () => {
     expect(relay.links.has(bId)).toBe(false);
   });
 
-  it("a wrong code is refused, and three fail the pairing on both devices", async () => {
+  it("a No on the number fails the link on both computers and adds nothing", async () => {
     const relay = new FakeRelay();
     const A = await device(relay);
     const B = await device(relay);
-    const inv = await A.c.call("devices.pair", { role: "invite" });
-    const join = await B.c.call("devices.pair", { role: "join" });
-    const own = await until(async () => {
-      const s = await B.c.call("devices.pairStatus", { pairingId: join.pairingId });
-      return s.state === "confirm" ? s : undefined;
-    }, "joiner code");
-    const tryCode = (code: string): Promise<PairStatus> =>
-      B.c.call("devices.pairConfirm", { pairingId: join.pairingId, accept: true, code });
-    // Its own code is not the one to type here, and says so without using up a try.
-    const first = await tryCode(own.sas as string);
-    expect(first.state).toBe("confirm");
-    expect(first.error).toBe(
-      "That's the code this computer shows. Type the one the other computer shows.",
-    );
-    const second = await tryCode("0000 0000");
-    expect(second.error).toBe(
-      "That code doesn't match. Check both screens and try again. 2 tries left.",
-    );
-    expect((await tryCode("1111 1111")).error).toMatch(/1 try left\.$/);
-    const last = await tryCode("y");
-    expect(last.state).toBe("failed");
-    // A typo is not an attack: no alarm, and "computer", not "device".
-    expect(last.error).toBe(
-      "That code didn't match three times, so linking stopped. Start again on both computers.",
-    );
-    const seen = await until(async () => {
-      const s = await A.c.call("devices.pairStatus", { pairingId: inv.pairingId });
-      return s.state === "failed" ? s : undefined;
-    }, "inviter sees the abort");
-    expect(seen.error).toBe(
-      "The code didn't match on the other computer, so linking stopped. Start again on both computers.",
-    );
-    // Typing again after the end gets where it stands, not an internal state name.
-    const after = await tryCode("1234 5678");
-    expect(after.state).toBe("failed");
-    expect(after.error).not.toMatch(/"failed"/);
-  });
-
-  it("a declined SAS fails the pairing on both devices", async () => {
-    const relay = new FakeRelay();
-    const A = await device(relay);
-    const B = await device(relay);
-    const inv = await A.c.call("devices.pair", { role: "invite" });
-    const join = await B.c.call("devices.pair", { role: "join" });
+    const freshId = (await B.c.call("relay.status")).device.deviceId;
+    const link = await B.c.call("devices.link", {});
+    const request = await until(async () => {
+      const { requests } = await A.c.call("devices.requests", {});
+      return requests.find((r) => r.deviceId === freshId && r.state === "new");
+    }, "the request");
+    await A.c.call("devices.requestAnswer", { requestId: request.requestId, answer: "check" });
     await until(async () => {
-      const s = await B.c.call("devices.pairStatus", { pairingId: join.pairingId });
+      const s = await B.c.call("devices.linkStatus", { linkId: link.linkId });
       return s.state === "confirm" ? s : undefined;
-    }, "joiner SAS");
-    const declined: PairStatus = await B.c.call("devices.pairConfirm", {
-      pairingId: join.pairingId,
-      accept: false,
-    });
+    }, "the number");
+    const declined = await B.c.call("devices.linkAnswer", { linkId: link.linkId, accept: false });
     expect(declined.state).toBe("failed");
-    const seen = await until(async () => {
-      const s = await A.c.call("devices.pairStatus", { pairingId: inv.pairingId });
-      return s.state === "failed" ? s : undefined;
-    }, "inviter sees the abort");
-    expect(seen.error).toBe("The other computer stopped linking.");
+    await until(async () => {
+      const { requests } = await A.c.call("devices.requests", {});
+      return requests.find((r) => r.requestId === request.requestId && r.state === "failed");
+    }, "the old computer sees the stop");
     expect((await A.c.call("devices.list")).devices).toHaveLength(1);
   });
 });
 
-describe("pairing, from the QA run", () => {
+describe("linking, from the QA run", () => {
   it("a removed computer is told so, starts over as a new one and links again", async () => {
     const relay = new FakeRelay();
-    const A = await device(relay);
-    const B = await device(relay);
-    await A.c.call("devices.rename", { name: "laptop" });
-    await B.c.call("devices.rename", { name: "desktop" });
+    const A = await device(relay, pro, { name: "laptop" });
+    const B = await device(relay, pro, { name: "desktop" });
     await pair(A.c, B.c);
     await A.c.call("devices.revoke", { device: "desktop" });
     const removed = await until(async () => {
@@ -611,18 +581,15 @@ describe("pairing, from the QA run", () => {
     }, "B knows it was removed");
     const oldId = removed.device.deviceId;
     // Joining as it is cannot work, and says why with a stable reason.
-    const join = await B.c.rpc("devices.pair", { role: "join" });
+    const join = await B.c.rpc("devices.link", {});
     expect(join.error?.data).toMatchObject({ reason: "device_removed" });
-    // Its name is in the signed list, so it cannot be renamed while it is in one.
-    const rn = await B.c.rpc("devices.rename", { name: "desk2" });
-    expect(rn.error?.data).toMatchObject({ reason: "name_locked" });
     // Start over: a new id, since the old one stays revoked for good.
     const reset = await B.c.call("devices.reset", {});
     expect(reset).toEqual({ reset: true, newIdentity: true });
     const fresh = await B.c.call("relay.status");
     expect(fresh.device.deviceId).not.toBe(oldId);
     expect(fresh.state).not.toBe("revoked");
-    // Now it is a new computer, so it may take a new name before it links.
+    // Now it is a new computer, so it takes a new name before it links.
     await B.c.call("devices.rename", { name: "desk2" });
     await pair(A.c, B.c);
     const list = await A.c.call("devices.list");
@@ -633,123 +600,113 @@ describe("pairing, from the QA run", () => {
 
   it("a login the account server says is revoked marks the computer removed", async () => {
     const relay = new FakeRelay();
-    const B = await device(relay, async (refresh, did) => {
-      if (refresh) throw new AccountError("device_revoked", "This device was revoked.");
-      return pro(refresh, did);
-    });
-    const p = await B.c.call("devices.pair", { role: "join" });
-    expect(p.state).toBe("failed");
-    expect(p.error).toMatch(/^This computer was removed from your linked computers/);
-    expect((await B.c.call("relay.status")).state).toBe("revoked");
+    const B = await device(
+      relay,
+      async (refresh, did) => {
+        if (refresh) throw new AccountError("device_revoked", "This device was revoked.");
+        return pro(refresh, did);
+      },
+      { noWait: true },
+    );
+    await until(
+      async () => ((await B.c.call("relay.status")).state === "revoked" ? true : undefined),
+      "revoked",
+    );
+    const r = await B.c.rpc("devices.link", {});
+    expect(r.error?.data).toMatchObject({ reason: "device_removed" });
   });
 
-  it("a linked computer cannot be renamed: the other computers would never see it", async () => {
+  it("a linked computer renames itself and the other computers see the new name", async () => {
     const relay = new FakeRelay();
     const A = await device(relay);
-    const B = await device(relay);
-    await B.c.call("devices.rename", { name: "desktop" });
+    const B = await device(relay, pro, { name: "desktop" });
     await pair(A.c, B.c);
-    const r = await B.c.rpc("devices.rename", { name: "desk2" });
-    expect(r.error?.data).toMatchObject({ reason: "name_locked" });
-    expect((await A.c.call("devices.list")).devices.map((d) => d.name)).toContain("desktop");
-    expect((await B.c.call("relay.status")).device.name).toBe("desktop");
+    expect(await B.c.call("devices.rename", { name: "desk2" })).toEqual({ name: "desk2" });
+    await until(async () => {
+      const names = (await A.c.call("devices.list")).devices.map((d) => d.name);
+      return names.includes("desk2") ? true : undefined;
+    }, "A shows the new name");
+    expect((await B.c.call("relay.status")).device.name).toBe("desk2");
   });
 
-  it("stopping works while waiting, and the other computer hears about it at every step", async () => {
+  it("stopping works while waiting, and the new computer hears when the old one says no", async () => {
     const relay = new FakeRelay();
     const A = await device(relay);
     const B = await device(relay);
-    // Nobody joined yet.
-    const lone = await A.c.call("devices.pair", { role: "invite" });
-    const stopped = await A.c.call("devices.pairConfirm", {
-      pairingId: lone.pairingId,
-      accept: false,
-    });
+    const freshId = (await B.c.call("relay.status")).device.deviceId;
+    // Nobody answered yet.
+    const lone = await B.c.call("devices.link", {});
+    const stopped = await B.c.call("devices.linkAnswer", { linkId: lone.linkId, accept: false });
     expect(stopped.state).toBe("failed");
-    expect(stopped.error).toBe("Linking stopped. Nothing got linked.");
+    expect(stopped.reason).toBe("cancelled");
     // Stopping twice is fine.
     expect(
-      (await A.c.call("devices.pairConfirm", { pairingId: lone.pairingId, accept: false })).state,
+      (await B.c.call("devices.linkAnswer", { linkId: lone.linkId, accept: false })).state,
     ).toBe("failed");
-    // The joiner confirmed, then the inviter stops: the joiner hears it.
-    const inv = await A.c.call("devices.pair", { role: "invite" });
-    const join = await B.c.call("devices.pair", { role: "join" });
-    const a = await until(async () => {
-      const s = await A.c.call("devices.pairStatus", { pairingId: inv.pairingId });
-      return s.state === "confirm" ? s : undefined;
-    }, "inviter code");
+    // The new computer said yes, then the old one says no: the new one hears it.
+    const link = await B.c.call("devices.link", {});
+    const request = await until(async () => {
+      const { requests } = await A.c.call("devices.requests", {});
+      return requests.find((r) => r.deviceId === freshId && r.state === "new");
+    }, "the request");
+    await A.c.call("devices.requestAnswer", { requestId: request.requestId, answer: "check" });
     await until(async () => {
-      const s = await B.c.call("devices.pairStatus", { pairingId: join.pairingId });
+      const s = await B.c.call("devices.linkStatus", { linkId: link.linkId });
       return s.state === "confirm" ? s : undefined;
-    }, "joiner code");
-    const waiting = await B.c.call("devices.pairConfirm", {
-      pairingId: join.pairingId,
-      accept: true,
-      code: a.sas,
-    });
+    }, "the number");
+    const waiting = await B.c.call("devices.linkAnswer", { linkId: link.linkId, accept: true });
     expect(waiting.state).toBe("waiting_peer");
-    await A.c.call("devices.pairConfirm", { pairingId: inv.pairingId, accept: false });
+    await A.c.call("devices.requestAnswer", { requestId: request.requestId, answer: "no" });
     const told = await until(async () => {
-      const s = await B.c.call("devices.pairStatus", { pairingId: join.pairingId });
+      const s = await B.c.call("devices.linkStatus", { linkId: link.linkId });
       return s.state === "failed" ? s : undefined;
-    }, "joiner hears the stop");
-    expect(told.error).toBe("The other computer stopped linking.");
+    }, "the new computer hears the no");
+    expect(told.reason).toBe("mismatch");
     expect((await B.c.call("devices.list")).devices).toHaveLength(1);
   });
+});
 
-  it("both computers choosing Add are told to join on one of them", async () => {
+describe("a computer whose person signed out", () => {
+  const twoComputers = async () => {
     const relay = new FakeRelay();
-    const A = await device(relay);
-    const B = await device(relay);
-    const a = await A.c.call("devices.pair", { role: "invite" });
-    const b = await B.c.call("devices.pair", { role: "invite" });
-    const text = "Both computers are waiting. On one of them choose Join with a code instead.";
-    for (const [c, id] of [
-      [A.c, a.pairingId],
-      [B.c, b.pairingId],
-    ] as const) {
-      await until(async () => {
-        const s = await c.call("devices.pairStatus", { pairingId: id });
-        return s.notice === text ? s : undefined;
-      }, "both-add notice");
-    }
-  });
-
-  it("both computers choosing Join are told to add on one of them", async () => {
-    const relay = new FakeRelay();
-    const A = await device(relay);
-    const B = await device(relay);
-    const a = await A.c.call("devices.pair", { role: "join" });
-    await B.c.call("devices.pair", { role: "join" });
-    await until(async () => {
-      const s = await A.c.call("devices.pairStatus", { pairingId: a.pairingId });
-      return s.notice ===
-        "Both computers are joining. On one of them choose Add a computer instead."
-        ? s
-        : undefined;
-    }, "both-join notice");
-  });
-
-  it("the daemon does not exit for being idle while a pairing runs", async () => {
-    const relay = new FakeRelay();
-    let exited = 0;
-    const h = await startHarness({
-      idleExitMs: 60_000,
-      onIdleExit: () => exited++,
-      relay: { connect: relay.connect, accessToken: pro, pairResendMs: 25 },
+    let signedIn = true;
+    const A = await device(relay, async (r, did) => (signedIn ? pro(r, did) : null), {
+      name: "alpha",
     });
-    harnesses.push(h);
-    const c = await h.authed();
-    const p = await c.call("devices.pair", { role: "invite" });
-    for (let i = 0; i < 3; i++) {
-      h.clock.ms += 61_000;
-      h.daemon.sweep();
-    }
-    expect(exited).toBe(0);
-    await c.call("devices.pairConfirm", { pairingId: p.pairingId, accept: false });
-    h.clock.ms += 61_000;
-    h.daemon.sweep();
-    await new Promise((r) => setTimeout(r, 50));
-    expect(exited).toBe(1);
+    const B = await device(relay, pro, { name: "beta" });
+    await pair(A.c, B.c);
+    const seenFromB = async () => {
+      const { devices } = await B.c.call("devices.list");
+      return devices.find((d) => d.name === "alpha");
+    };
+    await until(async () => ((await seenFromB())?.online ? true : undefined), "alpha online");
+    return {
+      seenFromB,
+      setSignedIn: (v: boolean) => {
+        signedIn = v;
+      },
+    };
+  };
+
+  it("is marked signed out on the other computer, which keeps it in the list", async () => {
+    const { seenFromB, setSignedIn } = await twoComputers();
+    expect((await seenFromB())?.signedOut).toBeUndefined();
+    setSignedIn(false);
+    const d = await until(async () => {
+      const x = await seenFromB();
+      return x?.signedOut ? x : undefined;
+    }, "alpha signed out");
+    expect(d.online).toBe(false);
+  });
+
+  it("is no longer marked once it signs in and connects again", async () => {
+    const { seenFromB, setSignedIn } = await twoComputers();
+    setSignedIn(false);
+    await until(async () => ((await seenFromB())?.signedOut ? true : undefined), "signed out");
+    setSignedIn(true);
+    await until(async () => {
+      const x = await seenFromB();
+      return x?.online && !x.signedOut ? true : undefined;
+    }, "alpha back");
   });
 });

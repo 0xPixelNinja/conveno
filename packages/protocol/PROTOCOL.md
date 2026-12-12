@@ -303,29 +303,43 @@ recorded working directory or repository root has been missing for 5 minutes, un
 messages or its host process is still running (it could still come back).
 
 Relay and device methods. They are answered by the daemon's relay client (section 6) and need no
-`sessionId`. `devices.pair`, `devices.pairConfirm`, `devices.revoke`, `devices.accept` and
-`devices.reset` must not be retried automatically.
+`sessionId`. `devices.link`, `devices.linkAnswer`, `devices.requestAnswer`, `devices.revoke`, `devices.accept`,
+`devices.reset` and `devices.webApproval` must not be retried automatically.
 
 | Method | Params | Result |
 |---|---|---|
-| `relay.status` | `{}` | `{ state, detail?, relayUrl, device: { deviceId, name, fingerprint }, peers: DeviceInfo[], list?, conflict? }`. `state` is `logged_out`, `unpaired`, `connecting`, `connected`, `disconnected`, `device_limit` (the relay refused this device because the plan links no more computers), `revoked` or `upgrade_required`. |
-| `devices.list` | `{}` | `{ devices: DeviceInfo[], revoked: { deviceId, name, revokedAt, revokedBy }[], list?, conflict? }` |
-| `devices.pair` | `{ role: "invite"\|"join" }` | `PairStatus`. Starts a pairing (section 6.4). -32003 when not logged in to Pro (reason `signed_out` when the login is missing or unusable); -32006 when the device is revoked (`device_removed`), when the list has a conflict (`list_conflict`), and when joining while already paired (`already_paired`), checked in that order. |
-| `devices.pairStatus` | `{ pairingId }` | `PairStatus` |
-| `devices.pairConfirm` | `{ pairingId, accept, code? }` | `PairStatus`. `accept: false` stops the pairing in any state and tells the other device; it is a no-op once the pairing is `done` or `failed`, and -32006 while the inviter waits for the relay to take the new list. With `accept: true`, `code` is the code the other device shows, as the person typed it, in state `confirm`; in `waiting_peer`, `done` or `failed` the call returns the status unchanged, and in `waiting` it is -32006. A wrong code leaves the state at `confirm` with an `error`; the third wrong code fails the pairing on both devices. The device's own code gets an `error` too, without using up a try. |
+| `relay.status` | `{}` | `{ state, detail?, relayUrl, device: { deviceId, name, fingerprint }, peers: DeviceInfo[], list?, conflict? }`. `state` is `logged_out`, `unpaired` (signed in, not in a device list), `connecting`, `connected`, `disconnected`, `device_limit` (the relay refused this device because the plan links no more computers), `revoked` or `upgrade_required`. |
+| `devices.list` | `{}` | `{ devices: DeviceInfo[], revoked: { deviceId, name, revokedAt, revokedBy }[], approvers: ApproverInfo[], list?, conflict? }` |
+| `devices.link` | `{}` | `LinkStatus`. A computer that is not in a device list starts asking its linked computers to approve it (section 6.4). -32003 when not signed in (reason `signed_out` when the login is missing or unusable); -32006 when the device is revoked (`device_removed`), when the list has a conflict (`list_conflict`), and when it is already in a list (`already_paired`), checked in that order. |
+| `devices.linkStatus` | `{ linkId }` | `LinkStatus` |
+| `devices.linkAnswer` | `{ linkId, accept }` | `LinkStatus`. The person's Yes or No on the number, on the new computer. `accept: false` also stops the link in any state and tells the other computer; it is a no-op once the link is `done` or `failed`. In `waiting` it is -32006. |
+| `devices.requests` | `{}` | `{ requests: LinkRequest[] }`. The new computers asking to link, on a computer that is in the list. |
+| `devices.requestAnswer` | `{ requestId, answer }` | `LinkRequest`. `answer` is `check` (Yes, check it: sends the offer), `notme` (declines before any offer), `yes` or `no` (on the number, once it shows; `no` stops the link). -32006 when the answer does not fit the request's state. |
+| `devices.keep` | `{ device }` | `{ kept: true }`. Ends the hold on a computer that was linked from the web (section 6.4), here, and tells the other linked computers. |
+| `devices.webApproval` | `{ action, ticket?, approverId? }` | `{ state, url?, approvers: ApproverInfo[] }`. `action` is `status`, `start` (asks the account service for a setup ticket and returns the setup page `url`), `add` (adds the passkey that came back for `ticket`, after the person confirmed it) or `remove` (revokes the approver `approverId`). `state` is `off`, `on`, `waiting` (waiting for the passkey) or `confirm` (the passkey arrived). |
 | `devices.revoke` | `{ device }` (id or exact name) | `{ revoked: { deviceId, name } }`. Appends a `revoke` entry and returns once the relay accepted the new list (section 6.4); the relay then tells the account service (section 8). -32006 when the relay refuses the list or does not answer within 15 s; nothing is changed then. |
-| `devices.rename` | `{ name }` | `{ name }`. This device's display name, used for new pairings and session publishes. Only while the device is in no device list: the name is part of its signed `add` entry, and the list has no rename entry, so -32006 (`name_locked`) once it is. -32006 while a pairing runs. |
+| `devices.rename` | `{ name }` | `{ name }`. This device's display name, used for new pairings and session publishes. A device in a list appends a signed `rename` entry (section 6.4) and returns once the relay accepted it; -32006 when the relay refuses it or the list has a conflict. A device in no list keeps the name locally, and -32006 while a link runs. The name is cleaned like every device name (letters, digits and `._ -`, 64 characters at most) and the answer carries the cleaned name. |
 | `devices.accept` | `{ head }` (64 hex chars) | `{ list, member }`. Ends a device list conflict (section 6.4) by adopting the list the relay holds, only if its head is `head`. `member` says whether this device is in it. -32006 without a conflict or when the relay's head differs; -32002 when the relay sent no list this device may adopt (it holds none, or one without this device). |
-| `devices.reset` | `{}` | `{ reset: true, newIdentity? }`. Forgets this device's copy of the list, after the person reset the account's devices (section 8), when the relay's list no longer holds this device, or after it was revoked. The device is then unpaired and can be paired again. A revoked id stays revoked and an active member cannot pair in again, so unless the device is connected and the relay's list is known to leave its id out (it sent only a head, or no list), the device starts over with a new id and new keys (`newIdentity: true`); its login is bound to the old id, so the person signs in again. -32006 unless there is a conflict or the device is revoked. |
+| `devices.reset` | `{}` | `{ reset: true, newIdentity? }`. Forgets this device's copy of the list, after the person reset the account's devices (section 8), when the relay's list no longer holds this device, or after it was revoked. The device is then not in a list and can ask to link again. A revoked id stays revoked and an active member cannot link in again, so unless the device is connected and the relay's list is known to leave its id out (it sent only a head, or no list), the device starts over with a new id and new keys (`newIdentity: true`); its login is bound to the old id, so the person signs in again. -32006 unless there is a conflict or the device is revoked. |
 
-`DeviceInfo = { deviceId, name, fingerprint, self, online, sessions, addedAt?, addedBy? }`,
+`DeviceInfo = { deviceId, name, fingerprint, self, online, sessions, addedAt?, addedBy?, via?, held? }`,
 where `fingerprint` is the first 16 bytes of SHA-256 over the device's public keys, as hex in groups
-of four.
-`PairStatus = { pairingId, role, state, sas?, peer?: { deviceId, name, fingerprint }, error?, notice? }`
-with `state` one of `waiting`, `confirm` (show `sas`, ask for the other device's code),
-`waiting_peer`, `done`, `failed`. `notice`, only in `waiting`, is a plain hint: the relay is out of
-reach, both devices chose to invite (or to join), a removed device tried to join, or, after 20 s,
-what to do on the other device. `list = { head, length }` is the hex hash of the device list's last
+of four, `via` is `computer` or `web` (how it got into the list, from the signed entry) and `held`
+says this computer holds back from it (section 6.4).
+`ApproverInfo = { approverId, name, addedAt, addedBy }`.
+`LinkStatus = { linkId, state, sas?, peer?: { deviceId, name }, online?, web?, webCode?, via?, error?, notice?, reason? }`
+is the new computer's side, with `state` one of `waiting`, `confirm` (show `sas`, ask whether the
+other computer shows the same number), `waiting_peer`, `done`, `failed`. `online` (in `waiting`) is
+how many linked computers are connected, `web` says the account has web approval set up, `webCode` (with `web`) is the six digits `123 456` the approve page shows for this request (section 6.4), `via` (in
+`done`) how the computer got in, and `reason` (in `failed`) is one of the abort reasons of section
+6.4 or `device_limit` (the plan links no more computers). `notice`, only in `waiting`, is a plain
+hint such as the relay being out of reach.
+`LinkRequest = { requestId, deviceId, name, platform?, since, state, sas?, error?, warning?, reason? }` is a
+new computer's request as a linked computer sees it. `name` and `platform` (`macos`, `linux`,
+`windows`) are the unchecked hint from the new computer's commit. `state` is `new`, `checking`,
+`confirm` (show `sas`), `waiting_peer`, `done`, `failed` or `taken` (another linked computer is
+already checking this one). `warning: true` says this computer refused three new computers within an hour and now ignores every new one for an hour (section 6.4); the person is told to sign out everywhere if it was not them. `error` holds no text for it.
+`list = { head, length }` is the hex hash of the device list's last
 entry and its length, for the person to compare across devices. `conflict = { kind, detail, local?,
 relay?, peer?: { deviceId, name, head, length }, at }` is present while the device list has an
 unresolved conflict: `kind` is `not_prefix` (the relay's list does not extend this device's) or
@@ -364,6 +378,7 @@ connection:
 | `session.updated` | `{ session, change: "registered"\|"updated"\|"unregistered"\|"offline" }` |
 | `needs.answered` | `{ sessionId, id, answer, via?, answeredIn? }`: the person answered a need (section 5.10), on Conveno's screen (`via: "tui"`) or in a question box in a starter's window (`via: "box"`, `answeredIn` is the starter). To the session's subscribers and global ones. |
 | `message.state` | `{ id, from, to, state, detail? }`: a message became `held`, `refused` or `unknown` (section 5.11). To the sender's subscribers and global ones. |
+| `devices.request` | `{ request: LinkRequest }`: a new computer asks to link, or its request changed (section 5.4). To global subscribers. |
 
 When a new idle-wake listener registers through `turn.wake`, the daemon sends `session.updated`
 (change `updated`) to the subscribers of that session only, so the listener it replaced asks again,
@@ -799,14 +814,15 @@ The relay closes a connection when its token's `exp` passes, with an `error` fra
 | `t` | Direction | Fields |
 |---|---|---|
 | `challenge` | relay to device | `v, nonce` (32 random bytes, base64). First frame on every connection. |
-| `hello` | device to relay | `v, deviceId, signingKey` (Ed25519 public key, base64), `sig` (Ed25519 over the hello bytes below), and optionally `client: { name, version }` (each 1..64 chars; the daemon sends `name: "conveno-cli"` and its version) and `features: string[]` (at most 32). Neither is signed, and both may be absent. |
+| `hello` | device to relay | `v, deviceId, signingKey` (Ed25519 public key, base64), `sig` (Ed25519 over the hello bytes below), and optionally `client: { name, version }` (each 1..64 chars; the daemon sends `name: "conveno-cli"` and its version). It is not signed and may be absent. |
 | `ready` | relay to device | `v, deviceId, online: DeviceId[]` (the account's other connected devices; empty for a device outside the stored list). Followed at once by `list`, then by the queued envelopes. |
-| `presence` | relay to device | `v, deviceId, online: bool`. Another device connected or left. Sent only to active members of the stored list (to every device while there is no list); a device that the list just added gets one for each device online. |
-| `envelope` | both | `v, id: MessageId, fromDevice, toDevice, ts, head` (64 hex chars), `len` (1..512), `enc` (32 bytes, base64), `ciphertext` (base64, at most 524,288 chars), `sig` (64 bytes, base64). See 6.3. The relay carries it only when both devices are active members of the stored list (`not_member`). |
+| `presence` | relay to device | `v, deviceId, online: bool`. Another device connected or left. Sent to active members of the stored list (to every device while there is no list), and to a device outside the list while it has sent a `commit` in the last 10 s, so it can tell which computers a link answer may come from. A device that the list just added gets one for each device online. |
+| `envelope` | both | `v, id: MessageId, fromDevice, toDevice, ts, head` (64 hex chars), `len` (1..768), `enc` (32 bytes, base64), `ciphertext` (base64, at most 524,288 chars), `sig` (64 bytes, base64). See 6.3. The relay carries it only when both devices are active members of the stored list (`not_member`). |
 | `ack` | device to relay | `id`. The device handled the envelope and stored what it must keep; the relay deletes it from the queue. |
-| `list` | both | `v, chain` (at most 512 entries), and from the relay `head?, length?`. Device to relay: publish a new version of the device list (6.4). Relay to device, after `ready` and whenever the list changes: to an active member of the stored list, the list itself (`chain`; empty when there is none); to any other device, `chain: []` with the stored list's `head` (64 hex chars) and `length`. |
-| `pair` | both | `v, fromDevice, toDevice?, data` (base64, at most 16,384 chars). Live only, never queued. Without `toDevice` (a device being paired looking for its inviter), the relay sends it to the active members of the stored list, or to every other connected device of the account while there is no list; an active member must name `toDevice` (`bad_frame` otherwise). |
-| `error` | relay to device | `code` (1..64 chars), `message` (<= 1000 chars), and with `upgrade_required` `minVersion` (the oldest client version the relay accepts), with `device_limit` `maxDevices`. |
+| `list` | both | `v, chain` (at most 768 entries), and from the relay `head?, length?, online?`. Device to relay: publish a new version of the device list (6.4). Relay to device, after `ready` and whenever the list changes: to an active member of the stored list, the list itself (`chain`; empty when there is none); to any other device, `chain: []` with the stored list's `head` (64 hex chars), `length` and `online`, the number of active members connected (sent again whenever a member connects or leaves). |
+| `pair` | both | `v, fromDevice, toDevice?, data` (base64, at most 16,384 chars). Live only, never queued. Without `toDevice` (a new computer asking), the relay sends it to the active members of the stored list, or to every other connected device of the account while there is no list; an active member must name `toDevice` (`bad_frame` otherwise). |
+| `join` | device to relay | `v, entry`. A device outside the list asks to be added with an `add` entry that an approval passkey signed (6.4). The relay checks it and stores the list as for `list`. |
+| `error` | relay to device | `code` (1..64 chars), `message` (<= 1000 chars), and with `upgrade_required` `minVersion` (the oldest client version the relay accepts), with `device_limit` `maxDevices`, with `list_rejected` `reason` (`stale`: the stored list moved on, build the entry again; `invalid`: it does not verify; `not_allowed`: the sender may not publish or join). |
 
 Hello bytes: the fields `"conveno/1 relay-hello"`, `nonce`, `deviceId`, `signingKey`, each as a
 4-byte big-endian length followed by its UTF-8 bytes ("field encoding" below). A device id that is
@@ -881,17 +897,57 @@ The payload is UTF-8 JSON, one of (`type`):
 | `sessions` | `deviceName`, `seq`, `sessions`: the sender's live sessions (a `Session` without `pid`, `hostPid`, `hostPids`), at most 200. `seq` grows with every publish (the sender uses `max(last + 1, now in ms)`); a receiver drops a `sessions` payload whose `seq` is not above the last one from that device, since queued envelopes can arrive after live ones. Replaces what the receiver had for that device. Sent on connect, when a device comes online, on any session change, and every 60 s. A receiver drops a device's sessions after 3 minutes without one, and at once when the device goes offline. |
 | `message` | `toSession: SessionId` (the receiver's own session id), `message: Message` (section 4). The receiver delivers it only if `message.from` is one of the sessions that device publishes; a message that arrives before the device's `sessions` waits up to 2 minutes for it. The receiver sets `to` to `toSession`, `from` to its local alias for the sending session, `fromCli` to that session's CLI and `fromName` to `<device>:<session name>` (section 5.4), whatever the message carried. Messages of kind `system` are refused. |
 | `bounce` | `messageId, toSession, fromSession, reason`. The receiver could not deliver a `message`. `reason` is one of `session_gone`, `session_offline`, `mailbox_full`, `unknown_sender`, `not_allowed`; there is no free text. The sender accepts a bounce only for a message it sent to that device, session and from that session in the last 24 hours, once, and tells `fromSession` with a `system` message (`event: "message.bounced"`) in its own words. |
+| `signed_out` | No fields. The sender's person signed out there (`conveno logout`, or the login ended). The daemon sends it to every other linked computer before it disconnects, as a queued payload, so one that is offline hears it later. A receiver keeps the sender in the list and shows it as signed out until it hears from that computer again: any other payload, or the computer connecting. It claims nothing about any other computer. |
 
 ### 6.4 Device list and pairing
 
 The device list is an append-only hash chain of signed entries
-`{ seq, prev, op: "add"|"revoke", device?, target?, by, ts, sig }`. `prev` is the hex SHA-256 of
-the previous entry's signed bytes and signature (empty for entry 0). `device` is
-`{ deviceId, name, signingKey, kxKey }`. Entry 0 adds its own signer. Every later entry is signed by
-a device that is an active member at that point. An `add` names a device id and keys never seen in
-the chain before; a `revoke` names an active member and may not remove the last one. A list holds at
-most 256 `add` entries; `revoke` entries do not count against that, so there is always room to revoke
-(a list is at most 512 entries).
+`{ seq, prev, op: "add"|"revoke"|"approver"|"rename", device?, target?, name?, approver?, by, ts, sig?, web? }`.
+`prev` is the hex SHA-256 of the previous entry's signed bytes and signature (empty for entry 0).
+`device` is `{ deviceId, name, signingKey, kxKey }`. Entry 0 adds its own signer. Every later entry
+is signed by a device that is an active member at that point. An `add` names a device id and keys
+never seen in the chain before; a `revoke` names an active member or approver and may not remove
+the last member. A list holds at most 256 `add` and `approver` entries together and at most 256
+`rename` entries; `revoke` entries count against neither, so there is always room to revoke (a
+list is at most 768 entries).
+
+A `rename` entry `{ op: "rename", target, name, by }` changes a computer's name: `by` and `target`
+are the same active member (a computer renames only itself), and `name` is 1 to 64 characters of
+letters, digits and `._ -` with no space at either end. The signed bytes are the entry's field
+encoding with the subject `"rename", target, name`. Every computer and the relay verify it like
+any other entry, and the relay stores it under the usual list rules. From then on the member, and
+a revoked device's record, carry the new name; the fingerprint covers keys only, so it does not
+change.
+
+An `approver` entry registers an approval passkey: `approver` is `{ approverId, name,
+credentialId, publicKey, alg, rpId, origin }` with `approverId` a ULID from the same id space as
+device ids (an id is never reused across devices and approvers), `publicKey` the raw key in base64
+(`alg` -7: the 65-byte uncompressed P-256 point; `alg` -8: an Ed25519 key), and `origin` an `https`
+origin at or below `rpId`. At most 4 approvers are active at once. An approver is not a member: it
+has no encryption key, receives no envelopes, does not count as the last member, and can sign
+only a web `add`. Only a member signs an `approver` entry or a revoke of one.
+
+A web `add` has `by` an active approver's id, no `sig`, and `web: { authenticatorData,
+clientDataJSON, signature }` (base64). With `P = field encoding of "conveno/1 device-chain", seq,
+prev, "add", device, "web", ts`, the passkey signs the challenge `SHA-256(field encoding of
+"conveno/1 web-approve", P)`. `by` is not in `P`, so the page can fix the challenge before the
+browser says which passkey answers; the signature only verifies under that approver's key. The
+assertion therefore holds at one place in one chain. It is accepted when all of these hold:
+
+1. `by` is an active approver at that point of the chain.
+2. `clientDataJSON` has `type` `webauthn.get`, `challenge` the base64url of the challenge,
+   `origin` the approver's `origin`, and no `crossOrigin: true`.
+3. The first 32 bytes of `authenticatorData` are the SHA-256 of `rpId`, and its flags have user
+   present (0x01) and user verified (0x04).
+4. `signature` is valid over `authenticatorData || SHA-256(clientDataJSON)`: ECDSA P-256 with
+   SHA-256 and a DER signature whose S is in the lower half of the range (a high S is refused, so
+   the entry's hash has one form), or Ed25519.
+5. The usual `add` rules hold.
+
+The sign counter is not checked (synced passkeys report 0). The hash of a web add is the SHA-256
+of the field encoding of `P`, `by`, `authenticatorData`, `clientDataJSON` and `signature`. The
+list records for ever that a computer was linked from the web: its `add` has an approver as `by`
+and a `web` field.
 
 **The relay orders the list.** It stores the account's list and accepts a `list` frame only if
 the chain is well formed, the publisher is an active member of the stored list (or, with no list
@@ -907,66 +963,136 @@ one history, and once a revocation is stored no device can publish a list withou
 other way to change the relay's list is the person's reset (section 8), which removes it entirely.
 
 A device adopts a list only from the relay, and only one that extends its own copy. A change it
-makes (adding a device in pairing, a revocation) counts only once the relay sends it back. On every
+makes (adding a device by a link, a revocation) counts only once the relay sends it back. On every
 connect the relay sends its list; if it is not an extension of the device's own (shorter, different
 at some entry, or absent while the device has one), the device raises a `not_prefix` conflict. A
 `split_view` conflict comes from an envelope header (6.3). During a conflict the device sends
-nothing to other devices, accepts nothing from them, refuses to pair and to revoke, and
+nothing to other devices, accepts nothing from them, refuses to link and to revoke, and
 `relay.status` and `devices.list` report the conflict; it is kept across restarts. To end it, the
 person reads the head on a device that is a member of the relay's list and is not in conflict, and
 passes it to `devices.accept` on the device in conflict: the device adopts the relay's list if its
 head is that one. A device that is not a member of the relay's list gets only its head (6.2), which
 is a `not_prefix` conflict while the device holds a list; after a reset the relay holds no list,
-which is one too. In both cases the device can only forget its list (`devices.reset`) and be
-paired again.
+which is one too. In both cases the device can only forget its list (`devices.reset`) and link
+again.
 
-Pairing runs over `pair` frames as a commit-then-reveal short authentication string exchange (the
-pattern of ZRTP, RFC 6189 section 4.4.1):
+A new computer is linked over `pair` frames by a commit-then-reveal exchange that ends in one
+8-digit number both computers show (the pattern of ZRTP, RFC 6189 section 4.4.1). A computer with
+no list yet creates one when it first connects (entry 0 adds itself); if two race, the relay stores
+the first and the other becomes a new computer. A computer in the list is an old computer here.
 
-1. Joiner to all: `commit { pairingId, commit = SHA-256(field encoding of "conveno/1 pairing-commit", pairingId, joiner device, nJ) }`.
-2. Inviter to joiner: `offer { pairingId, device, nonce = nI }`.
-3. Joiner to inviter: `reveal { pairingId, device, nonce = nJ }`. The inviter checks the commitment.
-4. Both compute two codes from H = SHA-256 over the field encoding of `"conveno/1 pairing-sas"` and
-   the transcript (`"conveno/1 pairing", pairingId, inviter device, joiner device, nI, nJ`): the
-   inviter's code is bytes 0-7 of H, the joiner's bytes 8-15, each as an unsigned integer modulo
-   10^8, shown as `1234 5678`. Each device shows its own code.
-5. The person types each device's code into the other device, which compares it (constant time) with
-   the code it computed for the other side. A device never asks for the code it shows, so the person
-   must read the other screen. Three wrong codes fail the pairing. The joiner then sends
-   `confirm { pairingId, sig }` (Ed25519 over `"conveno/1 pairing-confirm"` and the transcript).
-6. The inviter, once the person typed the joiner's code and the joiner's signature verifies, appends `add`
-   for the joiner, publishes the new list to the relay, and once the relay accepted it sends
-   `welcome { pairingId, chain }`. The joiner accepts it only if the last entry adds exactly its own
-   record and is signed by the inviter whose keys the SAS covered. It adopts the list only if the
-   relay vouches for it: the relay's list (sent before the welcome) is the welcome's list or
-   extends it, or, while the joiner is not yet a member and so gets only the head and length, they
-   are the welcome list's own.
+1. New to all members: `commit { pairingId, commit, hint: { name, platform } }`, with
+   `commit = SHA-256(field encoding of "conveno/1 pairing-commit", pairingId, new device, nJ)`
+   and `platform` one of `macos`, `linux`, `windows`. It resends it every 2 s. An old computer
+   shows the request from the hint and sends nothing until its person says yes (Yes, check it).
+2. Old to new: `offer { pairingId, device, nonce = nI, list: { head, length } }`, where `list` is
+   the old computer's device list. An old computer that holds no list sends the genesis form,
+   `{ head: "", length: 0 }`. The new computer takes the first offer and answers later ones with
+   `abort { reason: "busy" }`.
+3. New to old: `reveal { pairingId, device, nonce = nJ }`. The old computer checks the
+   commitment and that `device.name` equals `hint.name`; the platform stays unchecked.
+4. Both compute `T = field encoding of "conveno/1 pairing-compare", pairingId, old device, new
+   device, nI, nJ, list.head, list.length` and the number from `H = SHA-256(field encoding of
+   "conveno/1 pairing-compare-sas", T)`: bytes 0-7 as an unsigned integer modulo 10^8, shown as
+   `1234 5678`. The number covers the list, so it also confirms which list the new computer joins.
+5. The person compares the two screens and says yes on each. The new computer then sends `confirm
+   { pairingId, sig }` (Ed25519 over the field encoding of `"conveno/1 pairing-confirm"` and `T`).
+6. The old computer, once its person said yes, the signature verifies and its list is still the
+   offered one, appends `add` for the new computer, publishes the list, and when the relay took it
+   sends `welcome { pairingId, chain }`. The new computer accepts it only if the chain is exactly
+   the offered list plus the add (from the genesis form: the old computer's entry 0 plus the add),
+   the entries before the add hash to `list.head`, and the last entry adds its own record and is
+   signed by the old computer whose keys the number covered. It adopts the list only if the relay
+   holds it (the relay's head and length, sent to it as a non-member, are the welcome list's own).
 
-The inviter takes a `commit` only from a device that is connected (it has seen its `presence`) and
-is neither an active nor a revoked member of its list. To a revoked one it answers
-`abort { reason: "removed" }` and keeps waiting; a joiner that has no offer yet takes only that
-abort from a device it has not met. The relay routes a `commit` without `toDevice` only from a
-device outside the list to the list's members (6.2).
+Both yes presses are required: a yes only on the old computer would let a relay pose as the old
+computer toward the new one and hand it a list of its own.
 
-`abort { pairingId, reason }` ends a pairing. `reason` is a short token (`cancelled`, `wrong_code`,
-`timeout`, `removed`, `replaced`, `failed`); the receiver shows its own words for it, never the
-text, since an abort is not authenticated. An inviter that has no candidate yet sends
-`invite {}` every 2 s to each connected device outside its list, so a device that is inviting too
-reports that both are waiting (`PairStatus.notice`); a joiner that sees another device's `commit`
-reports that both are joining. Older versions drop `invite` as malformed. Each side resends its last message every 2 s until
-the next step arrives; a pairing expires after 5 minutes. The other devices get the new list from
-the relay.
+An old computer takes a `commit` only from a device that is connected (it has seen its `presence`)
+and is neither an active nor a revoked member of its list. To a revoked one it answers
+`abort { reason: "removed" }`. The relay routes a `commit` without `toDevice` only from a device
+outside the list to the list's members (6.2).
+
+`abort { pairingId, reason }` ends a link. `reason` is one of `cancelled`, `declined` (Not me,
+before any offer), `mismatch` (No on the number), `timeout`, `removed`, `busy`, `failed`; the
+receiver shows its own words for it, never text from the frame, since an abort is not
+authenticated. A new computer that has no offer yet takes only `removed` or `declined`, and only
+from a connected member. A malicious relay can always stop a link; it cannot complete one. A
+request disappears from the old computers 10 s after the last `commit`; a waiting new computer
+gives up after 10 minutes, and once the number shows, both yes presses must come within 3 minutes.
+Each side resends its last message every 2 s until the next step arrives. The other computers get
+the new list from the relay.
+
+**Linking from the web.** When no linked computer is at hand, a new computer can be approved with
+an approval passkey that a linked computer registered earlier:
+
+1. The new computer knows the relay's `head` and `length` (6.2). It builds `P` for its own record
+   at `seq = length` and posts `{ seq, prev, ts, device }` to the account service
+   (`POST /api/device/link-request`, section 8). It shows the person the web approval code
+   `webApproveCode(challenge) = uint32_be(SHA-256(field encoding of "conveno/1 web-approve-code",
+   challenge)[0..4]) mod 10^6` as `123 456` (`LinkStatus.webCode`), where `challenge` is the
+   challenge below.
+2. The approve page computes the challenge from that request and shows the same code, which the
+   person checks against the new computer's screen before the passkey prompt. It asks the browser
+   for an assertion with `userVerification: "required"` from one of the account's approvers, and
+   posts the result. The new computer polls `GET /api/device/link-request` and receives it.
+3. It builds the web `add` entry and sends `join { entry }`. The relay requires that the sender is
+   neither a member nor revoked, that `entry.seq` is the stored length and `entry.prev` the stored
+   head (`list_rejected` with reason `stale` otherwise), that `entry.device.deviceId` is the
+   sender and its `signingKey` the key bound to that id, that the entry verifies against the
+   stored list, and that the plan allows one more computer. It then stores, broadcasts and
+   reports the list as for `list`.
+4. The new computer receives the list as a member, verifies it, and checks that its last entry is
+   its own web add.
+
+A new computer linked this way has no anchor for the list it adopts: it holds the relay's list on
+trust. Every linked computer that adopts a list with a web add it has not seen before tells its
+person, and for one hour from then it does not publish sessions to that computer and refuses its
+messages (`bounce` reason `not_allowed`). The person can end the hold early with Keep it
+(`devices.keep`), which also tells the other linked computers in a sealed payload
+`{ type: "keep", deviceId }`. Nothing about this is in the list.
+
+The hold covers what the held computer does:
+
+- A computer that a held computer adds (an ordinary compare link) is held too, with the same
+  notice and the remaining time of the first hold, not a new hour.
+- A linked computer refuses to adopt a longer relay list when a held computer signed one of its
+  new entries as a `revoke` or an `approver`. It keeps its own list and raises a `not_prefix`
+  list conflict (`devices.accept` ends it), so the person sees it. Other entries, such as a
+  rename, are adopted.
+- A `keep` payload counts only when it is from a linked computer that is not held and is not the
+  computer it names; one from a held computer, or about itself, is ignored.
+
+Each computer holds from the list it adopted when it saw the add; a computer that joins later
+sees the finished list and holds nothing.
+
+Setting up an approver: a linked computer asks the account service for a setup ticket
+(`POST /api/approver/setup`) and opens the setup page with it. The page registers a passkey with
+`rp.id` the approve page's host, challenge `SHA-256(field encoding of "conveno/1 approver-setup",
+ticket)`, algorithms -8 then -7, user verification required, attestation `none`, and posts the
+result. The computer reads it (`GET /api/approver/setup`), checks `webauthn.create` client data
+(type, challenge, origin), the relying party id hash, user present and verified, and that the
+credential id, the COSE public key (P-256: key type 2, `alg` -7, curve 1, the point `04 || x ||
+y`; Ed25519: key type 1, `alg` -8, curve 6, `x`) and the algorithm in the attestation data are the
+reported ones, shows it to the person and, on yes, appends an `approver` entry. An attestation is
+not asked for. The computer takes `rpId` and `origin` from its own configuration, never from the
+account service's answer or the setup URL: `approve.conveno.dev` and `https://approve.conveno.dev`,
+or `CONVENO_APPROVE_ORIGIN` for a self-hosted setup.
+
+A linked computer that refuses a new computer (Not me, or No on the number) ignores that computer
+for an hour. After three refusals of any new computers within an hour it ignores every new
+computer for an hour and sets `warning: true` on the third `LinkRequest`.
 
 ### What the relay can see
 
 The relay is metadata-only. It sees: the account id, the device list (device ids, names and public
 keys, and who added or revoked whom), the list head each envelope was sent under, which device
 sends to which, envelope ids, timestamps, ciphertext sizes, connection times and,
-as any web server does, IP addresses (it does not store them). During pairing it sees the two
-devices' public keys and nonces, which are not secret. It cannot see: message kind, sender or
+as any web server does, IP addresses (it does not store them). During a link it sees the two
+devices' public keys and nonces, which are not secret, and the new computer's name and system. It cannot see: message kind, sender or
 recipient session, session names, repo names, paths, or any content, all of which live inside the
 encrypted payload. It cannot forge or alter envelopes because it holds no device key, and it cannot
-add a device to the list without the person typing each device's code into the other one. An
+add a device to the list without a person confirming the same number on both computers or, when web approval is set up, a web approval with the approver's passkey. An
 implementation MUST NOT log ciphertext beyond what is needed for the offline queue, and MUST NOT
 expect any plaintext field on an envelope; extra fields are ignored.
 
@@ -1062,7 +1188,7 @@ and from then on refuses access tokens with a lower `rep` and those issued befor
 If the relay cannot be reached, the logins have still ended, and a second reset repeats the step
 with a higher epoch. Every device sees that the relay holds no list for it and raises a
 `not_prefix` conflict (6.4); the person signs each one in again, runs `devices.reset` on it and
-pairs it again.
+links it again.
 
 **Passkeys.** Removing a passkey also needs a recent GitHub sign-in. It ends the account's other
 logins and raises the relay epoch, so the relay closes connections opened with a lower `rep` and
@@ -1083,13 +1209,31 @@ a user who upgrades is `free` to the relay until the client refreshes. A relay t
 asks the client for a fresh token. A relay SHOULD refuse Pro features for `plan: "free"`, and SHOULD
 keep an existing connection open until its token's `exp` rather than cut it off at once.
 
+**Linking calls.** A computer that waits to link, and the approval passkeys, use these calls, all
+with `Authorization: Bearer <refreshToken>` and pinned by `device-link-request.json` and
+`approver-setup.json`:
+
+| Call | Body or query | Answer |
+|---|---|---|
+| `POST /api/device/link-request` | `{ seq?, prev?, ts?, device? }`. The four web fields go together and only when the computer can be approved on the web (6.4). | `{ web }`. Marks the computer as waiting for 10 minutes or until `DELETE`. 400 when only some web fields are present, 409 when the login is not bound to a device. |
+| `GET /api/device/link-request` | | `{ state: "waiting"\|"declined"\|"approved"\|"none", approval? }`. `approval` is `{ approverId, authenticatorData, clientDataJSON, signature }`. |
+| `DELETE /api/device/link-request` | | 204, with or without a request. |
+| `POST /api/approver/setup` | `{}` | `{ ticket, url }`. The ticket lasts 10 minutes. 403 unless the login belongs to a computer in the device list. |
+| `GET /api/approver/setup` | The ticket in the `x-setup-ticket` header, never in the URL. | `{ state: "waiting"\|"ready"\|"expired", credential? }`. `credential` is `{ credentialId, publicKey, alg, clientDataJSON, authenticatorData }`; 404 for an unknown ticket. |
+
+The approve page has its own calls (`GET /api/approve/request?device=`, `POST /api/approve/assertion`,
+`POST /api/approve/decline`, `POST /api/approve/setup/finish`) with a same-site cookie session and a
+CSRF token instead of the refresh token. Their shapes are the `Approve*` schemas in
+`account-api.ts`; no fixture replays them.
+
 ### The contract is the fixtures
 
 The HTTP calls between the client and the account service are pinned by JSON fixtures in
 `packages/protocol/fixtures/account-api/`, with zod schemas for every response in
 `packages/protocol/src/account-api.ts` (exported as `@conveno/protocol/account-api`): `GET
-/api/auth/token`, `POST /api/device/bind`, `GET /api/account/me`, and the device authorization
-grant (`POST /api/auth/device/code`, `POST /api/auth/device/token`). Each file lists the cases of
+/api/auth/token`, `POST /api/device/bind`, `GET /api/account/me`, the device authorization
+grant (`POST /api/auth/device/code`, `POST /api/auth/device/token`), and the calls of linking
+(below). Each file lists the cases of
 one endpoint: the request, and the status and body the service answers, for success and for the
 errors a client must handle (an unknown or expired session, a revoked device, a free plan,
 `authorization_pending`, `slow_down`, `access_denied`, `expired_token`). When this section and a

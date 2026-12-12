@@ -11,6 +11,8 @@ import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import {
   appendAdd,
+  appendApprover,
+  appendRename,
   appendRevoke,
   type ChainEntry,
   chainHead,
@@ -22,6 +24,8 @@ import {
   publicRecord,
   sealEnvelope,
   signRelayHello,
+  webAddChallenge,
+  webAddEntry,
 } from "@conveno/crypto";
 import { RelayConnection } from "@conveno/daemon";
 import {
@@ -34,6 +38,7 @@ import {
 import { exportJWK, generateKeyPair, type JWTPayload, SignJWT } from "jose";
 import { Response as MfResponse, Miniflare } from "miniflare";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { softApprover } from "../../crypto/src/test-webauthn.js";
 
 const ISSUER = "https://accounts.test";
 // Test with the compatibility date the relay deploys with.
@@ -67,15 +72,25 @@ let keys: object[] = [];
 const ACCOUNT_SERVICE = `
 import { WorkerEntrypoint } from "cloudflare:workers";
 const revoked = [];
+const added = [];
+const approvers = [];
 export class RelayHooks extends WorkerEntrypoint {
   async revokeDevices(accountId, reports) {
     revoked.push({ accountId, reports });
+  }
+  async addDevices(accountId, reports) {
+    added.push({ accountId, reports });
+  }
+  async approvers(accountId, reports) {
+    approvers.push({ accountId, reports });
   }
 }
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     if (url.pathname === "/revoked") return Response.json(revoked);
+    if (url.pathname === "/added") return Response.json(added);
+    if (url.pathname === "/approvers") return Response.json(approvers);
     if (url.pathname === "/reset" && req.method === "POST") {
       const resetAt = await env.RELAY.resetAccount(
         url.searchParams.get("account"),
@@ -146,6 +161,14 @@ type Report = { accountId: string; reports: { deviceId: string; listedAt: number
 async function reportedRevoked(): Promise<Report[]> {
   const res = await (await mf.getWorker("account")).fetch("http://account/revoked");
   return (await res.json()) as Report[];
+}
+
+/** What the relay reported to the account service of `kind`, for one account. */
+async function reported(kind: "added" | "approvers", accountId: string): Promise<unknown[]> {
+  const res = await (await mf.getWorker("account")).fetch(`http://account/${kind}`);
+  return ((await res.json()) as { accountId: string; reports: unknown[] }[])
+    .filter((x) => x.accountId === accountId)
+    .flatMap((x) => x.reports);
 }
 
 /** The account service's "reset devices" or account deletion, through AccountAdmin. */
@@ -303,7 +326,7 @@ async function connect(
   sub = "user-1",
   iat?: number,
   epoch = 0,
-  claims: { plan?: string } = {},
+  claims: { plan?: string; mdv?: number } = {},
 ) {
   const c = await open(
     await token({ sub, did: id.deviceId, rep: epoch, ...(iat ? { iat } : {}), ...claims }),
@@ -715,17 +738,39 @@ describe("account room", () => {
     await cc.c.close();
   });
 
+  it("takes a computer's rename of itself, and refuses a changed name", async () => {
+    const a = device();
+    const b = device();
+    const { conns, chain } = await account("user-rename", a, b);
+    const [ca, cb] = conns as { c: Client }[];
+    if (!ca || !cb) throw new Error("not connected");
+    const named = appendRename(chain, b, "desk2", Date.now());
+    const forged = [...named.slice(0, -1), { ...(named.at(-1) as ChainEntry), name: "desk3" }];
+    ca.c.send({ t: "list", v: 1, chain: forged });
+    expect((await ca.c.next("error")).code).toBe("list_rejected");
+    const stored = await publish(cb.c, named);
+    expect(stored.chain).toEqual(named);
+    await ca.c.close();
+    await cb.c.close();
+  });
+
   it("sends the list to its members only; any other device gets its head and length", async () => {
     const a = device();
     const b = device();
     const x = device();
     const { conns, chain } = await account("user-members", a, b);
     const cx = await connect(x, "user-members");
-    expect(cx.list).toEqual({ t: "list", v: 1, chain: [], ...chainHead(chain) });
+    expect(cx.list).toEqual({ t: "list", v: 1, chain: [], ...chainHead(chain), online: 2 });
     // When the list changes, the outsider again gets only the new head.
     const next = appendAdd(chain, a, publicRecord(device(), "c"), Date.now());
     await publish((conns[0] as { c: Client }).c, next);
-    expect(await cx.c.next("list")).toEqual({ t: "list", v: 1, chain: [], ...chainHead(next) });
+    expect(await cx.c.next("list")).toEqual({
+      t: "list",
+      v: 1,
+      chain: [],
+      ...chainHead(next),
+      online: 2,
+    });
     expect((await (conns[1] as { c: Client }).c.next("list")).chain).toEqual(next);
     for (const c of [...conns, cx]) await c.c.close();
   });
@@ -1379,6 +1424,60 @@ describe("the device limit of the plan", () => {
     await one.close();
   });
 
+  it("an unlinked device not seen for a day gives up its place", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "conveno-relay-persist-"));
+    const saved = base;
+    let mf2 = startRelay(dir);
+    try {
+      base = await mf2.ready;
+      const sub = "user-unlinked-idle";
+      const [a, b, c] = [device(), device(), device()] as [
+        DeviceIdentity,
+        DeviceIdentity,
+        DeviceIdentity,
+      ];
+      for (const id of [a, b]) {
+        const x = await connectAs(id, sub, { plan: "free" });
+        await x.next("ready");
+        await x.close();
+      }
+      const full = await connectAs(c, sub, { plan: "free" });
+      expect((await full.next("error")).code).toBe("device_limit");
+      await closeLeftovers();
+      await mf2.dispose();
+      const files = readdirSync(dir, { recursive: true, encoding: "utf8" }).filter(
+        (f) => f.endsWith(".sqlite") && !f.includes("metadata"),
+      );
+      let aged = 0;
+      for (const f of files) {
+        const db = new DatabaseSync(join(dir, f));
+        try {
+          aged += Number(
+            db
+              .prepare("UPDATE devices SET last_seen = last_seen - ? WHERE device_id = ?")
+              .run(25 * 3_600_000, b.deviceId).changes,
+          );
+        } catch {
+          // Not the room's database.
+        } finally {
+          db.close();
+        }
+      }
+      expect(aged).toBe(1);
+      mf2 = startRelay(dir);
+      base = await mf2.ready;
+      const room = await connectAs(c, sub, { plan: "free" });
+      const got = await Promise.race([room.next("ready"), room.next("error")]);
+      expect(got.t).toBe("ready");
+      await room.close();
+    } finally {
+      base = saved;
+      await closeLeftovers();
+      await mf2.dispose();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("the daemon's client reports device_limit and stops retrying fast", async () => {
     const sub = "user-free-daemon";
     for (const id of [device(), device()]) {
@@ -1573,5 +1672,202 @@ describe("a relay with a minimum client version", () => {
     await eventually(async () => down[0], "down");
     expect(down[0]).toEqual({ code: "upgrade_required", min: "0.3.0" });
     conn.stop();
+  });
+});
+
+describe("linking: outsiders, web adds and reports", () => {
+  const approverOf = softApprover(-8);
+
+  /** An account of `a` and `b` with an approver, both connected; plus the outsider `x`. */
+  async function setup(sub: string, claims: { mdv?: number } = {}) {
+    const a = device();
+    const b = device();
+    const x = device();
+    const chain = appendApprover(listOf(a, b), a, approverOf.approver, Date.now());
+    const ca = await connect(a, sub, undefined, 0, claims);
+    const cb = await connect(b, sub, undefined, 0, claims);
+    await publish(ca.c, chain);
+    await cb.c.next("list", (f) => f.chain.length > 0);
+    return { a, b, x, chain, ca, cb, sub };
+  }
+
+  /** The web add of `id` at the end of `chain`, as the approve page and the new computer build it. */
+  function webAdd(
+    chain: ChainEntry[],
+    id: DeviceIdentity,
+    o: { seq?: number; prev?: string } = {},
+  ) {
+    const r = {
+      seq: o.seq ?? chain.length,
+      prev: o.prev ?? chainHead(chain).head,
+      ts: Date.now(),
+      device: publicRecord(id, "web"),
+    };
+    return webAddEntry(r, approverOf.approver.approverId, approverOf.assert(webAddChallenge(r)));
+  }
+
+  it("tells an outsider how many members are online, as they connect and leave", async () => {
+    const t = await setup("user-online");
+    const cx = await connect(t.x, t.sub);
+    expect((cx.list as { online?: number }).online).toBe(2);
+    await t.cb.c.close();
+    expect((await cx.c.next("list")).online).toBe(1);
+    const back = await connect(t.b, t.sub);
+    expect((await cx.c.next("list")).online).toBe(2);
+    for (const c of [t.ca, back, cx]) await c.c.close();
+  });
+
+  it("sends an outsider presence of members only after its pairing broadcast", async () => {
+    const t = await setup("user-commit");
+    const cx = await connect(t.x, t.sub);
+    await t.cb.c.close();
+    await expectNone(cx.c, "presence");
+    cx.c.send({ t: "pair", v: 1, fromDevice: t.x.deviceId, data: btoa("commit") });
+    expect((await cx.c.next("presence", (f) => f.deviceId === t.a.deviceId)).online).toBe(true);
+    const back = await connect(t.b, t.sub);
+    expect((await cx.c.next("presence", (f) => f.deviceId === t.b.deviceId)).online).toBe(true);
+    await back.c.close();
+    expect((await cx.c.next("presence", (f) => f.deviceId === t.b.deviceId)).online).toBe(false);
+    for (const c of [t.ca, cx]) await c.c.close();
+  });
+
+  it("never tells an outsider about another outsider", async () => {
+    const t = await setup("user-outsiders");
+    const cx = await connect(t.x, t.sub);
+    cx.c.send({ t: "pair", v: 1, fromDevice: t.x.deviceId, data: btoa("commit") });
+    await cx.c.next("presence", (f) => f.deviceId === t.a.deviceId);
+    await cx.c.next("presence", (f) => f.deviceId === t.b.deviceId);
+    const y = await connect(device(), t.sub);
+    await y.c.close();
+    await expectNone(cx.c, "presence");
+    for (const c of [t.ca, t.cb, cx]) await c.c.close();
+  });
+
+  it("stores a web add, sends the list to all and reports the device as added via the web", async () => {
+    const t = await setup("user-join");
+    const cx = await connect(t.x, t.sub);
+    const entry = webAdd(t.chain, t.x);
+    cx.c.send({ t: "join", v: 1, entry });
+    const mine = await cx.c.next("list", (f) => f.chain.length > 0);
+    expect(mine.chain).toEqual([...t.chain, entry]);
+    expect((await t.ca.c.next("list", (f) => f.chain.length > t.chain.length)).chain).toHaveLength(
+      t.chain.length + 1,
+    );
+    const rows = await eventually(async () => {
+      const r = (await reported("added", t.sub)) as { deviceId: string; via: string }[];
+      return r.some((x) => x.deviceId === t.x.deviceId) ? r : undefined;
+    }, "add report");
+    expect(rows.find((x) => x.deviceId === t.x.deviceId)).toMatchObject({ via: "web" });
+    for (const c of [t.ca, t.cb, cx]) await c.c.close();
+  });
+
+  it("refuses a web add whose place moved on, with reason stale", async () => {
+    const t = await setup("user-join-stale");
+    const cx = await connect(t.x, t.sub);
+    const entry = webAdd(t.chain, t.x);
+    await publish(t.ca.c, appendAdd(t.chain, t.a, publicRecord(device(), "c"), Date.now()));
+    cx.c.send({ t: "join", v: 1, entry });
+    expect(await cx.c.next("error")).toMatchObject({ code: "list_rejected", reason: "stale" });
+    for (const [seq, prev] of [
+      [t.chain.length + 1, chainHead(t.chain).head],
+      [t.chain.length, "00".repeat(32)],
+    ] as const) {
+      cx.c.send({ t: "join", v: 1, entry: webAdd(t.chain, t.x, { seq, prev }) });
+      expect((await cx.c.next("error")).reason).toBe("stale");
+    }
+    for (const c of [t.ca, t.cb, cx]) await c.c.close();
+  });
+
+  it("refuses a web add from a member", async () => {
+    const t = await setup("user-join-member");
+    t.cb.c.send({ t: "join", v: 1, entry: webAdd(t.chain, t.b) });
+    expect(await t.cb.c.next("error")).toMatchObject({
+      code: "list_rejected",
+      reason: "not_allowed",
+    });
+    for (const c of [t.ca, t.cb]) await c.c.close();
+  });
+
+  it("refuses a web add for another device id or for a key the id is not bound to", async () => {
+    const t = await setup("user-join-id");
+    const cx = await connect(t.x, t.sub);
+    cx.c.send({ t: "join", v: 1, entry: webAdd(t.chain, device()) });
+    expect(await cx.c.next("error")).toMatchObject({
+      code: "list_rejected",
+      reason: "not_allowed",
+    });
+    const other = generateIdentity(t.x.deviceId);
+    cx.c.send({ t: "join", v: 1, entry: webAdd(t.chain, other) });
+    expect(await cx.c.next("error")).toMatchObject({
+      code: "list_rejected",
+      reason: "not_allowed",
+    });
+    for (const c of [t.ca, t.cb, cx]) await c.c.close();
+  });
+
+  it("refuses a web add that does not verify and an entry that is not a web add", async () => {
+    const t = await setup("user-join-invalid");
+    const cx = await connect(t.x, t.sub);
+    const good = webAdd(t.chain, t.x);
+    const forged = { ...good, ts: good.ts + 1 };
+    cx.c.send({ t: "join", v: 1, entry: forged });
+    expect(await cx.c.next("error")).toMatchObject({ code: "list_rejected", reason: "invalid" });
+    const signed = appendAdd(t.chain, t.a, publicRecord(t.x, "x"), Date.now()).at(-1);
+    cx.c.send({ t: "join", v: 1, entry: signed });
+    expect(await cx.c.next("error")).toMatchObject({ code: "list_rejected", reason: "invalid" });
+    cx.c.send({ t: "join", v: 1, entry: { junk: true } });
+    expect(await cx.c.next("error")).toMatchObject({ code: "list_rejected", reason: "invalid" });
+    for (const c of [t.ca, t.cb, cx]) await c.c.close();
+  });
+
+  it("refuses a web add past the plan's device limit", async () => {
+    const a = device();
+    const x = device();
+    const chain = appendApprover(listOf(a, device()), a, approverOf.approver, Date.now());
+    const ca = await connect(a, "user-join-limit", undefined, 0, { mdv: 2 });
+    await publish(ca.c, chain);
+    const cx = await connect(x, "user-join-limit", undefined, 0, { mdv: 2 });
+    cx.c.send({ t: "join", v: 1, entry: webAdd(chain, x) });
+    expect(await cx.c.next("error")).toMatchObject({ code: "device_limit", maxDevices: 2 });
+    for (const c of [ca, cx]) await c.c.close();
+  });
+
+  it("refuses a web add while there is no list", async () => {
+    const x = device();
+    const cx = await connect(x, "user-join-nolist");
+    cx.c.send({ t: "join", v: 1, entry: webAdd(listOf(device()), x) });
+    expect(await cx.c.next("error")).toMatchObject({
+      code: "list_rejected",
+      reason: "not_allowed",
+    });
+    await cx.c.close();
+  });
+
+  it("reports added devices and approvers, and an approver's removal", async () => {
+    const t = await setup("user-reports");
+    const { approverId, credentialId } = approverOf.approver;
+    const rows = await eventually(async () => {
+      const r = (await reported("approvers", t.sub)) as {
+        approverId: string;
+        credentialId: string;
+        active: boolean;
+      }[];
+      return r.length ? r : undefined;
+    }, "approver report");
+    expect(rows).toEqual([{ approverId, credentialId, active: true }]);
+    const added = await eventually(async () => {
+      const r = (await reported("added", t.sub)) as { deviceId: string; via: string }[];
+      return r.length >= 2 ? r : undefined;
+    }, "add report");
+    expect(added.map((x) => [x.deviceId, x.via]).sort()).toEqual(
+      [t.a, t.b].map((d) => [d.deviceId, "computer"]).sort(),
+    );
+    await publish(t.ca.c, appendRevoke(t.chain, t.a, approverId, Date.now()));
+    const after = await eventually(async () => {
+      const r = (await reported("approvers", t.sub)) as { active: boolean }[];
+      return r.length >= 2 ? r : undefined;
+    }, "approver removal");
+    expect(after.at(-1)).toMatchObject({ approverId, credentialId, active: false });
+    for (const c of [t.ca, t.cb]) await c.c.close();
   });
 });

@@ -76,7 +76,8 @@ export type CryptoErrorCode =
   | "stale"
   | "bad_chain"
   | "chain_conflict"
-  | "bad_pairing";
+  | "bad_pairing"
+  | "bad_webauthn";
 
 /** Every verification failure in this package. `code` is stable; `message` is for people. */
 export class CryptoError extends Error {

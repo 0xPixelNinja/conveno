@@ -57,6 +57,24 @@ export const RELAY_MIGRATIONS: Migration[] = [
       );
     `,
   },
+  {
+    name: "002_linking",
+    sql: `
+      -- Each Not me or No on a new computer, so a refused one stays muted and a few in an hour mute every new one.
+      CREATE TABLE link_refusal (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        device_id TEXT NOT NULL,
+        at INTEGER NOT NULL
+      );
+      CREATE INDEX link_refusal_device ON link_refusal (device_id, at);
+      -- Computers linked from the web, from when this computer first saw them.
+      CREATE TABLE web_add (
+        device_id TEXT PRIMARY KEY,
+        seen_at INTEGER NOT NULL,
+        kept INTEGER NOT NULL DEFAULT 0
+      );
+    `,
+  },
 ];
 
 const restrictIfPresent = (path: string) => {
@@ -241,6 +259,67 @@ export class RelayState implements ReplayGuard {
 
   setConflict(c: DeviceListConflict | undefined): void {
     this.set("conflict", c === undefined ? undefined : JSON.stringify(c));
+  }
+
+  /** Linked computers whose person signed out, until they are heard from again. */
+  signedOut(): DeviceId[] {
+    const raw = this.get("signed_out");
+    return raw === undefined ? [] : (JSON.parse(raw) as DeviceId[]);
+  }
+
+  setSignedOut(devices: DeviceId[]): void {
+    this.set("signed_out", devices.length === 0 ? undefined : JSON.stringify(devices));
+  }
+
+  /* ---- link requests ---- */
+
+  /** Records a refusal of a new computer and returns how many of any came in the last `windowMs`. */
+  refuse(device: DeviceId, now: number, windowMs: number): number {
+    this.db.prepare("INSERT INTO link_refusal (device_id, at) VALUES (?, ?)").run(device, now);
+    this.db.prepare("DELETE FROM link_refusal WHERE at < ?").run(now - windowMs);
+    const r = this.db
+      .prepare("SELECT COUNT(*) AS n FROM link_refusal WHERE at >= ?")
+      .get(now - windowMs) as { n: number };
+    return r.n;
+  }
+
+  /** Every new computer is ignored until this time (Unix ms), or 0. */
+  mutedAllUntil(): number {
+    return Number(this.get("link_mute_all") ?? 0);
+  }
+
+  muteAll(until: number): void {
+    this.set("link_mute_all", String(until));
+  }
+
+  /** Was this new computer refused within the last `muteMs`. */
+  muted(device: DeviceId, now: number, muteMs: number): boolean {
+    const r = this.reader
+      ?.prepare("SELECT 1 AS x FROM link_refusal WHERE device_id = ? AND at > ?")
+      .get(device, now - muteMs);
+    return r !== undefined;
+  }
+
+  /* ---- computers linked from the web ---- */
+
+  /** Notes a web add on first sight. True when it was new. */
+  noteWebAdd(device: DeviceId, now: number): boolean {
+    const r = this.db
+      .prepare("INSERT OR IGNORE INTO web_add (device_id, seen_at) VALUES (?, ?)")
+      .run(device, now);
+    return r.changes > 0;
+  }
+
+  /** When this computer first saw the web add, and whether Keep it ended the hold. */
+  webAdd(device: DeviceId): { seenAt: number; kept: boolean } | undefined {
+    const r = this.reader
+      ?.prepare("SELECT seen_at, kept FROM web_add WHERE device_id = ?")
+      .get(device) as { seen_at: number; kept: number } | undefined;
+    return r ? { seenAt: r.seen_at, kept: r.kept === 1 } : undefined;
+  }
+
+  keepWebAdd(device: DeviceId): void {
+    this.reader?.prepare("UPDATE web_add SET kept = 1 WHERE device_id = ?").run(device);
   }
 
   /* ---- held messages ---- */

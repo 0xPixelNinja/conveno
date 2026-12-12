@@ -12,16 +12,14 @@ This is a private workspace package. `@conveno/cli` bundles it and ships it as `
 startDaemon(opts: {
   dataDir: string;
   socketPath?: string;                 // default: defaultSocketPath() from protocol
-  idleExitMs?: number;                 // default 10 min; Infinity disables
   now?: () => Date;
   isAlive?: (pid: number) => boolean;  // default: process.kill(pid, 0), EPERM counts as alive
   sweepIntervalMs?: number;            // default 15 s
-  onIdleExit?: () => void;
   pathExists?: (path: string) => boolean; // default: existsSync; for the missing-folder rule
 }): Promise<{ socketPath: string; close(): Promise<void>; sweep(): void }>
 ```
 
-`sweep()` runs one liveness and idle check immediately; tests use it with a fake clock.
+`sweep()` runs one liveness check immediately; tests use it with a fake clock.
 The daemon entry (`src/bin.ts`, shipped as `dist/daemon.js` inside `@conveno/cli`) reads the data directory from core's `dataDir()` and exits on
 SIGINT or SIGTERM after closing cleanly.
 
@@ -68,8 +66,8 @@ SIGINT or SIGTERM after closing cleanly.
 - Status text is reduced to one line: control characters become spaces and whitespace collapses.
 - Clients cannot send `system` messages, and `conveno`, `lead`, `orchestrator`, `you`,
   `system` and `user` are reserved session names. Binding a session to the connection that registered it is planned.
-- Idle exit: after `idleExitMs` with no online sessions, no client that follows every event (the app)
-  and no pairing running.
+- No idle exit: the daemon runs until `daemon.shutdown`, a signal or a crash. The CLI sets it to start at login
+  (`conveno setup`, `conveno daemon start`).
 - `session.unregister` marks the session offline (the row stays so old messages keep their sender).
 - `session.list` `repo` matches the repo root path or its basename.
 - `spawn.*` is not served by the daemon. Starting sessions (`conveno spawn`) does not go through it; see `packages/protocol/PROTOCOL.md` section 5.6.

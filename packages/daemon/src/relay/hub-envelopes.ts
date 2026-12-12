@@ -17,6 +17,7 @@ import {
 import type { RelayHub } from "./hub.js";
 import { member, setConflict } from "./hub-chain.js";
 import { DAILY_LIMIT_TEXT, relayDownMessage, remoteSessionName } from "./hub-sessions.js";
+import { held, onKeep } from "./hub-web.js";
 
 /** Messages that arrive before the sending device's session list wait this long for it. */
 const HELD_MESSAGES_PER_DEVICE = 50;
@@ -145,7 +146,23 @@ function withLegacyWaiting(json: unknown): unknown {
   };
 }
 
+/** Mark a computer signed out, or heard from again. */
+export function setSignedOut(hub: RelayHub, device: DeviceId, out: boolean): void {
+  if (hub.signedOut.has(device) === out) return;
+  if (out) hub.signedOut.add(device);
+  else hub.signedOut.delete(device);
+  hub.state.setSignedOut([...hub.signedOut]);
+}
+
+/** Tell the linked computers this one's person signed out. Queued, so one that is offline hears it later. */
+export function announceSignedOut(hub: RelayHub): void {
+  for (const id of hub.chainState?.members.keys() ?? []) {
+    if (id !== hub.identity.deviceId) sendPayload(hub, id as DeviceId, { type: "signed_out" });
+  }
+}
+
 function onPayload(hub: RelayHub, from: DeviceId, p: RelayPayload, envelopeId: string): void {
+  setSignedOut(hub, from, p.type === "signed_out");
   switch (p.type) {
     case "sessions": {
       // Envelopes can arrive out of order (a queued one after a live one): keep the newest.
@@ -166,6 +183,11 @@ function onPayload(hub: RelayHub, from: DeviceId, p: RelayPayload, envelopeId: s
     }
     case "message":
       onMessage(hub, from, p, envelopeId);
+      return;
+    case "signed_out":
+      return;
+    case "keep":
+      onKeep(hub, from, p.deviceId);
       return;
     case "bounce": {
       // Only for a message this device sent to that device and session; the text is ours.
@@ -203,6 +225,11 @@ function onMessage(
   id: string,
   since = hub.ms(),
 ): void {
+  // A computer linked from the web is not heard until its hour is over or someone said Keep it.
+  if (held(hub, from)) {
+    bounce(hub, from, p, "not_allowed");
+    return;
+  }
   const r = hub.remote.get(from);
   if (!r) {
     if (hub.state.heldCount(from) >= HELD_MESSAGES_PER_DEVICE) {

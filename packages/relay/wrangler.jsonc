@@ -17,8 +17,8 @@
     "ACCOUNT_JWKS_URL": "",
     "ACCOUNT_ISSUER": "",
     "ACCOUNT_AUDIENCE": "",
-    // The oldest Conveno version allowed to connect, such as "0.3.0". Empty: every version.
-    "MIN_CLIENT_VERSION": ""
+    // The oldest Conveno version allowed to connect. Empty: every version.
+    "MIN_CLIENT_VERSION": "0.2.7"
   },
   // Invocation logs would record request metadata the relay does not need.
   "observability": { "enabled": false }

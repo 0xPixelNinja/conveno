@@ -34,3 +34,16 @@ export const FIRST_RUN_APPROVALS: Partial<Record<CliKind, string>> = {
   codex:
     'Codex: when it says "Hooks need review", choose "Review hooks" and trust only the ones that run `conveno hook codex`.',
 };
+
+export const ALL_SET = "You're all set";
+
+/** After sign-in, on the first computer: there is nothing to link. */
+export const FIRST_COMPUTER_TEXT =
+  "You're signed in. This is your first computer. Set up Conveno on another one, then say yes here.";
+
+/** After sign-in, when the person left without linking this computer. */
+export const NOT_LINKED_TEXT =
+  "You're signed in, but this computer isn't linked yet. Choose Other computers to link it.";
+
+/** After sign-in on a computer that did not need linking, or whose state is not known yet. */
+export const SIGNED_IN_TEXT = "You're signed in.";

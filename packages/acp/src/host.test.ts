@@ -44,7 +44,6 @@ beforeEach(async () => {
   daemon = await startDaemon({
     dataDir: dir,
     socketPath,
-    idleExitMs: Number.POSITIVE_INFINITY,
     sweepIntervalMs: 3_600_000,
   });
   clients = [];

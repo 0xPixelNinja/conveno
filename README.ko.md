@@ -1,4 +1,4 @@
-<!-- source: README.md sha256:3793375a2776ef2b9c5bb177b5159fcc29fc874749d3cb548a9abed9389a34f1 synced: 2026-12-12 -->
+<!-- source: README.md sha256:0c8a4071970d0567505dc6d4517f43e6ba58e2985ce737a30d6ff8ea96233237 synced: 2026-12-12 -->
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-poster-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-poster-narrow-light.svg">
@@ -232,6 +232,7 @@ Conveno는 모델을 직접 호출하지 않으며 API 키도 없습니다. 각 
 | `conveno status` | 실행 중인 세션 확인 |
 | `conveno send <to> <text>` | 세션에 메시지 보내기 |
 | `conveno uninstall` | AI 도구에서 Conveno 제거 |
+| `conveno update` | Conveno를 최신 버전으로 업데이트 |
 
 `conveno <command> --help`는 명령어 하나를 설명해 줍니다. 전체 목록은 [문서](https://conveno.dev/docs/commands/)에 있습니다.
 

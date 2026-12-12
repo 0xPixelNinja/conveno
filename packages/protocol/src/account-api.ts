@@ -178,6 +178,135 @@ export const DeviceTokenError = z.object({
 });
 export type DeviceTokenError = z.infer<typeof DeviceTokenError>;
 
+// --- Linking a computer: the new computer's request and web approval -----------------------------
+
+const Base64Field = (max: number) =>
+  z
+    .string()
+    .min(1)
+    .max(max)
+    .regex(/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/);
+const ChainHash = z.string().regex(/^(?:[0-9a-f]{64})?$/);
+const Key32Base64 = z.string().regex(/^[A-Za-z0-9+/]{43}=$/);
+
+/** A computer's record as the device list holds it (`@conveno/crypto` `DevicePublic`). */
+export const LinkDevice = z.object({
+  deviceId: DeviceIdString,
+  name: DeviceName,
+  signingKey: Key32Base64,
+  kxKey: Key32Base64,
+});
+
+/**
+ * What the passkey signed for a web add, base64: the three fields of a WebAuthn assertion. The
+ * limits bound the size only; `@conveno/crypto` checks the contents.
+ */
+export const WebAssertion = z.object({
+  authenticatorData: Base64Field(1400),
+  clientDataJSON: Base64Field(4096),
+  signature: Base64Field(400),
+});
+export type WebAssertion = z.infer<typeof WebAssertion>;
+
+/** `alg` of an approval passkey: COSE ES256 (P-256) or EdDSA (Ed25519). */
+export const ApproverAlg = z.union([z.literal(-7), z.literal(-8)]);
+
+/**
+ * `POST /api/device/link-request`: the new computer says it waits. The four web fields go
+ * together, and only when the computer can be approved on the web: the entry it would sign
+ * (`seq` and `prev` of the relay's list, `ts`, its own record). The server answers 400 when only
+ * some are present; this wire shape accepts any subset.
+ */
+export const DeviceLinkRequestBody = z.object({
+  seq: z.number().int().min(0).optional(),
+  prev: ChainHash.optional(),
+  ts: z.number().int().min(0).optional(),
+  device: LinkDevice.optional(),
+});
+export const DeviceLinkRequestResponse = z.object({
+  /** The account has an approval passkey, so the dashboard can offer Approve on the web. */
+  web: z.boolean(),
+});
+export type DeviceLinkRequestResponse = z.infer<typeof DeviceLinkRequestResponse>;
+
+export const LINK_REQUEST_POLL_STATES = ["waiting", "declined", "approved", "none"] as const;
+export const DeviceLinkStatusResponse = z.object({
+  state: z.enum(LINK_REQUEST_POLL_STATES),
+  /** With `approved`: the signed assertion and the approver that made it. */
+  approval: WebAssertion.extend({ approverId: DeviceIdString }).optional(),
+});
+export type DeviceLinkStatusResponse = z.infer<typeof DeviceLinkStatusResponse>;
+
+/** `DELETE /api/device/link-request` answers 204 with no body. */
+export const NoContent = z.null();
+
+/** `POST /api/approver/setup`: a member asks for a setup ticket. No body. */
+export const ApproverSetupRequest = z.object({});
+export const ApproverSetupResponse = z.object({
+  /** Lasts 10 minutes. */
+  ticket: z.string().min(1).max(200),
+  /** The setup page, ticket in the fragment. */
+  url: z.string().min(1),
+});
+export type ApproverSetupResponse = z.infer<typeof ApproverSetupResponse>;
+
+/** `GET /api/approver/setup` carries the ticket in this header, never in the URL. */
+export const APPROVER_SETUP_TICKET_HEADER = "x-setup-ticket";
+export const ApproverSetupTicket = z.string().min(1).max(200);
+
+/** What the setup page sends back (and the member reads), base64; `publicKey` is the raw key. */
+export const ApproverCredential = z.object({
+  credentialId: z.string().regex(/^[A-Za-z0-9_-]{1,1023}$/),
+  publicKey: Base64Field(200),
+  alg: ApproverAlg,
+  clientDataJSON: Base64Field(4096),
+  authenticatorData: Base64Field(1400),
+});
+export type ApproverCredential = z.infer<typeof ApproverCredential>;
+
+export const APPROVER_SETUP_STATES = ["waiting", "ready", "expired"] as const;
+export const ApproverSetupStatusResponse = z.object({
+  state: z.enum(APPROVER_SETUP_STATES),
+  credential: ApproverCredential.optional(),
+});
+export type ApproverSetupStatusResponse = z.infer<typeof ApproverSetupStatusResponse>;
+
+/*
+ * Calls of the approve page (approve.conveno.dev). They use a same-site cookie session and a CSRF
+ * token, not the refresh token, so no fixture replays them.
+ */
+
+/** `GET /api/approve/request?device=`: what the page shows and signs. */
+export const ApproveRequestQuery = z.object({ device: DeviceIdString });
+export const ApproveRequestResponse = z.object({
+  device: LinkDevice,
+  platform: DevicePlatform.optional(),
+  seq: z.number().int().min(0),
+  prev: ChainHash,
+  ts: z.number().int().min(0),
+  /** Unix ms when the computer started asking. */
+  requestedAt: z.number().int().min(0),
+  /** A coarse place from the request's network, such as "Lisbon, Portugal". */
+  place: z.string().max(120).optional(),
+  /** The account's approval passkeys, for `allowCredentials`. */
+  approvers: z.array(z.object({ approverId: DeviceIdString, credentialId: z.string() })).max(4),
+});
+export type ApproveRequestResponse = z.infer<typeof ApproveRequestResponse>;
+
+/** `POST /api/approve/assertion` */
+export const ApproveAssertionBody = WebAssertion.extend({
+  device: DeviceIdString,
+  approverId: DeviceIdString,
+});
+/** `POST /api/approve/decline` */
+export const ApproveDeclineBody = z.object({ device: DeviceIdString });
+/** `POST /api/approve/setup/finish` */
+export const ApproveSetupFinishBody = ApproverCredential.extend({
+  ticket: z.string().min(1).max(200),
+});
+/** Answer of the three POST calls above. */
+export const ApproveOkResponse = z.object({ ok: z.literal(true) });
+
 // --- Fixtures ------------------------------------------------------------------------------------
 
 /** Every response schema a fixture may name. */
@@ -191,6 +320,11 @@ export const accountApiSchemas = {
   DeviceCodeResponse,
   DeviceTokenError,
   DeviceTokenSuccess,
+  DeviceLinkRequestResponse,
+  DeviceLinkStatusResponse,
+  NoContent,
+  ApproverSetupResponse,
+  ApproverSetupStatusResponse,
 } as const;
 export type AccountApiSchemaName = keyof typeof accountApiSchemas;
 export const ACCOUNT_API_SCHEMA_NAMES = Object.keys(accountApiSchemas) as AccountApiSchemaName[];
@@ -200,6 +334,8 @@ export const accountApiRequestSchemas = {
   "/api/device/bind": DeviceBindRequest,
   "/api/auth/device/code": DeviceCodeRequest,
   "/api/auth/device/token": DeviceTokenRequest,
+  "/api/device/link-request": DeviceLinkRequestBody,
+  "/api/approver/setup": ApproverSetupRequest,
 } as const;
 
 /** What a fixture's query parameters must satisfy, by endpoint path. */
@@ -218,7 +354,7 @@ export const AccountFixtureCase = z.object({
   description: z.string().min(1),
   setup: z.string().min(1),
   request: z.object({
-    method: z.enum(["GET", "POST"]),
+    method: z.enum(["GET", "POST", "DELETE"]),
     path: z.string().startsWith("/"),
     /** Query parameters, sent URL-encoded after `path`. */
     query: z.record(z.string(), z.string()).optional(),
@@ -234,7 +370,7 @@ export const AccountFixtureCase = z.object({
 });
 export type AccountFixtureCase = z.infer<typeof AccountFixtureCase>;
 
-/** A fixture file: every case of one endpoint. */
+/** A fixture file: every case of one path. `endpoint` is `<METHOD[, METHOD]> <path>`. */
 export const AccountFixtureFile = z.object({
   endpoint: z.string().min(1),
   cases: z.array(AccountFixtureCase).min(1),
@@ -248,4 +384,6 @@ export const ACCOUNT_FIXTURE_FILES = [
   "account-me",
   "device-code",
   "device-token",
+  "device-link-request",
+  "approver-setup",
 ] as const;

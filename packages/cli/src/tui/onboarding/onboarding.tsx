@@ -17,6 +17,7 @@ import {
   choiceRows,
   type KeyHint,
   Mark,
+  Panel,
   Spinner,
   type StepRow,
   Steps,
@@ -29,8 +30,26 @@ import {
   wrapRows,
 } from "../kit/index.js";
 import { strong, tint, useKit } from "../kit/util.js";
+import {
+  compareText,
+  LINK_TEXT,
+  linkEnd,
+  linkedText,
+  linkStartText,
+  waitingPeerText,
+  webText,
+} from "../pair.js";
 import { plain, ScrollView, useTheme } from "../ui.js";
-import { FIRST_RUN_APPROVALS, TOOL_ORDER, toolName, WELCOME_LINE } from "./copy.js";
+import {
+  ALL_SET,
+  FIRST_COMPUTER_TEXT,
+  FIRST_RUN_APPROVALS,
+  NOT_LINKED_TEXT,
+  SIGNED_IN_TEXT,
+  TOOL_ORDER,
+  toolName,
+  WELCOME_LINE,
+} from "./copy.js";
 import type { OnboardingDeps } from "./deps.js";
 import type { OnboardingProps } from "./props.js";
 import {
@@ -38,6 +57,7 @@ import {
   connectedRows,
   didSomething,
   initialState,
+  type LinkState,
   progress,
   type Row,
   reduce,
@@ -73,12 +93,12 @@ interface ButtonDef {
 function buttonKeys(
   focus: CardFocus,
   items: ButtonDef[],
-  o: { list?: boolean; back?: boolean; extra?: KeyHint[] } = {},
+  o: { list?: boolean; back?: boolean; choose?: boolean; extra?: KeyHint[] } = {},
 ): KeyHint[] {
-  const label = items.find((b) => b.id === focus.button)?.label ?? "ok";
+  const label = o.choose ? "choose" : (items.find((b) => b.id === focus.button)?.label ?? "ok");
   const keys: KeyHint[] = [hint("enter", label.charAt(0).toLowerCase() + label.slice(1), ENTER, 4)];
   if (o.list) keys.push(hint("↑", "list", UP, 3));
-  else if (items.length > 1) keys.push(hint("←→", "choose", undefined, 3));
+  else if (items.length > 1) keys.push(hint("←→", o.choose ? "move" : "choose", undefined, 3));
   keys.push(...(o.extra ?? []));
   if (o.back) keys.push(hint("esc", "back", ESC, 1));
   return keys;
@@ -678,6 +698,209 @@ function AccountWaiting({ s, cancel }: { s: State; cancel(): void }) {
   );
 }
 
+/* ---------- linking this computer ---------- */
+
+function LinkChecking({ s }: { s: State }) {
+  return (
+    <Page s={s} title="Other computers" keys={[hint("esc", "skip", ESC, 1)]} need={1}>
+      <Spinner label="Connecting this computer" />
+    </Page>
+  );
+}
+
+function LinkAsking({
+  s,
+  link,
+  answer,
+}: {
+  s: State;
+  link: LinkState;
+  answer(accept: boolean): void;
+}) {
+  const count = useRows();
+  const items = [{ id: "cancel", label: "Cancel" }];
+  const focus = useCardFocus({ buttons: ["cancel"], onPress: () => answer(false) });
+  const st = link.view?.status;
+  const none = st?.online === 0;
+  const web = st?.web === true;
+  const first = none ? LINK_TEXT.none : LINK_TEXT.asking;
+  const second = web ? webText(st?.webCode) : none ? LINK_TEXT.reachNone : undefined;
+  const label = st?.notice ?? (link.quiet ? LINK_TEXT.quiet : LINK_TEXT.waiting);
+  return (
+    <Page
+      s={s}
+      title="Link this computer"
+      keys={[...buttonKeys(focus, items), hint("esc", "cancel", ESC, 1)]}
+      need={count(first) + (second ? 1 + count(second) : 0) + 1 + count(label) + 3}
+    >
+      <Para>{first}</Para>
+      {second ? (
+        <>
+          <Gap />
+          <Para tone="quiet">{second}</Para>
+        </>
+      ) : null}
+      <Gap />
+      <Spinner label={label} />
+      <Gap />
+      <Choice items={items} focus={focus} />
+    </Page>
+  );
+}
+
+function LinkCompare({
+  s,
+  sas,
+  peer,
+  answer,
+}: {
+  s: State;
+  sas: string;
+  peer: string;
+  answer(accept: boolean): void;
+}) {
+  const k = useKit();
+  const count = useRows();
+  const items = [
+    { id: "yes", label: "Yes, same number" },
+    { id: "no", label: "No" },
+  ];
+  const focus = useCardFocus({
+    buttons: ["yes", "no"],
+    primary: "no",
+    onPress: (id) => answer(id === "yes"),
+  });
+  const line = compareText(peer);
+  return (
+    <Page
+      s={s}
+      title="Check the number"
+      keys={[...buttonKeys(focus, items, { choose: true }), hint("esc", "no", ESC, 1)]}
+      need={count(line) + 1 + 3 + 1 + 1}
+    >
+      <Para>{line}</Para>
+      <Gap />
+      <Panel width={cellWidth(sas) + 4} accent>
+        <Text {...strong(k)} {...k.ink}>
+          {sas}
+        </Text>
+      </Panel>
+      <Gap />
+      <Choice items={items} focus={focus} />
+    </Page>
+  );
+}
+
+function LinkWaitingPeer({ s, peer }: { s: State; peer: string }) {
+  return (
+    <Page s={s} title="Link this computer" keys={[hint("esc", "stop", ESC, 1)]} need={2}>
+      <Spinner label={waitingPeerText(peer)} />
+    </Page>
+  );
+}
+
+function LinkDone({ s, link, dispatch }: { s: State; link: LinkState; dispatch(a: Action): void }) {
+  const count = useRows();
+  const items = [{ id: "done", label: "Done" }];
+  const focus = useCardFocus({ buttons: ["done"], onPress: () => dispatch({ type: "linkLeave" }) });
+  const names =
+    link.peers.length > 0 ? link.peers : link.view?.status.peer ? [link.view.status.peer.name] : [];
+  const line = linkedText(names);
+  const web = link.view?.status.via === "web" ? LINK_TEXT.webLinked : undefined;
+  return (
+    <Page
+      s={s}
+      title="Linked"
+      keys={buttonKeys(focus, items)}
+      need={count(line) + (web ? 1 + count(web) : 0) + 3}
+    >
+      <Para>{line}</Para>
+      {web ? (
+        <>
+          <Gap />
+          <Para>{web}</Para>
+        </>
+      ) : null}
+      <Gap />
+      <Choice items={items} focus={focus} />
+    </Page>
+  );
+}
+
+function LinkFailed({
+  s,
+  text,
+  retry,
+  dispatch,
+}: {
+  s: State;
+  text: string;
+  retry: boolean;
+  dispatch(a: Action): void;
+}) {
+  const count = useRows();
+  const items = retry
+    ? [
+        { id: "again", label: "Try again" },
+        { id: "later", label: "Not now" },
+      ]
+    : [{ id: "later", label: "Not now" }];
+  const focus = useCardFocus({
+    buttons: items.map((i) => i.id),
+    onPress: (id) => dispatch({ type: id === "again" ? "linkAgain" : "linkLeave" }),
+  });
+  return (
+    <Page
+      s={s}
+      title="Link this computer"
+      keys={[
+        ...buttonKeys(focus, items, { choose: items.length > 1 }),
+        hint("esc", "not now", ESC, 1),
+      ]}
+      need={count(text) + 3}
+    >
+      <Para tone="error">{text}</Para>
+      <Gap />
+      <Choice items={items} focus={focus} />
+    </Page>
+  );
+}
+
+function LinkStep({
+  s,
+  dispatch,
+  answer,
+}: {
+  s: State;
+  dispatch(a: Action): void;
+  answer(accept: boolean): void;
+}) {
+  const link = s.link;
+  if (!link) return <LinkChecking s={s} />;
+  if (link.startError) {
+    return (
+      <LinkFailed
+        s={s}
+        text={link.startError.text}
+        retry={!link.startError.limit}
+        dispatch={dispatch}
+      />
+    );
+  }
+  const st = link.view?.status;
+  const peer = st?.peer?.name ?? "Your other computer";
+  if (st?.state === "confirm" && st.sas) {
+    return <LinkCompare s={s} sas={st.sas} peer={peer} answer={answer} />;
+  }
+  if (st?.state === "waiting_peer") return <LinkWaitingPeer s={s} peer={peer} />;
+  if (st?.state === "done") return <LinkDone s={s} link={link} dispatch={dispatch} />;
+  if (st?.state === "failed" && link.view) {
+    const end = linkEnd(link.view);
+    return <LinkFailed s={s} text={end.text} retry={end.retry} dispatch={dispatch} />;
+  }
+  return <LinkAsking s={s} link={link} answer={answer} />;
+}
+
 /** The one-time approvals the connected tools will ask for. */
 function firstRunApprovals(s: State): string[] {
   return connectedRows(s).flatMap((r) => {
@@ -721,7 +944,13 @@ function FinishStep({
         ...text("No tool was connected. Go back to the list to try again.", "quiet"),
       );
     } else {
-      lines.push(...text(connected.length > 0 ? "Conveno is ready." : "All done.", "ink", true));
+      lines.push(
+        ...text(
+          s.first ? ALL_SET : connected.length > 0 ? "Conveno is ready." : "All done.",
+          "ink",
+          true,
+        ),
+      );
       lines.push(...blank(1));
       const labelW = Math.max(0, ...done.map((r) => r.name.length));
       for (const r of done) {
@@ -744,11 +973,10 @@ function FinishStep({
           );
         }
       }
-      if (s.signedInNow) {
+      if (s.signedInNow && !s.linked) {
         lines.push(
-          ...text(
-            "You're signed in. To start your 14-day trial or link another computer, choose Other computers in Conveno.",
-          ),
+          ...blank(2),
+          ...text(s.first ? FIRST_COMPUTER_TEXT : s.skipped ? NOT_LINKED_TEXT : SIGNED_IN_TEXT),
         );
       }
       // Only a tool whose settings this setup changed has anything to reload.
@@ -781,7 +1009,7 @@ function FinishStep({
         { id: "back", label: "Back to the list" },
         { id: "quit", label: "Quit" },
       ]
-    : [{ id: "home", label: "Open Conveno" }];
+    : [{ id: "home", label: s.first ? "Done" : "Open Conveno" }];
   const focus = useCardFocus({
     buttons: items.map((b) => b.id),
     onPress: (id) => {
@@ -827,6 +1055,9 @@ function FinishBody({
 }
 
 /* ---------- the app ---------- */
+
+/** After this long with no answer, the link screen says what to do. */
+const QUIET_MS = 20_000;
 
 /** How long ctrl+c waits for the step that is running to finish before it gives up on it. */
 const STOP_WAIT_MS = 4000;
@@ -1117,6 +1348,66 @@ export function Onboarding({
     dispatch({ type: "signInCancel" });
   };
 
+  // After sign-in: is this the first computer, or does it ask to link.
+  const membershipCtl = useRef<AbortController | null>(null);
+  useEffect(() => {
+    if (s.step !== "link" || s.link || membershipCtl.current) return;
+    const ctl = new AbortController();
+    membershipCtl.current = ctl;
+    void depsRef.current
+      .membership(ctl.signal)
+      .catch(() => ({ kind: "unknown" }) as const)
+      .then((r) => {
+        if (!live.current || ctl.signal.aborted) return;
+        dispatch({ type: "membership", kind: r.kind === "new" ? { name: r.name } : r.kind });
+      });
+  }, [s.step, s.link]);
+
+  // Ask the linked computers, once for each try.
+  const attempt = s.link?.attempt;
+  useEffect(() => {
+    if (attempt === undefined) return;
+    const d = depsRef.current;
+    let current = true;
+    d.startLink((view) => {
+      if (live.current && current) dispatch({ type: "linkView", view });
+    }).catch((e: unknown) => {
+      if (!live.current || !current) return;
+      dispatch({
+        type: "linkNotStarted",
+        error: linkStartText(e) ?? { text: "Linking didn't start. Try again." },
+      });
+    });
+    return () => {
+      current = false;
+      d.stopLink();
+    };
+  }, [attempt]);
+
+  const linkDone = s.link?.view?.status.state === "done";
+  useEffect(() => {
+    if (!linkDone) return;
+    void depsRef.current.linkedPeers().then((names) => {
+      if (live.current) dispatch({ type: "linkPeers", names });
+    });
+  }, [linkDone]);
+
+  // Nothing answered for a while: say what to do.
+  const asking =
+    s.link !== undefined &&
+    !s.link.quiet &&
+    !s.link.startError &&
+    (s.link.view === undefined || s.link.view.status.state === "waiting");
+  useEffect(() => {
+    if (!asking) return;
+    const t = setTimeout(() => dispatch({ type: "linkQuiet" }), QUIET_MS);
+    return () => clearTimeout(t);
+  }, [asking]);
+
+  const answerLink = (accept: boolean): void => {
+    void depsRef.current.answerLink(accept).catch(() => undefined);
+  };
+
   // Back on the first list leaves for home when the onboarding was opened from there.
   const send = (a: Action): void => {
     if (a.type === "rowSkipped") {
@@ -1138,7 +1429,14 @@ export function Onboarding({
 
   useKeys((input, key) => {
     if (key.escape) {
-      if (s.step === "account" && s.signIn === "waiting") cancelSignIn();
+      if (s.step === "link") {
+        const view = s.link?.view?.status.state;
+        if (!s.link) {
+          membershipCtl.current?.abort();
+          dispatch({ type: "membership", kind: "unknown" });
+        } else if (s.link.startError || view === "failed") dispatch({ type: "linkLeave" });
+        else if (view !== "done") answerLink(false);
+      } else if (s.step === "account" && s.signIn === "waiting") cancelSignIn();
       else if (["tools", "remove", "question", "access"].includes(s.step)) {
         send({ type: "back" });
       }
@@ -1148,7 +1446,14 @@ export function Onboarding({
   });
 
   return (
-    <OnboardingView s={s} dispatch={send} signIn={signIn} cancel={cancelSignIn} onDone={onDone} />
+    <OnboardingView
+      s={s}
+      dispatch={send}
+      signIn={signIn}
+      cancel={cancelSignIn}
+      onDone={onDone}
+      answerLink={answerLink}
+    />
   );
 }
 
@@ -1159,12 +1464,14 @@ export function OnboardingView({
   signIn,
   cancel = () => {},
   onDone = () => {},
+  answerLink = () => {},
 }: {
   s: State;
   dispatch(a: Action): void;
   signIn(): void;
   cancel?(): void;
   onDone?(r: "home" | "quit"): void;
+  answerLink?(accept: boolean): void;
 }) {
   switch (s.step) {
     case "welcome":
@@ -1188,6 +1495,8 @@ export function OnboardingView({
           cancel={cancel}
         />
       );
+    case "link":
+      return <LinkStep s={s} dispatch={dispatch} answer={answerLink} />;
     case "finish":
       return <FinishStep s={s} dispatch={dispatch} onDone={onDone} />;
   }

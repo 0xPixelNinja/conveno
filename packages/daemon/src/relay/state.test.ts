@@ -156,7 +156,7 @@ describe("relay state", () => {
     st.close();
   });
 
-  it("records the schema as migration 001 on a new relay.db", () => {
+  it("records the migrations on a new relay.db", () => {
     const path = join(tempDir(), "relay.db");
     const st = new RelayState(path);
     expect(st.migrationNames()).toEqual([]);
@@ -164,7 +164,7 @@ describe("relay state", () => {
     expect(st.migrationNames()).toEqual(RELAY_MIGRATIONS.map((m) => m.name));
     st.close();
     const again = new RelayState(path);
-    expect(again.migrationNames()).toEqual(["001_initial"]);
+    expect(again.migrationNames()).toEqual(RELAY_MIGRATIONS.map((m) => m.name));
     again.close();
   });
 
@@ -205,7 +205,7 @@ describe("relay state", () => {
     old.close();
 
     const st = new RelayState(path);
-    expect(st.migrationNames()).toEqual(["001_initial"]);
+    expect(st.migrationNames()).toEqual(RELAY_MIGRATIONS.map((m) => m.name));
     expect(st.deviceName()).toBe("desk");
     expect(st.has("e1")).toBe(true);
     expect(st.held()).toEqual([{ id: "m1", from: device, payload: {}, since: 5 }]);

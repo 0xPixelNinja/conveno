@@ -1,4 +1,4 @@
-<!-- source: README.md sha256:3793375a2776ef2b9c5bb177b5159fcc29fc874749d3cb548a9abed9389a34f1 synced: 2026-12-12 -->
+<!-- source: README.md sha256:0c8a4071970d0567505dc6d4517f43e6ba58e2985ce737a30d6ff8ea96233237 synced: 2026-12-12 -->
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-poster-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-poster-narrow-light.svg">
@@ -232,6 +232,7 @@ Se a ferramenta consegue usar um servidor MCP e tem um jeito de entregar uma men
 | `conveno status` | Mostra quais sessões estão em execução |
 | `conveno send <to> <text>` | Envia uma mensagem para uma sessão |
 | `conveno uninstall` | Remove o Conveno das suas ferramentas de IA |
+| `conveno update` | Atualiza o Conveno para a versão mais recente |
 
 `conveno <command> --help` explica um comando. A [documentação](https://conveno.dev/docs/commands/) lista todos.
 

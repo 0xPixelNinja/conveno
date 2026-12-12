@@ -2,12 +2,24 @@ import {
   bindAccountDevice,
   currentAccessToken,
   type DeviceDetails,
+  deleteLinkRequest,
+  getApproverSetup,
+  getLinkRequest,
   jwtClaim,
+  type LinkRequestBody,
+  postApproverSetup,
+  postLinkRequest,
   readAccountTokens,
   refreshAccountTokens,
   signedInAccountApi,
 } from "@conveno/core";
-import type { DeviceId } from "@conveno/protocol";
+import type {
+  ApproverSetupResponse,
+  ApproverSetupStatusResponse,
+  DeviceId,
+  DeviceLinkRequestResponse,
+  DeviceLinkStatusResponse,
+} from "@conveno/protocol";
 
 /** What the owner sees when the account's plan links no more computers. */
 export const limitText = (max: number | undefined): string =>
@@ -54,5 +66,26 @@ export function accountRenewToken(
     // The renewal also reports the computer, so the web app keeps it listed and "last seen" fresh.
     const io = { apiBase: signedInAccountApi(accountFile), device: details() };
     return (await refreshAccountTokens(accountFile, io)).accessToken;
+  };
+}
+
+/** The account service calls linking makes. Tests replace them. */
+export interface AccountCalls {
+  postLinkRequest(body: LinkRequestBody | undefined): Promise<DeviceLinkRequestResponse>;
+  linkRequestStatus(): Promise<DeviceLinkStatusResponse>;
+  deleteLinkRequest(): Promise<void>;
+  startApproverSetup(): Promise<ApproverSetupResponse>;
+  approverSetupStatus(ticket: string): Promise<ApproverSetupStatusResponse>;
+}
+
+/** The default `RelayHubOptions.account`, on the login in `accountFile`. */
+export function accountCalls(accountFile: string): AccountCalls {
+  const io = () => ({ apiBase: signedInAccountApi(accountFile) });
+  return {
+    postLinkRequest: (body) => postLinkRequest(accountFile, body, io()),
+    linkRequestStatus: () => getLinkRequest(accountFile, io()),
+    deleteLinkRequest: () => deleteLinkRequest(accountFile, io()),
+    startApproverSetup: () => postApproverSetup(accountFile, io()),
+    approverSetupStatus: (ticket) => getApproverSetup(accountFile, ticket, io()),
   };
 }

@@ -49,6 +49,14 @@ export function fakeClient(
     }),
     "helper.lastAnswer": () => ({}),
     "session.remove": () => ({ ok: true }),
+    "devices.requests": () => ({ requests: [] }),
+    "devices.requestAnswer": (p: { requestId: string; answer: string }) => ({
+      requestId: p.requestId,
+      deviceId: "01KB0000000000000000000009",
+      name: "Dev-PC",
+      since: "2026-12-12T10:00:00.000Z",
+      state: p.answer === "check" ? "checking" : "failed",
+    }),
     "session.rename": (p: { sessionId: string; name: string }) => ({
       session: { ...(data.sessions ?? []).find((s) => s.id === p.sessionId), name: p.name },
     }),

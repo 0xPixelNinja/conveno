@@ -1,9 +1,10 @@
 import { ConvenoError } from "@conveno/core";
-import { type DeviceId, type PairStatus, RpcErrorCode } from "@conveno/protocol";
-import { afterEach, describe, expect, it } from "vitest";
+import { type DeviceId, type LinkRequest, type LinkStatus, RpcErrorCode } from "@conveno/protocol";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Ctx } from "./ctx.js";
 import { main } from "./main.js";
 import { type TestCtx, testCtx } from "./test-utils.js";
+import { LINK_TEXT } from "./tui/pair.js";
 
 const A = "01KB0000000000000000000001";
 const B = "01KB0000000000000000000002" as DeviceId;
@@ -30,26 +31,55 @@ const CONFLICT = {
   at: "2026-11-30T10:00:00.000Z",
 };
 
+const PEER = { deviceId: B, name: "desktop" };
+const status = (over: Partial<LinkStatus> = {}): LinkStatus => ({
+  linkId: "L1",
+  state: "waiting",
+  ...over,
+});
+const request = (over: Partial<LinkRequest> = {}): LinkRequest => ({
+  requestId: "R1",
+  deviceId: "01KB0000000000000000000009" as DeviceId,
+  name: "Dev-PC",
+  platform: "windows",
+  since: "2026-12-12T10:00:00.000Z",
+  state: "new",
+  ...over,
+});
+
 /**
- * A daemon client double: each pairStatus call returns the next state in `states`. The other
- * device's code is "8765 4321"; a wrong one keeps the pairing in `confirm` with an error.
+ * A daemon client double. `link` answers `devices.link` and then each status poll in turn;
+ * `requests` answers each `devices.requests` call in turn. Every call that changes something is
+ * recorded in `calls`.
  */
-function fakeClient(states: PairStatus[], calls: string[], conflict = false) {
+function fakeClient(
+  link: LinkStatus[],
+  calls: string[],
+  conflict = false,
+  requests: LinkRequest[][] = [],
+  answers: Record<string, LinkRequest> = {},
+) {
   let i = 0;
-  const next = () => states[Math.min(i++, states.length - 1)] as PairStatus;
+  let r = 0;
+  const next = () => link[Math.min(i++, link.length - 1)] as LinkStatus;
   return {
-    "devices.pair": async (p: { role: string }) => {
-      calls.push(`pair ${p.role}`);
+    "devices.link": async () => {
+      calls.push("link");
       return next();
     },
-    "devices.pairStatus": async () => next(),
-    "devices.pairConfirm": async (p: { accept: boolean; code?: string }) => {
-      calls.push(`confirm ${p.accept}${p.code ? ` ${p.code}` : ""}`);
-      if (!p.accept) return { ...next(), state: "failed", error: "declined" };
-      if (p.code !== "8765 4321") {
-        return { pairingId: "P1", role: "invite", state: "confirm", error: "wrong code" };
-      }
-      return next();
+    "devices.linkStatus": async () => next(),
+    "devices.linkAnswer": async (p: { accept: boolean }) => {
+      calls.push(`linkAnswer ${p.accept}`);
+      return p.accept
+        ? status({ state: "waiting_peer", peer: PEER })
+        : status({ state: "failed", reason: "cancelled" });
+    },
+    "devices.requests": async () => ({
+      requests: requests[Math.min(r++, requests.length - 1)] ?? [],
+    }),
+    "devices.requestAnswer": async (p: { requestId: string; answer: string }) => {
+      calls.push(`requestAnswer ${p.answer}`);
+      return (answers[p.answer] ?? request({ state: "failed", reason: "declined" })) as LinkRequest;
     },
     "devices.accept": async (p: { head: string }) => {
       calls.push(`accept ${p.head}`);
@@ -61,6 +91,7 @@ function fakeClient(states: PairStatus[], calls: string[], conflict = false) {
         { deviceId: B, name: "desktop", fingerprint: FP, self: false, online: true, sessions: 2 },
       ],
       revoked: [],
+      approvers: [],
       list: { head: HEAD, length: 4 },
       ...(conflict ? { conflict: CONFLICT } : {}),
     }),
@@ -86,76 +117,92 @@ function fakeClient(states: PairStatus[], calls: string[], conflict = false) {
   };
 }
 
-const base = { pairingId: "P1", role: "invite" as const };
-const flow: PairStatus[] = [
-  { ...base, state: "waiting" },
-  {
-    ...base,
-    state: "confirm",
-    sas: "1234 5678",
-    peer: { deviceId: B, name: "desktop", fingerprint: FP },
-  },
-  { ...base, state: "waiting_peer" },
-  { ...base, state: "done", peer: { deviceId: B, name: "desktop", fingerprint: FP } },
+const flow: LinkStatus[] = [
+  status(),
+  status({ state: "confirm", sas: "4821 0937", peer: PEER }),
+  status({ state: "waiting_peer", peer: PEER }),
+  status({ state: "done", peer: PEER }),
 ];
 
-async function ctxWith(states: PairStatus[], over: Partial<Ctx> = {}, conflict = false) {
+async function ctxWith(
+  link: LinkStatus[],
+  over: Partial<Ctx> = {},
+  conflict = false,
+  requests: LinkRequest[][] = [],
+  answers: Record<string, LinkRequest> = {},
+) {
   const calls: string[] = [];
   const c = await testCtx({
     interactive: true,
-    connect: (async () => fakeClient(states, calls, conflict)) as unknown as Ctx["connect"],
+    connect: (async () =>
+      fakeClient(link, calls, conflict, requests, answers)) as unknown as Ctx["connect"],
     ...over,
   });
   ctxs.push(c);
   return { c, calls };
 }
 
-describe("conveno devices pair", () => {
-  it("shows this device's code and pairs once the other device's code is typed", async () => {
-    const answers = ["1234 5678", "8765 4321"];
-    const questions: string[] = [];
+/** Run a command on fake timers, so the polls between steps cost nothing. */
+async function run(c: TestCtx, argv: string[]): Promise<number> {
+  const done = main(argv, c);
+  await vi.advanceTimersByTimeAsync(5000);
+  return done;
+}
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe("conveno devices link", () => {
+  it("shows the number and links once the person says it is the same", async () => {
+    const asked: string[] = [];
     const { c, calls } = await ctxWith(flow, {
-      confirm: async () => {
-        throw new Error("no yes/no question in pairing");
-      },
-      prompt: async (q) => {
-        questions.push(q);
-        return answers.shift() ?? "";
+      confirm: async (q) => {
+        asked.push(q);
+        return true;
       },
     });
-    expect(await main(["devices", "pair"], c)).toBe(0);
-    expect(c.outText()).toContain("Type this code on");
-    expect(c.outText()).toContain("1234 5678");
-    expect(c.outText()).toContain("Paired.");
-    // Typing this device's own code is refused; the other device's code is accepted.
-    expect(c.errText()).toContain("wrong code");
-    expect(questions).toHaveLength(2);
-    expect(calls).toEqual(["pair invite", "confirm true 1234 5678", "confirm true 8765 4321"]);
+    expect(await run(c, ["devices", "link"])).toBe(0);
+    expect(c.outText()).toContain("4821 0937");
+    expect(c.outText()).toContain("Linked.");
+    expect(calls).toEqual(["link", "linkAnswer true"]);
+    expect(asked).toHaveLength(1);
   });
 
-  it("stops when the owner leaves the code empty", async () => {
-    const { c, calls } = await ctxWith(flow, { prompt: async () => "" });
-    expect(await main(["devices", "join"], c)).toBe(1);
-    expect(calls).toEqual(["pair join", "confirm false"]);
-    expect(c.errText()).toContain("Pairing did not finish");
+  it("stops and says nothing got linked when the number is not the same", async () => {
+    const { c, calls } = await ctxWith(flow, { confirm: async () => false });
+    expect(await run(c, ["devices", "link"])).toBe(1);
+    expect(calls).toEqual(["link", "linkAnswer false"]);
+    expect(c.errText()).toContain("Linking did not finish");
+    expect(c.errText()).toContain(LINK_TEXT.mismatchMine);
+  });
+
+  it("says when none of the other computers is on", async () => {
+    const { c } = await ctxWith(
+      [status({ online: 0 }), status({ state: "failed", reason: "timeout" })],
+      {},
+    );
+    expect(await run(c, ["devices", "link"])).toBe(1);
+    expect(c.outText()).toContain("None of your other computers is on");
   });
 
   it("says the plan's limit and where to change it when the relay turns a computer away", async () => {
-    const text = "Free links 2 computers. Pro links up to 64.";
     const { c } = await ctxWith([
-      { pairingId: "P1", role: "join", state: "failed", error: text, reason: "device_limit" },
+      status({ state: "failed", reason: "device_limit", error: "Free links 2 computers." }),
     ]);
-    expect(await main(["devices", "join"], c)).toBe(1);
-    expect(c.errText()).toContain(text);
+    expect(await run(c, ["devices", "link"])).toBe(1);
+    expect(c.errText()).toContain(LINK_TEXT.limit);
     expect(c.errText()).toContain("/account");
-    expect(c.errText()).not.toContain("Pairing did not finish");
   });
 
   it("says to sign in, not to check the relay, when nobody is signed in", async () => {
     const calls: string[] = [];
     const client = {
       ...fakeClient(flow, calls),
-      "devices.pair": async () => {
+      "devices.link": async () => {
         throw new ConvenoError(
           RpcErrorCode.PermissionRequired,
           'Not logged in. Run "conveno login".',
@@ -168,7 +215,7 @@ describe("conveno devices pair", () => {
       connect: (async () => client) as unknown as Ctx["connect"],
     });
     ctxs.push(c);
-    expect(await main(["devices", "pair"], c)).toBe(1);
+    expect(await run(c, ["devices", "link"])).toBe(1);
     expect(c.errText()).toContain("Sign in to link");
     expect(c.errText()).toContain("conveno login");
     expect(c.errText()).not.toContain("relay status");
@@ -176,9 +223,93 @@ describe("conveno devices pair", () => {
 
   it("needs a terminal and has no flag to skip the comparison", async () => {
     const { c, calls } = await ctxWith(flow, { interactive: false });
-    expect(await main(["devices", "pair", "--yes"], c)).toBe(2);
+    expect(await run(c, ["devices", "link", "--yes"])).toBe(2);
     expect(calls).toEqual([]);
-    expect(c.errText()).toContain("Pairing needs a terminal");
+    expect(c.errText()).toContain("Linking needs a terminal");
+  });
+
+  it("no longer has pair or join", async () => {
+    const { c, calls } = await ctxWith(flow);
+    expect(await run(c, ["devices", "pair"])).toBe(2);
+    expect(await run(c, ["devices", "join"])).toBe(2);
+    expect(calls).toEqual([]);
+  });
+});
+
+describe("conveno devices approve", () => {
+  const checking = request({ state: "confirm", sas: "4821 0937" });
+  const answers = {
+    check: checking,
+    yes: request({ state: "waiting_peer", sas: "4821 0937" }),
+    no: request({ state: "failed", reason: "mismatch" }),
+  };
+
+  it("waits for a request, shows its name and number, and says yes after a typed y", async () => {
+    const asked: string[] = [];
+    const { c, calls } = await ctxWith(
+      [status()],
+      {
+        confirm: async (q) => {
+          asked.push(q);
+          return true;
+        },
+      },
+      false,
+      [[], [request()], [request({ state: "done" })]],
+      answers,
+    );
+    expect(await run(c, ["devices", "approve"])).toBe(0);
+    expect(c.outText()).toContain("Dev-PC (Windows)");
+    expect(c.outText()).toContain("4821 0937");
+    expect(c.outText()).toContain("is linked");
+    expect(calls).toEqual(["requestAnswer check", "requestAnswer yes"]);
+    expect(asked).toHaveLength(2);
+  });
+
+  it("answers Not me when the person does not want to check it", async () => {
+    const { c, calls } = await ctxWith(
+      [status()],
+      { confirm: async () => false },
+      false,
+      [[request()]],
+      answers,
+    );
+    expect(await run(c, ["devices", "approve"])).toBe(0);
+    expect(calls).toEqual(["requestAnswer notme"]);
+    expect(c.outText()).toContain("Nothing got linked");
+  });
+
+  it("answers no when the number is not the same", async () => {
+    let n = 0;
+    const { c, calls } = await ctxWith(
+      [status()],
+      { confirm: async () => n++ === 0 },
+      false,
+      [[request()]],
+      answers,
+    );
+    expect(await run(c, ["devices", "approve"])).toBe(1);
+    expect(calls).toEqual(["requestAnswer check", "requestAnswer no"]);
+    expect(c.errText()).toContain("Dev-PC");
+    expect(c.errText()).toContain("Nothing got linked");
+  });
+
+  it("needs a terminal", async () => {
+    const { c, calls } = await ctxWith([status()], { interactive: false });
+    expect(await run(c, ["devices", "approve"])).toBe(2);
+    expect(calls).toEqual([]);
+  });
+});
+
+describe("conveno devices requests", () => {
+  it("lists the computers waiting for a yes, and says when none is", async () => {
+    const some = await ctxWith([status()], {}, false, [[request()]]);
+    expect(await run(some.c, ["devices", "requests"])).toBe(0);
+    expect(some.c.outText()).toContain("Dev-PC (Windows)");
+    expect(some.c.outText()).toContain("conveno devices approve");
+    const none = await ctxWith([status()], {}, false, [[]]);
+    expect(await run(none.c, ["devices", "requests"])).toBe(0);
+    expect(none.c.outText()).toContain("No computer is asking");
   });
 });
 
@@ -276,8 +407,36 @@ describe("conveno devices and relay status", () => {
     });
     expect(await main(["devices"], c)).toBe(0);
     expect(await main(["relay", "status"], c)).toBe(0);
-    expect(c.outText()).toContain("set when you pair");
+    expect(c.outText()).toContain("set when you link");
     expect(c.outText()).not.toContain(FP);
+  });
+
+  it("says signed out for a computer whose person signed out", async () => {
+    const { c } = await ctxWith(flow, {
+      connect: (async () => ({
+        ...fakeClient(flow, []),
+        "devices.list": async () => ({
+          devices: [
+            { deviceId: A, name: "laptop", fingerprint: FP, self: true, online: true, sessions: 0 },
+            {
+              deviceId: B,
+              name: "desktop",
+              fingerprint: FP,
+              self: false,
+              online: false,
+              signedOut: true,
+              sessions: 0,
+            },
+          ],
+          revoked: [],
+          approvers: [],
+          list: { head: HEAD, length: 4 },
+        }),
+      })) as unknown as Ctx["connect"],
+    });
+    expect(await main(["devices"], c)).toBe(0);
+    expect(c.outText()).toContain("signed out");
+    expect(c.outText()).not.toContain("offline");
   });
 
   it("prints the relay state", async () => {

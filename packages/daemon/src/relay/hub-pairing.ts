@@ -1,234 +1,172 @@
-import { ConvenoError, jwtClaim } from "@conveno/core";
+import { ConvenoError, devicePlatform } from "@conveno/core";
 import {
   type ChainEntry,
   CryptoError,
   chainHead,
   decodePairMessage,
-  deviceFingerprint,
   encodePairMessage,
   headMatches,
-  InviterPairing,
-  JoinerPairing,
+  NewComputerPairing,
   type PairMessage,
-  sasMatches,
   verifyChain,
+  webAddChallenge,
+  webApproveCode,
 } from "@conveno/crypto";
 import {
   type DeviceId,
-  FREE_MAX_DEVICES,
   type IpcParams,
+  type LinkAbortReason,
+  type LinkStatus,
   newMessageId,
-  type PairStatus,
   RELAY_FRAME_VERSION,
-  RELAY_MAX_DEVICES,
   RpcErrorCode,
 } from "@conveno/protocol";
 import type { RelayHub } from "./hub.js";
-import { limitText } from "./hub-account.js";
-import { greet, isRevoked, paired, publishList, setChain } from "./hub-chain.js";
-import { evaluate, saveIdentity } from "./hub-link.js";
-import { publishTo } from "./hub-sessions.js";
+import { greet, isRevoked, setChain } from "./hub-chain.js";
+import { saveIdentity } from "./hub-link.js";
+import { onRequestMessage, requestsActive, requestsTick } from "./hub-requests.js";
+import { endWebLink, webLinkTick, webSetupTick } from "./hub-web.js";
 
-const PAIRING_TIMEOUT_MS = 5 * 60_000;
+/** Every time limit of linking and web approval, so tests can shorten them. */
+export interface LinkTimes {
+  /** How often waiting links, requests and setups are looked at, and messages are resent. */
+  resendMs: number;
+  /** A new computer gives up when nobody answered in this long. */
+  waitMs: number;
+  /** Once the number shows, both yes presses must come within this long. */
+  numberMs: number;
+  /** After this long with nobody answering, the status carries a hint. */
+  hintMs: number;
+  /** A request disappears from the old computers this long after the last commit. */
+  requestMs: number;
+  /** A finished request stays listed this long. */
+  doneKeepMs: number;
+  /** An old computer ignores a new computer it refused for this long. */
+  muteMs: number;
+  /** Three refusals within this long mute every new computer, and raise a warning. */
+  refusalWindowMs: number;
+  /** How often the account service is asked about a web approval or a setup. */
+  webPollMs: number;
+  /** How long a computer linked from the web is held back from. */
+  holdMs: number;
+}
 
-/** Wrong codes the owner may type before the pairing fails. */
-const PAIR_CODE_ATTEMPTS = 3;
+export const LINK_TIMES: LinkTimes = {
+  resendMs: 2_000,
+  waitMs: 10 * 60_000,
+  numberMs: 3 * 60_000,
+  hintMs: 20_000,
+  requestMs: 10_000,
+  doneKeepMs: 60_000,
+  muteMs: 3_600_000,
+  refusalWindowMs: 3_600_000,
+  webPollMs: 3_000,
+  holdMs: 3_600_000,
+};
 
-/** After this long with nobody answering, the status carries a hint about the other computer. */
-const PAIR_HINT_AFTER_MS = 20_000;
-/** A sign of another inviter (or joiner) counts for this long. */
-const PAIR_SIGN_MS = 8_000;
 /** Connecting for longer than this while waiting counts as the relay being out of reach. */
-const PAIR_CONNECT_GRACE_MS = 5_000;
+const CONNECT_GRACE_MS = 5_000;
 
 /**
- * What a pairing tells the owner. The app and the CLI show these as they are, so they are plain
+ * What a link tells the person. The app and the CLI show these as they are, so they are plain
  * and say "computer".
  */
-export const PAIR_TEXT = {
-  wrongCode: (left: number) =>
-    `That code doesn't match. Check both screens and try again. ${left} ${left === 1 ? "try" : "tries"} left.`,
-  ownCode: "That's the code this computer shows. Type the one the other computer shows.",
-  tooManyWrong:
-    "That code didn't match three times, so linking stopped. Start again on both computers.",
-  peerWrongCode:
-    "The code didn't match on the other computer, so linking stopped. Start again on both computers.",
+export const LINK_TEXT = {
   /** Only for a cryptographic check that failed: a commitment, a signature, the welcome's list. */
   interference:
     "The other computer's answer didn't check out, so linking stopped. Someone may be in between: try again on a network you trust.",
   peerStopped: "The other computer stopped linking.",
   cancelled: "Linking stopped. Nothing got linked.",
-  timedOut: "Time ran out. Start again on both computers.",
+  declined: "Your other computer said no. Nothing got linked.",
+  mismatchPeer: (name: string) => `${name} said the numbers don't match. Nothing got linked.`,
+  mismatchOwn:
+    "Nothing got linked. If the numbers were different, someone may be in between. Try again on a network you trust.",
+  waitTimedOut: "Time ran out. Try again.",
+  numberTimedOut: "Time ran out. Nothing got linked.",
   replaced: "A new linking attempt replaced this one.",
   removed:
     "This computer was removed from your linked computers, so it can't join as it is. Choose Start over on this computer, then try again.",
-  removedJoinerTried:
-    "A computer that was removed tried to join. On it, choose Start over, then join again.",
-  bothInvite: "Both computers are waiting. On one of them choose Join with a code instead.",
-  bothJoin: "Both computers are joining. On one of them choose Add a computer instead.",
-  stillWaitingInvite: "Still waiting. On the other computer, choose Join with a code.",
-  stillWaitingJoin: "Still waiting. On the other computer, choose Add a computer.",
-  relayDown: "Can't reach the relay right now. Still trying.",
-  finishing: "Linking is almost done, so it can't be stopped now.",
+  webDeclined: "Someone said no on the web. Nothing got linked.",
+  relayDown: "Can't reach the internet right now. Still trying.",
+  nothingYet: "Nothing yet. Open Conveno on a computer you already use.",
+  notStored: "The relay didn't take the new list, so nothing got linked. Try again.",
 } as const;
 
-/**
- * Why a pairing stopped, as sent to the other computer in an `abort`. Short tokens, so neither
- * side shows the other's words (an `abort` is not authenticated); unknown ones read as "stopped".
- */
-type AbortReason = "cancelled" | "wrong_code" | "timeout" | "removed" | "replaced" | "failed";
-
-function abortText(reason: string): string {
-  if (reason === "removed") return PAIR_TEXT.removed;
-  if (reason === "wrong_code") return PAIR_TEXT.peerWrongCode;
-  if (reason === "timeout") return PAIR_TEXT.timedOut;
-  return PAIR_TEXT.peerStopped;
-}
-
-export interface Pairing {
+export interface Linking {
   id: string;
-  role: "invite" | "join";
-  inviter?: InviterPairing;
-  joiner?: JoinerPairing;
-  state: PairStatus["state"];
-  error?: string;
-  /** Why it failed, when the owner can act on it: the plan's device limit. */
-  limit?: true;
-  peerDevice?: DeviceId;
-  localConfirmed: boolean;
-  /** Sent again every pairResendMs until the next step arrives. */
-  resend?: { to?: DeviceId; message: PairMessage };
-  /** Kept after `done` so a repeated confirm gets the same answer. */
-  welcome?: PairMessage;
-  offer?: PairMessage;
-  lastReveal?: string;
+  flow: NewComputerPairing;
+  state: LinkStatus["state"];
   createdAt: number;
-  /** Wrong codes typed so far. */
-  wrongCodes: number;
-  /** The inviter is waiting for the relay to accept the new list. */
-  finishing?: boolean;
-  /** When another computer last showed it is inviting too (both chose Add). */
-  inviteSeenAt?: number;
-  /** When another computer last showed it is joining too (both chose Join). */
-  joinSeenAt?: number;
-  /** When a removed computer last tried to join this inviter. */
-  removedJoinerAt?: number;
+  /** When the number appeared. */
+  numberAt?: number;
+  /** The old computer whose offer this link took. */
+  peer?: DeviceId;
+  /** Sent again every `resendMs` until the next step arrives. */
+  resend?: { to?: DeviceId; message: PairMessage };
+  error?: string;
+  reason?: LinkStatus["reason"];
+  via?: "computer" | "web";
+  /** The plan links no more computers. */
+  limit?: true;
+  /** State of the web path; see hub-web.ts. */
+  web?: WebLink;
 }
 
-export function pairingActive(hub: RelayHub): boolean {
-  const p = hub.pairing;
-  return !!p && p.state !== "done" && p.state !== "failed";
+export interface WebLink {
+  /** The account has web approval set up. */
+  enabled: boolean;
+  /** The relay head the request was posted for, or "" while it had none. */
+  postedKey?: string;
+  posting?: boolean;
+  /** What the passkey signs. */
+  request?: { seq: number; prev: string; ts: number };
+  polledAt: number;
+  polling?: boolean;
+  /** The `join` was sent. */
+  joined?: boolean;
 }
 
-/** How many computers the login's plan links, from its token (see the relay's README). */
-function planLimit(token: string | null): number | undefined {
-  if (!token) return undefined;
-  const mdv = jwtClaim(token, "mdv");
-  if (typeof mdv === "number" && Number.isSafeInteger(mdv) && mdv >= 1) return mdv;
-  return jwtClaim(token, "plan") === "pro" ? RELAY_MAX_DEVICES : FREE_MAX_DEVICES;
+export const linkingActive = (l: Linking | undefined): l is Linking =>
+  !!l && l.state !== "done" && l.state !== "failed";
+
+export function linkActive(hub: RelayHub): boolean {
+  return linkingActive(hub.linking) || requestsActive(hub);
 }
 
-/**
- * Say so before waiting for a new computer the relay would turn away. The stored token may be
- * from before a plan was bought, so look for a fresh one before refusing.
- */
-async function checkRoom(hub: RelayHub): Promise<void> {
-  const members = () => hub.chainState?.members.size ?? 1;
-  let limit = planLimit(await hub.accessToken(false, hub.identity.deviceId));
-  if (limit === undefined || members() < limit) return;
-  try {
-    limit = planLimit(await hub.renewToken()) ?? limit;
-  } catch {
-    // The account server is unreachable: go by what is stored.
-  }
-  if (members() >= limit) {
-    throw new ConvenoError(RpcErrorCode.Conflict, limitText(limit), "device_limit");
+export function ensureTick(hub: RelayHub): void {
+  if (hub.tick) return;
+  hub.tick = setInterval(() => runTick(hub), hub.times.resendMs);
+  hub.tick.unref();
+}
+
+/** Look at everything that waits; stops itself when nothing does. */
+export function runTick(hub: RelayHub): void {
+  newComputerTick(hub);
+  requestsTick(hub);
+  webSetupTick(hub);
+  if (hub.tick && !linkActive(hub) && !hub.webSetup) {
+    clearInterval(hub.tick);
+    hub.tick = undefined;
   }
 }
 
-export async function pairStart(hub: RelayHub, p: IpcParams<"devices.pair">): Promise<PairStatus> {
-  // The most specific reason first: removed, then a list conflict, then already linked.
-  if (isRevoked(hub)) {
-    throw new ConvenoError(
-      RpcErrorCode.Conflict,
-      'This device was removed from the device list. Run "conveno devices reset" to start over as a new device, then pair it again.',
-      "device_removed",
-    );
-  }
-  if (hub.conflict) {
-    throw new ConvenoError(
-      RpcErrorCode.Conflict,
-      'The device list has a conflict. Run "conveno devices" and resolve it first.',
-      "list_conflict",
-    );
-  }
-  if (p.role === "join" && paired(hub)) {
-    throw new ConvenoError(
-      RpcErrorCode.Conflict,
-      'This device is already paired. Run "conveno devices pair" here to add another device instead.',
-      "already_paired",
-    );
-  }
-  if (p.role === "invite" && hub.chainState && !hub.chainState.members.has(hub.identity.deviceId)) {
-    throw new ConvenoError(RpcErrorCode.Conflict, "This device is not in its own device list.");
-  }
-  if (p.role === "invite") await checkRoom(hub);
-  if (pairingActive(hub)) failPairing(hub, PAIR_TEXT.replaced, true, "replaced");
-  saveIdentity(hub);
-  const record = hub.record();
-  const pairing: Pairing = {
-    id: newMessageId(),
-    role: p.role,
-    state: "waiting",
-    localConfirmed: false,
-    createdAt: hub.ms(),
-    wrongCodes: 0,
-  };
-  if (p.role === "join") {
-    pairing.joiner = new JoinerPairing(hub.identity, record);
-    pairing.resend = { message: pairing.joiner.commit() };
-  } else {
-    pairing.inviter = new InviterPairing(hub.identity, record);
-  }
-  hub.pairing = pairing;
-  await evaluate(hub);
-  if (hub.connState === "logged_out") {
-    const detail = hub.detail ?? "Cannot pair now.";
-    failPairing(hub, detail, false);
-    throw new ConvenoError(RpcErrorCode.PermissionRequired, detail, "signed_out");
-  }
-  const tick = setInterval(() => pairingTick(hub), hub.pairResendMs);
-  tick.unref();
-  hub.timers.push(tick);
-  pairingTick(hub);
-  return pairStatus(hub, { pairingId: pairing.id });
-}
-
-export function pairingTick(hub: RelayHub): void {
-  const p = hub.pairing;
-  if (!p || !pairingActive(hub)) return;
-  if (hub.ms() - p.createdAt > PAIRING_TIMEOUT_MS) {
-    failPairing(hub, PAIR_TEXT.timedOut, true, "timeout");
+function newComputerTick(hub: RelayHub): void {
+  const l = hub.linking;
+  if (!linkingActive(l)) return;
+  const now = hub.ms();
+  if (l.peer === undefined && now - l.createdAt > hub.times.waitMs) {
+    failLink(hub, LINK_TEXT.waitTimedOut, "timeout");
     return;
   }
-  if (p.resend) sendPair(hub, p.resend.message, p.resend.to);
-  // An inviter waiting for a candidate tells the other connected computers outside its list, so
-  // one that chose Add too can say both are waiting. Members never hear it: two linked computers
-  // may both be adding a third one.
-  if (p.inviter && p.state === "waiting") {
-    for (const d of candidates(hub)) sendPair(hub, { type: "invite" }, d);
+  if (l.numberAt !== undefined && now - l.numberAt > hub.times.numberMs) {
+    failLink(hub, LINK_TEXT.numberTimedOut, "timeout");
+    return;
   }
+  if (l.resend) sendPair(hub, l.resend.message, l.resend.to);
+  webLinkTick(hub, l);
 }
 
-/** Connected computers outside this computer's list (active or removed): pairing candidates. */
-function candidates(hub: RelayHub): DeviceId[] {
-  const s = hub.chainState;
-  return [...hub.online].filter(
-    (d) => d !== hub.identity.deviceId && !s?.members.has(d) && !s?.revoked.has(d),
-  );
-}
-
-function sendPair(hub: RelayHub, m: PairMessage, to?: DeviceId): void {
+export function sendPair(hub: RelayHub, m: PairMessage, to?: DeviceId): void {
   if (!hub.link || !hub.linkReady) return;
   hub.link.send({
     t: "pair",
@@ -239,141 +177,152 @@ function sendPair(hub: RelayHub, m: PairMessage, to?: DeviceId): void {
   });
 }
 
-export function failPairing(
-  hub: RelayHub,
-  error: string,
-  notify = true,
-  reason: AbortReason = "failed",
-): void {
-  const p = hub.pairing;
-  if (!p) return;
-  const pairingId = p.joiner?.pairingId ?? p.inviter?.pairingId;
-  if (notify && p.peerDevice && pairingId) {
-    sendPair(hub, { type: "abort", pairingId, reason }, p.peerDevice);
+const inList = (hub: RelayHub) => hub.chainState?.members.has(hub.identity.deviceId) ?? false;
+
+export async function linkStart(hub: RelayHub): Promise<LinkStatus> {
+  if (isRevoked(hub)) {
+    throw new ConvenoError(
+      RpcErrorCode.Conflict,
+      'This device was removed from the device list. Run "conveno devices reset" to start over as a new device, then link it again.',
+      "device_removed",
+    );
   }
-  p.state = "failed";
-  p.error = error;
-  p.resend = undefined;
-  evaluate(hub);
+  if (hub.conflict) {
+    throw new ConvenoError(
+      RpcErrorCode.Conflict,
+      'The device list has a conflict. Run "conveno devices" and resolve it first.',
+      "list_conflict",
+    );
+  }
+  if (inList(hub)) {
+    throw new ConvenoError(
+      RpcErrorCode.Conflict,
+      "This computer is already linked. Open Conveno on it to link another computer.",
+      "already_paired",
+    );
+  }
+  if (linkingActive(hub.linking)) failLink(hub, LINK_TEXT.replaced, "cancelled");
+  saveIdentity(hub);
+  const flow = new NewComputerPairing(
+    hub.identity,
+    hub.record(),
+    devicePlatform(hub.o.platform ?? process.platform) ?? "linux",
+  );
+  const l: Linking = {
+    id: newMessageId(),
+    flow,
+    state: "waiting",
+    createdAt: hub.ms(),
+    resend: { message: flow.commit() },
+  };
+  hub.linking = l;
+  await hub.evaluate();
+  if (hub.connState === "logged_out") {
+    const detail = hub.detail ?? "Cannot link now.";
+    failLink(hub, detail);
+    throw new ConvenoError(RpcErrorCode.PermissionRequired, detail, "signed_out");
+  }
+  if (hub.connState === "device_limit") {
+    l.limit = true;
+    failLink(hub, hub.limitText);
+    return linkStatus(hub, { linkId: l.id });
+  }
+  ensureTick(hub);
+  runTick(hub);
+  return linkStatus(hub, { linkId: l.id });
 }
 
-export function onPair(
+export function failLink(
   hub: RelayHub,
-  from: DeviceId,
-  to: DeviceId | undefined,
-  data: string,
+  error: string,
+  send?: LinkAbortReason,
+  reason?: LinkAbortReason,
 ): void {
-  const p = hub.pairing;
-  if (!p) return;
+  const l = hub.linking;
+  if (!linkingActive(l)) return;
+  if (send) sendPair(hub, { type: "abort", pairingId: l.flow.pairingId, reason: send }, l.peer);
+  l.state = "failed";
+  l.error = error;
+  const why = reason ?? send;
+  if (why) l.reason = why;
+  l.resend = undefined;
+  endWebLink(hub, l);
+}
+
+/** Adopt the relay's list (or the welcome's) as this computer's: it is now linked. */
+export function linkDone(hub: RelayHub, l: Linking, chain: ChainEntry[], via: "computer" | "web") {
+  setChain(hub, chain);
+  l.state = "done";
+  l.via = via;
+  l.resend = undefined;
+  endWebLink(hub, l);
+  for (const d of hub.online) greet(hub, d);
+}
+
+export function onPair(hub: RelayHub, from: DeviceId, to: DeviceId | undefined, data: string) {
   if (to !== undefined && to !== hub.identity.deviceId) return;
+  if (from === hub.identity.deviceId || hub.conflict) return;
   let m: PairMessage;
   try {
     m = decodePairMessage(data);
   } catch {
     return;
   }
-  if (from === hub.identity.deviceId) return;
-  if (m.type === "invite") {
-    // Another computer outside this one's list is inviting too.
-    if (p.state === "waiting" && !hub.chainState?.members.has(from)) {
-      if (p.inviter) p.inviteSeenAt = hub.ms();
-    }
+  if (inList(hub)) {
+    onRequestMessage(hub, from, m);
     return;
   }
-  if (m.type === "abort") {
-    const flowId = p.joiner?.pairingId ?? p.inviter?.pairingId;
-    if (m.pairingId !== flowId || !pairingActive(hub)) return;
-    // From the peer at any step; before any offer, a joiner also takes an inviter's "removed",
-    // so a removed computer hears why nobody answers it. Either can only stop a pairing.
-    const preOffer = !!p.joiner && p.peerDevice === undefined && m.reason === "removed";
-    if (from === p.peerDevice || preOffer) {
-      failPairing(hub, abortText(m.reason), false);
-    }
-    return;
-  }
-  if (p.joiner && m.type === "commit" && m.pairingId !== p.joiner.pairingId) {
-    // Another computer is looking for an inviter too.
-    if (p.state === "waiting") p.joinSeenAt = hub.ms();
-    return;
-  }
+  const l = hub.linking;
+  if (!linkingActive(l) || m.pairingId !== l.flow.pairingId) return;
   try {
-    if (p.inviter) onPairAsInviter(hub, p, p.inviter, from, m);
-    else if (p.joiner) onPairAsJoiner(hub, p, p.joiner, from, m);
+    onLinkMessage(hub, l, from, m);
   } catch (e) {
-    if (p.state === "done") return;
+    if (l.state === "done") return;
     // A message that breaks the protocol: a commitment, a signature or a list that does not
     // check out. That is what someone in between would cause, so say so.
-    hub.o.host.log.note(`relay: pairing stopped: ${(e as Error).message}`);
-    failPairing(hub, e instanceof CryptoError ? PAIR_TEXT.interference : PAIR_TEXT.peerStopped);
+    hub.o.host.log.note(`relay: linking stopped: ${(e as Error).message}`);
+    failLink(hub, e instanceof CryptoError ? LINK_TEXT.interference : LINK_TEXT.peerStopped);
   }
 }
 
-function onPairAsInviter(
-  hub: RelayHub,
-  p: Pairing,
-  inv: InviterPairing,
-  from: DeviceId,
-  m: PairMessage,
-): void {
-  if (m.type === "commit") {
-    if (!hub.online.has(from)) return;
-    // A removed computer can never come back under its id: tell it so, instead of leaving it
-    // waiting, and keep waiting here for a computer that can join.
-    if (hub.chainState?.revoked.has(from)) {
-      p.removedJoinerAt = hub.ms();
-      sendPair(hub, { type: "abort", pairingId: m.pairingId, reason: "removed" }, from);
-      return;
-    }
-    // A candidate is a device that is connected now and not in the list.
-    if (hub.chainState?.members.has(from)) return;
-    if (inv.pairingId === undefined && p.state === "waiting") {
-      p.offer = inv.onCommit(m);
-      p.peerDevice = from;
-      sendPair(hub, p.offer, from);
-    } else if (m.pairingId === inv.pairingId && from === p.peerDevice && p.offer) {
-      sendPair(hub, p.offer, from);
-    }
-    return;
-  }
-  if (m.type === "invite" || from !== p.peerDevice || m.pairingId !== inv.pairingId) return;
-  if (m.type === "reveal") {
-    const key = JSON.stringify(m);
-    if (p.lastReveal === key) return;
-    inv.onReveal(m);
-    p.lastReveal = key;
-    if (p.state === "waiting") p.state = "confirm";
-  } else if (m.type === "confirm") {
-    if (p.state === "done" && p.welcome) {
-      sendPair(hub, p.welcome, from);
-      return;
-    }
-    if (inv.joinerHasConfirmed) return;
-    inv.onConfirm(m);
-    if (p.localConfirmed) void finishInvite(hub, p, inv);
-  }
+function abortText(l: Linking, reason: string): string {
+  const name = l.flow.peer?.name ?? "The other computer";
+  if (reason === "removed") return LINK_TEXT.removed;
+  if (reason === "declined") return LINK_TEXT.declined;
+  if (reason === "mismatch") return LINK_TEXT.mismatchPeer(name);
+  if (reason === "timeout") return LINK_TEXT.numberTimedOut;
+  return LINK_TEXT.peerStopped;
 }
 
-function onPairAsJoiner(
-  hub: RelayHub,
-  p: Pairing,
-  j: JoinerPairing,
-  from: DeviceId,
-  m: PairMessage,
-): void {
-  if (m.type === "invite" || m.pairingId !== j.pairingId) return;
+function onLinkMessage(hub: RelayHub, l: Linking, from: DeviceId, m: PairMessage): void {
   if (m.type === "offer") {
-    if (p.peerDevice !== undefined) return;
-    const reveal = j.onOffer(m);
-    p.peerDevice = from;
-    p.state = "confirm";
-    p.resend = { to: from, message: reveal };
+    if (l.peer !== undefined) {
+      if (from !== l.peer) {
+        sendPair(hub, { type: "abort", pairingId: m.pairingId, reason: "busy" }, from);
+      }
+      return;
+    }
+    if (m.device.deviceId !== from)
+      throw new CryptoError("bad_pairing", "The offer is from another computer.");
+    const reveal = l.flow.onOffer(m);
+    l.peer = from;
+    l.state = "confirm";
+    l.numberAt = hub.ms();
+    l.resend = { to: from, message: reveal };
     sendPair(hub, reveal, from);
-  } else if (m.type === "welcome" && from === p.peerDevice && p.localConfirmed) {
-    if (p.state === "done") return;
-    const { chain } = j.onWelcome(m);
-    // The inviter sends the welcome only after the relay accepted the list, and the relay sends
-    // the list to every connection before it forwards the welcome. Take the relay's version, and
-    // only if the welcome's list is part of it.
+  } else if (m.type === "abort") {
+    // Before any offer only a connected linked computer may say "removed" or "declined"; either
+    // can only stop the link.
+    const early =
+      l.peer === undefined &&
+      (m.reason === "removed" || m.reason === "declined") &&
+      hub.online.has(from);
+    if (from === l.peer || early) failLink(hub, abortText(l, m.reason), undefined, m.reason);
+  } else if (m.type === "welcome" && from === l.peer && l.state === "waiting_peer") {
+    const { chain } = l.flow.onWelcome(m);
+    // The old computer sends the welcome only after the relay accepted the list, and the relay
+    // sends the list to every connection before it forwards the welcome. Take the relay's
+    // version, and only if the welcome's list is part of it.
     const relay = hub.relayChain;
     const { head, length } = chainHead(chain);
     let adopt: ChainEntry[] | undefined;
@@ -382,144 +331,79 @@ function onPairAsJoiner(
     } else if (hub.relayHead?.head === head && hub.relayHead.length === length) {
       adopt = chain;
     }
-    if (!adopt) {
-      hub.o.host.log.note("relay: pairing stopped: the relay does not hold the welcome's list");
-      failPairing(hub, PAIR_TEXT.interference);
+    if (!adopt || !verifyChain(adopt).members.has(hub.identity.deviceId)) {
+      hub.o.host.log.note("relay: linking stopped: the relay does not hold the welcome's list");
+      failLink(hub, LINK_TEXT.interference);
       return;
     }
-    if (!verifyChain(adopt).members.has(hub.identity.deviceId)) {
-      hub.o.host.log.note("relay: pairing stopped: the relay's list does not include this device");
-      failPairing(hub, PAIR_TEXT.interference);
-      return;
-    }
-    setChain(hub, adopt);
-    p.state = "done";
-    p.resend = undefined;
-    evaluate(hub);
-    for (const d of hub.online) greet(hub, d);
+    linkDone(hub, l, adopt, "computer");
   }
 }
 
-/**
- * Both owners typed the right codes: add the joiner to the list, and once the relay has
- * accepted the new list, send the joiner its welcome.
- */
-async function finishInvite(hub: RelayHub, p: Pairing, inv: InviterPairing): Promise<void> {
-  if (p.finishing || p.state === "done") return;
-  p.finishing = true;
-  p.state = "waiting_peer";
-  try {
-    const { chain, message } = inv.welcome(hub.chain, hub.ms());
-    await publishList(hub, chain);
-    p.welcome = message;
-    p.state = "done";
-    p.resend = undefined;
-    if (p.peerDevice) sendPair(hub, message, p.peerDevice);
-    if (p.peerDevice && hub.online.has(p.peerDevice)) publishTo(hub, p.peerDevice);
-    evaluate(hub);
-  } catch (e) {
-    hub.o.host.log.note(`relay: the new device list was not stored: ${(e as Error).message}`);
-    failPairing(
-      hub,
-      e instanceof CryptoError
-        ? PAIR_TEXT.interference
-        : "The relay didn't take the new list, so nothing got linked. Start again on both computers.",
-    );
-  } finally {
-    p.finishing = false;
+export function linkStatus(hub: RelayHub, q: IpcParams<"devices.linkStatus">): LinkStatus {
+  const l = hub.linking;
+  if (!l || l.id !== q.linkId) {
+    throw new ConvenoError(RpcErrorCode.NotFound, "No link with that id. Start one again.");
   }
-}
-
-export function pairStatus(hub: RelayHub, q: IpcParams<"devices.pairStatus">): PairStatus {
-  const p = hub.pairing;
-  if (!p || p.id !== q.pairingId) {
-    throw new ConvenoError(RpcErrorCode.NotFound, "No pairing with that id. Start one again.");
+  const out: LinkStatus = { linkId: l.id, state: l.state };
+  if (l.state === "confirm" || l.state === "waiting_peer") {
+    const sas = l.flow.sas;
+    if (sas !== undefined) out.sas = sas;
   }
-  const flow = p.inviter ?? p.joiner;
-  const out: PairStatus = { pairingId: p.id, role: p.role, state: p.state };
-  const sas = flow?.sas;
-  if (sas !== undefined && p.state !== "failed") out.sas = sas;
-  const peer = flow?.peer;
-  if (peer) {
-    out.peer = { deviceId: peer.deviceId, name: peer.name, fingerprint: deviceFingerprint(peer) };
+  const peer = l.flow.peer;
+  if (peer && l.state !== "failed") out.peer = { deviceId: peer.deviceId, name: peer.name };
+  if (l.state === "waiting") {
+    if (hub.relayOnline !== undefined) out.online = hub.relayOnline;
+    if (l.web?.enabled) {
+      out.web = true;
+      if (l.web.request) {
+        out.webCode = webApproveCode(webAddChallenge({ ...l.web.request, device: hub.record() }));
+      }
+    }
+    const notice = waitNotice(hub, l);
+    if (notice) out.notice = notice;
   }
-  if (p.error !== undefined) out.error = p.error;
-  if (p.limit && p.state === "failed") out.reason = "device_limit";
-  if (p.state === "waiting" && hub.connState !== "connected") {
-    out.error = hub.detail ?? "Connecting to the relay.";
-  }
-  const notice = pairNotice(hub, p);
-  if (notice) out.notice = notice;
+  if (l.state === "done" && l.via) out.via = l.via;
+  if (l.error !== undefined) out.error = l.error;
+  if (l.limit) out.reason = "device_limit";
+  else if (l.state === "failed" && l.reason) out.reason = l.reason;
   return out;
 }
 
 /** A plain hint while nobody has answered yet, or undefined. */
-function pairNotice(hub: RelayHub, p: Pairing): string | undefined {
-  if (p.state !== "waiting") return undefined;
-  const now = hub.ms();
-  const recent = (at?: number) => at !== undefined && now - at < PAIR_SIGN_MS;
-  if (
-    !hub.linkReady &&
-    (hub.connState !== "connecting" || now - p.createdAt > PAIR_CONNECT_GRACE_MS)
-  )
-    return PAIR_TEXT.relayDown;
-  if (p.inviter && recent(p.inviteSeenAt)) return PAIR_TEXT.bothInvite;
-  if (p.joiner && recent(p.joinSeenAt)) return PAIR_TEXT.bothJoin;
-  if (p.inviter && recent(p.removedJoinerAt)) return PAIR_TEXT.removedJoinerTried;
-  if (now - p.createdAt >= PAIR_HINT_AFTER_MS) {
-    return p.inviter ? PAIR_TEXT.stillWaitingInvite : PAIR_TEXT.stillWaitingJoin;
+function waitNotice(hub: RelayHub, l: Linking): string | undefined {
+  const waited = hub.ms() - l.createdAt;
+  if (!hub.linkReady && (hub.connState !== "connecting" || waited > CONNECT_GRACE_MS)) {
+    return LINK_TEXT.relayDown;
   }
-  return undefined;
+  return waited >= hub.times.hintMs ? LINK_TEXT.nothingYet : undefined;
 }
 
-export function pairConfirm(hub: RelayHub, q: IpcParams<"devices.pairConfirm">): PairStatus {
-  const p = hub.pairing;
-  if (!p || p.id !== q.pairingId) {
-    throw new ConvenoError(RpcErrorCode.NotFound, "No pairing with that id. Start one again.");
+export function linkAnswer(hub: RelayHub, q: IpcParams<"devices.linkAnswer">): LinkStatus {
+  const l = hub.linking;
+  if (!l || l.id !== q.linkId) {
+    throw new ConvenoError(RpcErrorCode.NotFound, "No link with that id. Start one again.");
   }
-  // Stopping works at every step. Once the inviter is storing the new list it cannot be undone.
+  if (l.state === "done" || l.state === "failed") return linkStatus(hub, q);
   if (!q.accept) {
-    if (p.state === "done" || p.state === "failed") return pairStatus(hub, q);
-    if (p.finishing) throw new ConvenoError(RpcErrorCode.Conflict, PAIR_TEXT.finishing);
-    failPairing(hub, PAIR_TEXT.cancelled, true, "cancelled");
-    return pairStatus(hub, q);
+    const onNumber = l.state === "confirm";
+    failLink(
+      hub,
+      onNumber ? LINK_TEXT.mismatchOwn : LINK_TEXT.cancelled,
+      onNumber ? "mismatch" : "cancelled",
+    );
+    return linkStatus(hub, q);
   }
-  // A code typed after the pairing ended or moved on gets where it stands, in plain words.
-  if (p.state === "failed" || p.state === "done" || p.state === "waiting_peer") {
-    return pairStatus(hub, q);
-  }
-  if (p.state !== "confirm") {
+  if (l.state === "waiting_peer") return linkStatus(hub, q);
+  if (l.state !== "confirm" || !l.peer) {
     throw new ConvenoError(
       RpcErrorCode.Conflict,
-      "The other computer hasn't answered yet, so there is no code to type.",
+      "The other computer hasn't answered yet, so there is no number to check.",
     );
   }
-  // The owner typed the code the other device shows; it must be the one this transcript gives.
-  const flow = p.inviter ?? p.joiner;
-  const expected = flow?.peerSas;
-  if (!expected || q.code === undefined || !sasMatches(expected, q.code)) {
-    // This computer's own code is a slip, not a guess: it tells nobody anything, so no try is
-    // used up.
-    const own = flow?.sas;
-    if (own !== undefined && q.code !== undefined && sasMatches(own, q.code)) {
-      return { ...pairStatus(hub, q), error: PAIR_TEXT.ownCode };
-    }
-    p.wrongCodes++;
-    if (p.wrongCodes >= PAIR_CODE_ATTEMPTS) {
-      failPairing(hub, PAIR_TEXT.tooManyWrong, true, "wrong_code");
-      return pairStatus(hub, q);
-    }
-    return { ...pairStatus(hub, q), error: PAIR_TEXT.wrongCode(PAIR_CODE_ATTEMPTS - p.wrongCodes) };
-  }
-  p.localConfirmed = true;
-  if (p.inviter) {
-    if (p.inviter.joinerHasConfirmed) void finishInvite(hub, p, p.inviter);
-    else p.state = "waiting_peer";
-  } else if (p.joiner && p.peerDevice) {
-    const confirm = p.joiner.confirm();
-    p.state = "waiting_peer";
-    p.resend = { to: p.peerDevice, message: confirm };
-    sendPair(hub, confirm, p.peerDevice);
-  }
-  return pairStatus(hub, q);
+  const confirm = l.flow.confirm();
+  l.state = "waiting_peer";
+  l.resend = { to: l.peer, message: confirm };
+  sendPair(hub, confirm, l.peer);
+  return linkStatus(hub, q);
 }

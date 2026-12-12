@@ -8,10 +8,11 @@ import {
 import type { ConnectionEvents } from "./connection.js";
 import type { RelayHub, RelayLink } from "./hub.js";
 import { limitText } from "./hub-account.js";
-import { failPendingList, greet, isRevoked, onRelayList, paired } from "./hub-chain.js";
-import { expireHeld, onEnvelope } from "./hub-envelopes.js";
-import { failPairing, onPair, PAIR_TEXT, pairingActive, pairingTick } from "./hub-pairing.js";
+import { failPendingList, greet, isRevoked, onRelayList } from "./hub-chain.js";
+import { announceSignedOut, expireHeld, onEnvelope, setSignedOut } from "./hub-envelopes.js";
+import { failLink, LINK_TEXT, linkingActive, onPair, runTick } from "./hub-pairing.js";
 import { DAILY_LIMIT_TEXT, expireRemote, publishAll } from "./hub-sessions.js";
+import { onJoinRejected, releaseHolds } from "./hub-web.js";
 import { saveNewIdentity } from "./state.js";
 
 const MAX_BACKOFF_MS = 15_000;
@@ -41,6 +42,7 @@ export function start(hub: RelayHub): void {
     evaluate(hub);
     expireRemote(hub);
     expireHeld(hub);
+    releaseHolds(hub);
   }, hub.publishMs);
   t.unref();
   hub.timers.push(t);
@@ -58,6 +60,7 @@ export function start(hub: RelayHub): void {
 export function stop(hub: RelayHub): void {
   hub.stopped = true;
   for (const t of hub.timers) clearInterval(t);
+  if (hub.tick) clearInterval(hub.tick);
   if (hub.retryTimer) clearTimeout(hub.retryTimer);
   if (hub.publishTimer) clearTimeout(hub.publishTimer);
   disconnect(hub);
@@ -94,14 +97,7 @@ export async function evaluateOnce(hub: RelayHub): Promise<void> {
     return idle(hub, "revoked", REVOKED_TEXT);
   }
   if (hub.upgradeRequired) return idle(hub, "upgrade_required", hub.upgradeRequired);
-  const want = paired(hub) || pairingActive(hub);
   const self = hub.identity.deviceId;
-  if (!want) {
-    const stored = await hub.accessToken(false, self);
-    if (!stored) return idle(hub, "logged_out", 'Not logged in. Run "conveno login".');
-    if (boundElsewhere(stored, self)) return idle(hub, "logged_out", SIGN_IN_AGAIN);
-    return idle(hub, "unpaired", 'Pair this device first: "conveno devices pair".');
-  }
   // The relay said the plan links no more computers. A plan bought since shows only in a new
   // token, so look for one now and then; the retry below connects with it.
   if (hub.deviceLimit && !hub.retryTimer && hub.ms() - hub.lastRenewAt >= hub.renewMs) {
@@ -125,7 +121,7 @@ export async function evaluateOnce(hub: RelayHub): Promise<void> {
     if (e instanceof AccountError && e.code === "device_revoked") {
       // The account server knows the list revoked this device: the relay would refuse it too.
       hub.relayRevoked = true;
-      if (pairingActive(hub)) failPairing(hub, PAIR_TEXT.removed, false);
+      failLink(hub, LINK_TEXT.removed);
       return idle(hub, "revoked", REVOKED_TEXT);
     }
     if (e instanceof AccountError && e.code === "session_expired") {
@@ -213,7 +209,7 @@ function rotate(hub: RelayHub, token: string): void {
       hub.deviceLimit = false;
       hub.online.clear();
       for (const d of online) hub.online.add(d);
-      pairingTick(hub);
+      runTick(hub);
       scheduleRotate(hub);
     },
     frame: (f) => {
@@ -257,17 +253,6 @@ function scheduleRotate(hub: RelayHub): void {
 }
 
 const REVOKED_TEXT = "This device was removed from the device list.";
-const SIGN_IN_AGAIN =
-  'This device started over with a new identity, so its login must be renewed. Run "conveno login" again.';
-
-/**
- * The login is bound to another device id (its `did` claim): this device started over with a new
- * identity. The account server never binds a login twice, so only a new login helps.
- */
-function boundElsewhere(token: string, self: DeviceId): boolean {
-  const did = jwtClaim(token, "did");
-  return typeof did === "string" && did !== self;
-}
 
 export function saveIdentity(hub: RelayHub): void {
   if (hub.identitySaved) return;
@@ -276,6 +261,7 @@ export function saveIdentity(hub: RelayHub): void {
 }
 
 function idle(hub: RelayHub, state: RelayStateName, detail: string): void {
+  if (state === "logged_out" && hub.linkReady) announceSignedOut(hub);
   hub.connState = state;
   hub.detail = detail;
   disconnect(hub);
@@ -311,7 +297,7 @@ function onReady(hub: RelayHub, online: DeviceId[]): void {
   hub.online.clear();
   for (const d of online) hub.online.add(d);
   // Sessions go out once the relay's list has arrived and checked out (`onRelayList`).
-  pairingTick(hub);
+  runTick(hub);
 }
 
 export function onDown(
@@ -338,8 +324,8 @@ export function onDown(
   if (code === "device_revoked") {
     // The relay's list revokes this device; it will not let it connect again.
     hub.relayRevoked = true;
-    // A pairing cannot go on: say why instead of waiting until it times out.
-    if (pairingActive(hub)) failPairing(hub, PAIR_TEXT.removed, false);
+    // A link cannot go on: say why instead of waiting until it times out.
+    failLink(hub, LINK_TEXT.removed);
     idle(hub, "revoked", "The relay says the device list revokes this device.");
     return;
   }
@@ -353,17 +339,16 @@ export function onDown(
   let delay: number;
   if (code === "device_limit") {
     // Only a plan change or a removed computer helps, so look again every few minutes, not every
-    // few seconds. A pairing that needed the place stops here, and the next one looks at once.
+    // few seconds. A link that needed the place stops here, and the next one looks at once.
     hub.deviceLimit = true;
     const text = limitText(max);
-    if (pairingActive(hub)) {
-      if (hub.pairing) hub.pairing.limit = true;
-      failPairing(hub, text, false);
-      idle(hub, "device_limit", text);
-      return;
+    hub.limitText = text;
+    if (linkingActive(hub.linking)) {
+      hub.linking.limit = true;
+      failLink(hub, text);
     }
     hub.connState = "device_limit";
-    // Paired and turned away: the plan links fewer computers than are linked (Pro ended).
+    // Turned away: the plan links fewer computers than are linked (Pro ended), or no more.
     hub.detail = `${text} Remove a computer or subscribe to use this one.`;
     delay = hub.renewMs;
   } else if (code === "token_expired") {
@@ -397,6 +382,7 @@ function onFrame(hub: RelayHub, f: RelayFrame): void {
         f.head !== undefined && f.length !== undefined
           ? { head: f.head, length: f.length }
           : undefined,
+        f.online,
       );
       return;
     case "envelope":
@@ -405,6 +391,7 @@ function onFrame(hub: RelayHub, f: RelayFrame): void {
     case "presence":
       if (f.online) {
         hub.online.add(f.deviceId);
+        setSignedOut(hub, f.deviceId, false);
         if (hub.listReceived) greet(hub, f.deviceId);
       } else {
         hub.online.delete(f.deviceId);
@@ -425,7 +412,10 @@ function onFrame(hub: RelayHub, f: RelayFrame): void {
       hub.lastErrorCode = f.code;
       hub.lastErrorMin = f.minVersion;
       hub.lastErrorMax = f.maxDevices;
-      if (f.code === "list_rejected") failPendingList(hub, f.message);
+      if (f.code === "list_rejected") {
+        failPendingList(hub, f.message);
+        onJoinRejected(hub, f.reason);
+      }
       return;
     default:
       return;

@@ -50,6 +50,7 @@ import { HelperDownloadsScreen } from "./helpers.js";
 import { useHelperAnswer, useStoreState } from "./hooks.js";
 import { layoutHome, minHomeRows, sessionRows } from "./layout.js";
 import { LimitsScreen } from "./limits.js";
+import { LinkPrompt } from "./link-dialog.js";
 import { HELPER_SETTINGS, KEY_ITEMS, menuItems } from "./menu.js";
 import { WorkerModelsScreen } from "./models.js";
 import { NeedDialog } from "./need-dialog.js";
@@ -865,6 +866,7 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
 
   return (
     <Box width={columns} height={rows} flexDirection="column" paddingX={1}>
+      <LinkPrompt store={store} />
       {/* Stopped by an uninstall: the counts are old news, and the way back has to show. */}
       <HeaderBar
         width={width}

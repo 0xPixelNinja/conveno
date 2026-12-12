@@ -46,11 +46,28 @@ describe("RelayFrame", () => {
       true,
     );
     expect(parseRelayFrame({ t: "list", v: 1, chain: [] }).ok).toBe(true);
+    expect(parseRelayFrame({ t: "join", v: 1, entry: { seq: 3 } }).ok).toBe(true);
+  });
+
+  it("carries the online count to a device outside the list, and a reject reason", () => {
+    const head = "ab".repeat(32);
+    const list = parseRelayFrame({ t: "list", v: 1, chain: [], head, length: 2, online: 1 });
+    expect(list.ok && list.value.t === "list" && list.value.online).toBe(1);
+    expect(parseRelayFrame({ t: "list", v: 1, chain: [], online: -1 }).ok).toBe(false);
+    const rejected = parseRelayFrame({
+      t: "error",
+      code: "list_rejected",
+      message: "stale",
+      reason: "stale",
+    });
+    expect(rejected.ok && rejected.value.t === "error" && rejected.value.reason).toBe("stale");
+    expect(parseRelayFrame({ t: "join", v: 1, entry: "x" }).ok).toBe(false);
+    expect(parseRelayFrame({ t: "join", v: 1 }).ok).toBe(false);
   });
 
   it("has no unbind frame, and bounds the list and the envelope's list head", () => {
     expect(parseRelayFrame({ t: "unbind", v: 1, deviceId: newDeviceId() }).ok).toBe(false);
-    expect(parseRelayFrame({ t: "list", v: 1, chain: new Array(513).fill({}) }).ok).toBe(false);
+    expect(parseRelayFrame({ t: "list", v: 1, chain: new Array(769).fill({}) }).ok).toBe(false);
     expect(parseRelayFrame({ ...envelope(), head: "AB".repeat(32) }).ok).toBe(false);
     expect(parseRelayFrame({ ...envelope(), len: 0 }).ok).toBe(false);
     const { head: _h, ...noHead } = envelope();
@@ -63,16 +80,15 @@ describe("RelayFrame", () => {
     expect(parseRelayFrame({ ...envelope(), v: 0 }).ok).toBe(false);
   });
 
-  it("takes an optional client and feature list in hello, and a minimum version in errors", () => {
-    // A hello as 0.2.0-rc.16 sends it: no client, no features.
+  it("takes an optional client in hello, and a minimum version in errors", () => {
+    // A hello as 0.2.0-rc.16 sends it: no client.
     const old = parseRelayFrame(hello());
     expect(old.ok && old.value.t === "hello" && old.value.client).toBe(undefined);
     const client = { name: "conveno-cli", version: "0.2.0" };
-    expect(parseRelayFrame({ ...hello(), client, features: ["x"] }).ok).toBe(true);
+    expect(parseRelayFrame({ ...hello(), client }).ok).toBe(true);
     expect(parseRelayFrame({ ...hello(), client: { name: "conveno-cli", version: "" } }).ok).toBe(
       false,
     );
-    expect(parseRelayFrame({ ...hello(), features: new Array(33).fill("x") }).ok).toBe(false);
     const e = { t: "error", code: "upgrade_required", message: "update", minVersion: "0.3.0" };
     const r = parseRelayFrame(e);
     expect(r.ok && r.value.t === "error" && r.value.minVersion).toBe("0.3.0");

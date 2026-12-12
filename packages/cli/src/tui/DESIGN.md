@@ -73,7 +73,7 @@ message moves between two of them a dot travels along the wire between them.
 - Menus, sub-screens, help and questions are dialogs over the page (`DialogProvider`), never a
   replacement for it. Esc or a click outside closes the top one. Yes/no questions are a
   `DialogConfirm`, with the safe answer as the default for anything that removes something; a
-  line of text to type (a message, a new name, a pairing code) is a `DialogPrompt`: a box, then
+  line of text to type (a message, a new name) is a `DialogPrompt`: a box, then
   Cancel and the action ("Send", "Rename", "Link") as buttons, enter submits, esc cancels, ctrl+c
   clears the text first. A wrong entry shows its reason under the box and the dialog stays open.
   The focus starts in the box. `↓` or tab moves it to the buttons (on the action), `←→` move
@@ -349,9 +349,13 @@ One screen, laid out by breakpoint with the kit (see `kit/index.ts`), using the 
   match say to press it on the other computer). This computer alone reads "not linked yet", not
   "offline". When the lists do not match, `f` walks through it: what
   happened, then "Use the other list" (type the list code another computer shows) or "Start over on
-  this computer" (a yes/no dialog, Keep it the default); after a start over, Join with a code is
-  offered first. Adding or joining one: the code this computer shows, and a `DialogPrompt` over the screen for
-  the code the other one shows; esc there stops pairing and nothing gets linked. Signed out: a
+  this computer" (a yes/no dialog, Keep it the default); after a start over, Link this computer is
+  offered first. A computer in the list sees "Add a computer" (a hint only: the new computer does
+  the asking), "Web approval" (`w`) and a row for each new computer that wants to link (`c`
+  checks it). A computer not in the list sees "Link this computer" (`l`): it asks, then both
+  computers show one 8-digit number and the person says yes on each, No in front; esc there
+  stops and nothing gets linked. A new computer's request opens as a dialog over any screen
+  (`LinkPrompt` in Home): Not me in front, keys ignored for 800 ms, esc puts it off. Signed out: a
   short prompt with "Sign in". The free plan links 2 computers: a third one is turned away, and the
   list offers "Start 14-day trial" (or "Subscribe" after a plan ended) next to the note.
 - Account: signing out asks first in a yes/no dialog, "Stay signed in" the default.

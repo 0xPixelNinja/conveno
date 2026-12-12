@@ -3,6 +3,7 @@ import {
   appendRevoke,
   type ChainEntry,
   chainHead,
+  createChain,
   type DevicePublic,
   forkPoint,
   generateIdentity,
@@ -19,7 +20,9 @@ import {
 } from "@conveno/protocol";
 import type { RelayHub } from "./hub.js";
 import { disconnect, evaluate } from "./hub-link.js";
+import { linkingActive } from "./hub-pairing.js";
 import { publishTo } from "./hub-sessions.js";
+import { heldChange, noteWebAdds, onWebJoined } from "./hub-web.js";
 import { saveNewIdentity } from "./state.js";
 
 export interface PendingList {
@@ -47,8 +50,10 @@ export function loadChain(hub: RelayHub, chain: ChainEntry[] | undefined): void 
 }
 
 export function setChain(hub: RelayHub, chain: ChainEntry[]): void {
+  const before = hub.chainState;
   hub.state.setChain(chain);
   loadChain(hub, chain);
+  noteWebAdds(hub, before);
   for (const id of [...hub.remote.keys()]) if (!member(hub, id)) hub.remote.delete(id);
 }
 
@@ -63,11 +68,6 @@ export function member(hub: RelayHub, deviceId: string): DevicePublic | undefine
 
 export function isRevoked(hub: RelayHub): boolean {
   return hub.relayRevoked || (hub.chainState?.revoked.has(hub.identity.deviceId) ?? false);
-}
-
-export function paired(hub: RelayHub): boolean {
-  const s = hub.chainState;
-  return !!s && s.members.has(hub.identity.deviceId) && s.members.size > 1;
 }
 
 export function setConflict(
@@ -96,6 +96,7 @@ export function onRelayList(
   hub: RelayHub,
   raw: unknown[],
   headOnly?: { head: string; length: number },
+  online?: number,
 ): void {
   let relay: ChainEntry[] | undefined;
   if (raw.length > 0) {
@@ -108,6 +109,8 @@ export function onRelayList(
   }
   hub.relayChain = relay;
   hub.relayHead = relay ? chainHead(relay) : headOnly;
+  hub.relayOnline = online;
+  if (relay) onWebJoined(hub, relay);
   if (!relay && headOnly && hub.chain && !hub.conflict) {
     setConflict(
       hub,
@@ -133,7 +136,9 @@ export function onRelayList(
           : "The relay holds no device list, but this device has one.",
       );
     } else if (relay.length > hub.chain.length) {
-      setChain(hub, relay);
+      const held = heldChange(hub, relay);
+      if (held) setConflict(hub, "not_prefix", held);
+      else setChain(hub, relay);
     }
   }
   if (isRevoked(hub)) {
@@ -143,6 +148,19 @@ export function onRelayList(
   const first = !hub.listReceived;
   hub.listReceived = true;
   if (first) for (const d of hub.online) greet(hub, d);
+  if (first && !relay && !headOnly && !hub.chain && !hub.conflict) void createList(hub);
+}
+
+/**
+ * The relay holds no list: this is the account's first computer, so it starts the list. If two
+ * computers race, the relay keeps the first and this one stays a new computer.
+ */
+async function createList(hub: RelayHub): Promise<void> {
+  try {
+    await publishList(hub, createChain(hub.identity, hub.record(), hub.ms()));
+  } catch (e) {
+    hub.o.host.log.note(`relay: another computer started the list first (${(e as Error).message})`);
+  }
 }
 
 /**
@@ -196,8 +214,8 @@ export function accept(hub: RelayHub, p: IpcParams<"devices.accept">): IpcResult
     throw new ConvenoError(
       RpcErrorCode.NotFound,
       hub.relayHead
-        ? 'The relay\'s device list does not include this device. Run "conveno devices reset", then pair it again.'
-        : 'The relay holds no device list (the devices were reset). Run "conveno devices reset", then pair again.',
+        ? 'The relay\'s device list does not include this device. Run "conveno devices reset", then link it again.'
+        : 'The relay holds no device list (the devices were reset). Run "conveno devices reset", then link again.',
       hub.relayHead ? "device_not_in_list" : "list_reset",
     );
   }
@@ -273,8 +291,8 @@ export async function revoke(
 
 /**
  * Forget this device's copy of the list after the owner reset the account's devices, when the
- * relay's list no longer includes it, or after it was revoked. The device is then unpaired and
- * can pair again.
+ * relay's list no longer includes it, or after it was revoked. The device is then not in a list and
+ * can link again.
  *
  * A revoked id stays revoked for good, and an id that is an active member of the relay's list
  * cannot be paired in again either, so unless the relay's list is known to leave this id out the
@@ -292,10 +310,11 @@ export function reset(hub: RelayHub): IpcResult<"devices.reset"> {
   // not a member) or no list at all (the devices were reset) knows its id is free there.
   const idFree =
     !isRevoked(hub) && hub.linkReady && hub.listReceived && hub.relayChain === undefined;
-  if (hub.pairing && hub.pairing.state !== "done" && hub.pairing.state !== "failed") {
-    hub.pairing.state = "failed";
-    hub.pairing.resend = undefined;
+  if (linkingActive(hub.linking)) {
+    hub.linking.state = "failed";
+    hub.linking.resend = undefined;
   }
+  hub.inbox.clear();
   hub.conflict = undefined;
   hub.state.setConflict(undefined);
   hub.state.setChain(undefined);

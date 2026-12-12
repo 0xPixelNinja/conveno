@@ -19,6 +19,7 @@ import type { Ctx } from "./ctx.js";
 import { stopDaemonIfRunning } from "./daemon.js";
 import { cmd, columns, fail, plainError, plural, seconds, tilde } from "./fmt.js";
 import { collectPlans, confirmAndApply, detectAll, reportFailures, staleFailure } from "./init.js";
+import { disableLoginStart } from "./login-start.js";
 import { settingsFile } from "./tools.js";
 
 const NOTE: Record<EntryAction, string> = {
@@ -64,6 +65,7 @@ async function stopDaemonOnUninstall(ctx: Ctx, track: Track): Promise<number> {
   } catch {
     // The daemon is still stopped; an open window may start it again.
   }
+  await disableLoginStart(ctx);
   return stopDaemonIfRunning(ctx, () => ctx.out("Stopping Conveno's background service...\n"));
 }
 

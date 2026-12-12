@@ -10,6 +10,7 @@ import type {
   Usage,
 } from "@conveno/core";
 import type { CliKind } from "@conveno/protocol";
+import type { InstallDeps } from "./installers.js";
 
 /** Everything a command touches outside its own arguments. Tests build one with fakes. */
 export interface Ctx {
@@ -74,6 +75,8 @@ export interface Ctx {
   runMcp(opts: { cli: CliKind; daemonEntry?: string }): Promise<void>;
   /** Run a hook within this many ms or give up. */
   hookTimeoutMs: number;
+  /** For tests: the installer, the script's path and the fetch that `conveno update` and the u key use. */
+  updater?: { install: InstallDeps; scriptPath: string | undefined; fetch?: typeof fetch };
   /** Anonymous usage data. Undefined (tests): nothing is sent. */
   usage?: Usage;
 }

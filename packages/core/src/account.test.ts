@@ -6,6 +6,7 @@ import {
   AccountError,
   type AccountTokens,
   APP_URL,
+  approveOrigin,
   appUrl,
   bindAccountDevice,
   clearAccountTokens,
@@ -563,6 +564,15 @@ describe("the account server a login came from", () => {
     expect(relayUrl({})).toBe("wss://relay.conveno.dev/v1/connect");
     expect(relayUrl({ CONVENO_RELAY_URL: "wss://relay.example.org/v1/connect" })).toBe(
       "wss://relay.example.org/v1/connect",
+    );
+  });
+});
+
+describe("approveOrigin", () => {
+  it("is the hosted page unless the daemon's own env says another", () => {
+    expect(approveOrigin({})).toBe("https://approve.conveno.dev");
+    expect(approveOrigin({ CONVENO_APPROVE_ORIGIN: "https://approve.example.org/" })).toBe(
+      "https://approve.example.org",
     );
   });
 });
