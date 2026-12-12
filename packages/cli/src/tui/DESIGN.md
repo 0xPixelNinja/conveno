@@ -18,10 +18,9 @@ who has never heard of MCP, hooks, daemons or config files.
 - `conveno --help` groups the commands: the app, everyday commands, then "For scripts and technical users" (rename, spawn, stop, devices, relay, doctor, login, logout, account, daemon). `init`, `mcp`, `hook` and the rest are left out.
 - Everyday commands: `conveno`, `conveno setup`, `conveno status`,
   `conveno send <to> <text>`, `conveno uninstall`, plus `--help` and `--version`.
-  Everything else stays as a hidden command (agents, hooks, tests and support use them):
-  `init` (alias of `setup --yes`), `doctor`, `rename`, `spawn`, `stop`, `devices`, `relay`,
-  `login`, `logout`, `account`, `daemon`, `mcp`, `hook`, `watch`, `agy-relay`, `acp-host`,
-  `spawn-run`.
+  The technical group above is in the help. Not in the help (agents, hooks, tests and support use
+  them): `init` (alias of `setup --yes`), `mcp`, `hook`, `watch`, `grok-wake`, `agy-relay`,
+  `acp-host`, `spawn-run`.
 - `conveno setup --yes --cli <list> [--accept <ids>] [--install]` is the scripted
   setup, with installing missing CLIs. Without
   `--cli` it uses the saved choice (see "The choice of tools"); with none saved it asks for
@@ -332,11 +331,11 @@ One screen, laid out by breakpoint with the kit (see `kit/index.ts`), using the 
 - Update Conveno (`u`, or the menu): once a day, in the background, the app asks npm for the newest
   `@conveno/cli` (`update.ts`: one plain GET, cached in the data folder, 4 s timeout, silent on every
   error; off with `CONVENO_NO_UPDATE_CHECK=1` or `updateCheck: false` in the settings). A newer one
-  shows the status line notice and the `u` key. `u` installs it with the package manager that
-  installed Conveno (npm, pnpm, yarn or bun, read from where the script lives), with progress and a
-  plain result: "Conveno 0.2.2 is installed. Close Conveno and open it again to use it." The
-  background service is replaced by the new one the next time Conveno opens
-  (`replaceStaleDaemon`). When the install method is unknown (npx, a project folder), the dialog
+  shows the status line notice and the `u` key. `u` installs exactly the announced version
+  with the package manager that installed Conveno (npm, pnpm, yarn or bun, read from where the
+  script lives), with progress. It keeps the background service stopped during the install, then
+  starts it from the new files and checks that it runs that version. The result is plain: "Conveno
+  0.2.2 is installed. Close Conveno and open it again to use it." When the install method is unknown (npx, a project folder), the dialog
   shows the one command to run. Without a known update, `u` asks npm right then, even when the daily
   check is off.
 - Your tools (`c`, the screen that was called Check setup): what `conveno doctor` finds, in plain words, grouped as Conveno, one group per

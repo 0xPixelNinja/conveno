@@ -1,6 +1,6 @@
 # @conveno/mcp
 
-stdio MCP server that lets an AI coding session talk to other sessions on the same machine. It
+stdio MCP server that lets an AI coding session talk to other sessions on this computer and on the person's linked computers. It
 connects to the daemon through `@conveno/client`. The session registers when the MCP
 handshake completes, sends a heartbeat every 15 s, and unregisters when the server closes.
 
@@ -12,7 +12,7 @@ The initialize result carries an `instructions` string (`SERVER_INSTRUCTIONS`). 
 
 - `whoami`: this session's id, name, CLI, repo, device, and who started it if it is a helper
 - `list_sessions`: other online sessions, filtered by repo and CLI. Helpers show who started them, and a session on another computer that waits for you shows `waiting for you`
-- `send`: text to a session by name, id, `computer:name` or a tool's name, with an optional `urgent` flag. It wakes the session; the other session replies with its own `send`
+- `send`: text to a session by name, id, `computer:name` or a tool's name, with an optional `urgent` flag. It wakes the session; the other session replies with its own `send`. A session cannot send to itself.
 - `inbox`: read messages (unread only by default) and mark them read
 - `ack`: acknowledge handled message ids
 - `rename`: change this session's name

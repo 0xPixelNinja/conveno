@@ -1,6 +1,6 @@
 # @conveno/adapter-grok
 
-Conveno adapter for Grok, xAI's official `grok-build` CLI (binary `grok`, Apache-2.0, https://github.com/xai-org/grok-build). It is not the community `grok-cli`. Exports `grokAdapter` (also the default export), an `Adapter` from `@conveno/core`. Delivery tier: `inbox`; in auto mode also end of turn.
+Conveno adapter for Grok, xAI's official `grok-build` CLI (binary `grok`, Apache-2.0, https://github.com/xai-org/grok-build). It is not the community `grok-cli`. Exports `grokAdapter` (also the default export), an `Adapter` from `@conveno/core`. Delivery tier: `inbox`; in auto mode also end of turn; `live` (idle wake) while the window's listener (Grok 2) or watcher (Grok 1) runs.
 
 ## What it configures
 
@@ -8,7 +8,7 @@ Conveno adapter for Grok, xAI's official `grok-build` CLI (binary `grok`, Apache
 | --- | --- | --- |
 | MCP server | `$GROK_HOME/config.toml`, default `~/.grok/config.toml` (`%USERPROFILE%\.grok\config.toml` on Windows) | `[mcp_servers.conveno]` with `command` and `args` (`[..., "mcp", "--cli", "grok"]`) |
 | Permission rules | same file | `[[permission.rules]]` allowing `tool = "mcp"`, `pattern = "conveno__*"`, and `tool = "bash"` for `<conveno> watch *` (Monitor is checked as a Bash command) |
-| Hooks | `$GROK_HOME/hooks/conveno.json` | Six hooks, each running `<conveno command> hook grok <Event>` with `timeout` 5: `Stop`, `PostToolUse`, `UserPromptSubmit`, `StopFailure`, `StopCancelled`, and `Notification` with matcher `idle_prompt` |
+| Hooks | `$GROK_HOME/hooks/conveno.json` | Nine hooks, each running `<conveno command> hook grok <Event>` with `timeout` 5: `Stop`, `PostToolUse`, `UserPromptSubmit`, `StopFailure`, `StopCancelled`, `SessionStart`, `SessionEnd`, `Notification` with matcher `idle_prompt|permission_prompt|elicitation_dialog`, and `PreToolUse` with matcher `ask_user_question` |
 | Wake instructions | `$GROK_HOME/rules/conveno.md` | Rules Grok loads for every project. On Grok 1 and before 2.0.15 they tell the agent to start the watcher; from Grok 2.0.15 they say Conveno wakes the session itself and keep the watcher steps for the one message that asks for them |
 
 - Three changes: the config file is `component: "mcp"`; the hook file and the rules file are `component: "hooks"`.
@@ -31,11 +31,11 @@ Conveno adapter for Grok, xAI's official `grok-build` CLI (binary `grok`, Apache
 
 **End of turn.** `Stop` runs when the agent is about to finish. Stdin is camelCase JSON: `reason` (`end_turn`, or `channel_closed` and `shutdown` for an extra observe-only fire at session end), `stopHookActive`, `backgroundTasks`, `subagentType` in a subagent, and more. With messages waiting after a genuine turn end, the hook prints `{"hookSpecificOutput":{"hookEventName":"Stop","additionalContext":"<text>"}}`, which keeps the agent working and shows as hook feedback, not as an error. The daemon's auto-mode limit bounds the chain; Grok overrides the gate after 8 continuations in a turn. The session-end fire only records. Text over 10,000 characters is clipped, and any hook failure fails open.
 
-**Idle wake on Grok 2 (2.0.15 and later): the window listener.** Each Grok 2 window runs its own agent host on a Unix socket, a named pipe on Windows, only its user can open. Its `agent.v1.AgentHostService/SendMessage` (Connect, JSON over HTTP/2) starts a turn in a session, also in a window the person has not typed in yet; the host queues it behind a running turn. `$GROK_HOME/agent-host/session-leases/<conversation id>.lock` names the window's pid (line 1) and the socket (line 2). On Windows line 2 is a file (`agent-host\daemon-<pid>.sock`) whose text is `<pipe name> <pid>`; the listener connects to `\\.\pipe\<pipe name>` (checked live on 2.0.15). The `SessionStart` hook (about 1 s after the window opens, before any prompt) starts `conveno grok-wake <conversation id>` in the background through the hook runner's `startBackground`; the first window after boot starts it before the daemon is up (`hookWithoutDaemon`), and the listener waits for the daemon. `packages/adapters/grok/src/agent-host.ts` holds the lease reader, `sendMessage` and `sessionStatus` (`ListSessions`); `packages/cli/src/grok-wake.ts` is the listener.
+**Idle wake on Grok 2 (2.0.15 and later): the window listener.** Each Grok 2 window runs its own agent host on a Unix socket, a named pipe on Windows, only its user can open. Its `agent.v1.AgentHostService/SendMessage` (Connect, JSON over HTTP/2) starts a turn in a session; the host queues it behind a running turn. `$GROK_HOME/agent-host/session-leases/<conversation id>.lock` names the window's pid (line 1) and the socket (line 2). On Windows line 2 is a file (`agent-host\daemon-<pid>.sock`) whose text is `<pipe name> <pid>`; the listener connects to `\\.\pipe\<pipe name>` (checked live on 2.0.15). The `SessionStart` hook (about 1 s after the window opens, before any prompt) starts `conveno grok-wake <conversation id>` in the background through the hook runner's `startBackground`. On Windows that starts it through WMI (`Win32_Process.Create`, `startViaWmi` in `@conveno/client`): Grok runs each hook in a job object and ends the job with the hook, which killed a plain detached child a few seconds after the window opened. A plain detached start is the fallback. The first window after boot starts it before the daemon is up (`hookWithoutDaemon`), and the listener waits for the daemon. `packages/adapters/grok/src/agent-host.ts` holds the lease reader, `sendMessage` and `sessionStatus` (`ListSessions`); `packages/cli/src/grok-wake.ts` is the listener.
 - **What it does.** It runs the shared waker (`turn.wake`) for the window's Conveno session and sends each batch with `SendMessage`, the same framed text the other tools get. A fresh window's session is registered after `SessionStart` ran, so the listener binds the conversation itself (the one session under the window's pid, with no conversation yet). While it listens the daemon reports the tier as `live`, so the `Stop` hook asks for no watcher.
 - **The model.** Each message carries the session's `requestedModel` and `modelId`, read from `ListSessions` just before the send. Without them the host runs the turn on its own start model, not the session's, and the turn can end `FAILED` before any output (seen live on 2.0.15). A session with no model in its row gets the message without one. No caller id is sent: the host would make that id the session's client, and it has no sign-in for it. `deliveredAs` is `QUEUE` also when the turn starts at once.
 - **Busy and idle.** A turn started this way fires no `UserPromptSubmit` and no `Stop` (checked live on 2.0.15), so after each send the listener polls `ListSessions` (1 s) and calls `turn.end` without continuing once the host says idle. A status that is not idle (running, waiting for the person) counts as busy.
-- **Before the first prompt.** The turn runs at once. In the default full-screen view Grok keeps the welcome screen until the person presses a key (its pager reveals the pre-created session only on a keystroke), so the work shows when they touch the window. In `--minimal` it shows live. Conveno does not change Grok's screen settings.
+- **Before the first prompt.** A window that has not run a turn yet is not woken: its session has no model, and a woken turn there fails with "Model unavailable". Messages wait in the inbox until the first prompt typed in the window; after that the listener wakes it.
 - **Gates.** Version 2.0.15 or later (`agentHostSupported`, read with `grok --version`; an unreadable version goes on and the status probe decides), a lease that names a Unix socket or a Windows pipe, an interactive run (`GROK_AGENT_HOST_RUN_KIND`), and a host that answers `ListSessions` for the conversation. Anything else ends the listener, and the watcher below serves the window: the `Stop` hook asks for it as before. Three failed sends in a row end it too. A send with no answer in time is reported `unknown` and never sent twice.
 - **One listener per window.** A marker file `<data dir>/grok-wake/<conversation id>` holds the listener's pid; a second start for the same conversation exits. The listener ends when the window's process (lease line 1) ends, and when the daemon calls it superseded (`/new`, a resume: the new conversation starts its own at its own `SessionStart`). It logs one line per start and stop, never message text, to `<data dir>/logs/grok-wake.log`. `conveno uninstall` removes the markers.
 - **Risk.** The agent host service is Grok's internal API. The version gate and the fallback keep a change there from costing delivery; the socket gives full control of the session to any process of the same user, so Conveno sends only messages the daemon handed this session.
@@ -49,7 +49,7 @@ Conveno adapter for Grok, xAI's official `grok-build` CLI (binary `grok`, Apache
 
 ## Busy and idle
 
-Grok's hooks guide lists five registrations for a complete busy and idle indicator (10-hooks.md, "A complete busy and idle indicator"). Conveno installs them:
+Grok's hooks guide lists five registrations for a complete busy and idle indicator (10-hooks.md, "A complete busy and idle indicator"). Conveno installs them, and four more:
 
 | Hook | What Conveno does |
 | --- | --- |
@@ -58,6 +58,10 @@ Grok's hooks guide lists five registrations for a complete busy and idle indicat
 | `StopFailure` | `turn.end` without continuing: a failed turn does not leave the session busy |
 | `StopCancelled` | the same, after Ctrl+C, a declined tool call, or `max_turns` |
 | `Notification` (matcher `idle_prompt`) | the backstop: fires after any turn end, interrupted or failed ones too, and again once the session has settled |
+| `SessionStart` | moves the window's session to the conversation and starts the listener |
+| `SessionEnd` | clears a turn that never reported its end |
+| `Notification` (matcher `permission_prompt`, `elicitation_dialog`) | sets the `grok-permission` or `grok-question` need: the session is waiting for you |
+| `PreToolUse` (matcher `ask_user_question`) | sets the `grok-question` need before Grok asks the person a question |
 
 Events from a subagent (`subagentType` set) are skipped. The guide also says to track `promptId`, because a cancelled turn's report can arrive after the next prompt starts. Conveno does not: a late idle report can mark a busy session idle until its next tool result or turn end corrects it.
 
@@ -67,7 +71,7 @@ Events from a subagent (`subagentType` set) are skipped. The guide also says to 
 - Configuration: `05-configuration.md`, `26-config-reference.md` (`$GROK_HOME`, `[mcp_servers.<name>]`, `[permission]`)
 - Permissions: `22-permissions-and-safety.md`; rules: `12-project-rules.md`; background tasks and monitors: `20-background-tasks.md`
 - Source: `xai-grok-tools` `monitor/{tool,event,types}.rs`, `xai-grok-hooks` (`discovery.rs`, `runner/command.rs`), `xai-grok-config/src/shell.rs`
-- Not verified live: a turn needs a sign-in, so payloads and the monitor wake are from the docs and source only.
+- The agent-host listener was checked live on Grok 2.0.15 (Linux and Windows). The Grok 1 monitor watcher is from the docs and source only.
 
 ## ACP helper
 

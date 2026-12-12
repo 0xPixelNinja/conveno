@@ -1,6 +1,6 @@
 # Real-CLI check
 
-Runs Conveno against the real Claude Code, OpenCode, Codex, Antigravity (`agy`) and Grok Build on your machine, for the ones that are installed and signed in. The CI tests use fake CLIs; this is the only check that uses the real ones.
+Runs Conveno against the real Claude Code, OpenCode, Codex, Antigravity (`agy`) and Grok Build on your computer, for the ones that are installed and signed in. The CI tests use fake CLIs; this is the only check that uses the real ones.
 
 It runs on your real home directory because the real CLIs need your logins. It changes CLI config only through `conveno init`, prints the plan first, and does not apply anything without approval.
 
@@ -13,7 +13,7 @@ node packages/e2e/real-cli/run.mjs --approve-init  # no terminal: you have appro
 
 Options: `--conveno <cmd or script>` (a `.js` or `.mjs` path runs through the current Node, so no `.cmd` shim is needed), `--clis claude,opencode,codex,antigravity,grok` (`agy` also works for `antigravity`), `--steps`, `--skip`, `--no-auto`, `--keep-installed`, `--manual`, `--data-dir`, `--report <file>`, `--timeout <sec>` (per agent run), `--step-timeout <sec>` (cap for a whole step), `--print-manual`.
 
-`--steps` and `--skip` take a comma list and choose among the pair and wake steps; setup (`prereq`, `init`, `doctor`, `daemon`, `hook-smoke`) and the cleanup (`uninstall`) always run. An entry is a step id (`pair-grok-claude`), a group (`pair`, `auto`) or a CLI name (`grok` is its pair and auto steps; `agy` also works). On a small machine, run a few steps at a time: `--steps pair-grok-claude,pair-antigravity-claude`. The steps run one after another, and every agent process tree (the CLI, its `conveno mcp` servers, its shells) is ended when its step ends, with `taskkill /T` on Windows and a process group elsewhere.
+`--steps` and `--skip` take a comma list and choose among the pair and wake steps; setup (`prereq`, `init`, `doctor`, `daemon`, `hook-smoke`) and the cleanup (`uninstall`) always run. An entry is a step id (`pair-grok-claude`), a group (`pair`, `auto`) or a CLI name (`grok` is its pair and auto steps; `agy` also works). On a small computer, run a few steps at a time: `--steps pair-grok-claude,pair-antigravity-claude`. The steps run one after another, and every agent process tree (the CLI, its `conveno mcp` servers, its shells) is ended when its step ends, with `taskkill /T` on Windows and a process group elsewhere.
 
 Without a terminal and without `--approve-init` the script prints the plan, writes the report and exits with code 2. A script or agent that runs it for someone else should show them that plan, then re-run with `--approve-init` once they agree.
 
@@ -32,7 +32,7 @@ Without a terminal and without `--approve-init` the script prints the plan, writ
 | `prereq` | Checks Node, `conveno --version`, which CLIs are installed and (for Claude Code and Codex) signed in, and which optional parts this conveno build has (`doctor --cli`). |
 | plan | Prints the plan and the exact config changes (`conveno init --dry-run` when this build has it, otherwise tells you `conveno init` shows the diff). Asks for approval. |
 | `init` | `conveno init --yes --cli <detected>`. Conveno backs up each file it edits. |
-| `doctor` | `conveno doctor --cli <targets>` has a row for every target CLI and exits 0. Only the CLIs under test count: another CLI on the machine may have outdated hooks or a broken config, and that is not what this run checks. A conveno build without `doctor --cli` is run unscoped and judged by the rows of the targets only. |
+| `doctor` | `conveno doctor --cli <targets>` has a row for every target CLI and exits 0. Only the CLIs under test count: another CLI on the computer may have outdated hooks or a broken config, and that is not what this run checks. A conveno build without `doctor --cli` is run unscoped and judged by the rows of the targets only. |
 | `daemon` | `conveno daemon start`, then `status`. |
 | `hook-smoke` | `conveno hook claude UserPromptSubmit` prints nothing and exits 0 when no session owns the calling pid. |
 | `pair-claude-claude` | Two `claude -p` processes in temporary git repos. The receiver calls `whoami` and polls `inbox` (with `sleep 5` between polls). When it shows in `conveno status`, the sender calls `whoami`, `list_sessions` and `send`. |
@@ -58,7 +58,7 @@ The script does not read any CLI config or credential file. The one file of Conv
 
 A `finally` block cannot run after SIGKILL (a low-memory reaper can send it), so the uninstall step is skipped and Conveno stays installed. To catch this, the script writes `real-cli-run.json` in Conveno's data directory before `conveno init` and removes it after `conveno uninstall` succeeds. It writes none with `--keep-installed`.
 
-At the start of a run, if that file exists, the script shows it (start time, pid, CLIs, nonce) and runs `conveno forget` for that run's sessions, `conveno daemon stop` and `conveno uninstall --yes` before anything else. That edits your config, so the approval rules are the same as for init: it asks in a terminal, and without one it changes nothing and exits with code 2 unless `--approve-init` is given. If the cleanup fails, the file stays and the next run tries again. Delete the file by hand only if you have already removed Conveno yourself.
+At the start of a run, if that file exists, the script shows it (start time, pid, CLIs, nonce) and runs `conveno daemon stop` and `conveno uninstall --yes`, and puts back Conveno's `settings.json`, before anything else. That edits your config, so the approval rules are the same as for init: it asks in a terminal, and without one it changes nothing and exits with code 2 unless `--approve-init` is given. If the cleanup fails, the file stays and the next run tries again. Delete the file by hand only if you have already removed Conveno yourself.
 
 ## Report
 
@@ -80,7 +80,7 @@ This is the one place hook delivery to the next turn can be seen, because it nee
 4. Expected: Terminal 2 knows the message text after step 2 without having called `inbox`; the `inbox` output starts with `[conveno] Message from <terminal 1 name> (claude)` and says it is "not from the user".
 5. Press Enter in the script. It checks the database for the nonce and records the mailbox states.
 
-For OpenCode, replace `claude` with `opencode`. OpenCode has no hook delivery yet, so only `inbox` applies.
+For OpenCode, replace `claude` with `opencode`. OpenCode has no next-turn delivery; its plugin wakes an idle session in auto mode, so check the message arrives without an `inbox` call.
 
 ## Idle wake (`wake.mjs`)
 

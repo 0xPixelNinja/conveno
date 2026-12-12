@@ -18,7 +18,7 @@ The daemon routes messages and keeps the session list; it has no third-party pro
 
 ## The ACP library
 
-`@agentclientprotocol/sdk` 2.12.0, the official TypeScript library of the ACP project (Apache-2.0, https://github.com/agentclientprotocol/typescript-sdk), stable ACP v1 entry point. It depends only on `zod` (a peer, already a Conveno dependency); `@modelcontextprotocol/server` is an optional peer that Conveno does not install. The npm tarball is about 720 KB, 5.3 MB unpacked, most of it the v2 preview and source maps. The CLI loads it only for `acp-host` and `stop`, so hooks and the MCP server start as before. The host code adds about 22 KB to the CLI bundle.
+`@agentclientprotocol/sdk` 2.13.0, the official TypeScript library of the ACP project (Apache-2.0, https://github.com/agentclientprotocol/typescript-sdk), stable ACP v1 entry point. It depends only on `zod` (a peer, already a Conveno dependency); `@modelcontextprotocol/server` is an optional peer that Conveno does not install. The CLI loads it only for `acp-host` and `stop`, so hooks and the MCP server start as before. The host code adds about 22 KB to the CLI bundle.
 
 ## Tests
 

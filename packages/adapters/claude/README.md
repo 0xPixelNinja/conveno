@@ -19,10 +19,12 @@ Conveno adapter for Claude Code. Exports `claudeAdapter` (named and default), an
    | `PermissionDenied` | `<conveno> hook claude PermissionDenied` (`timeout: 5`): ends the call's "needs you" |
    | `Notification` | `<conveno> hook claude Notification` (`timeout: 5`), matcher `permission_prompt\|elicitation_dialog` |
    | `Stop` | `<conveno> hook claude Stop` (`timeout: 5`), then the listener |
+   | `Interrupt` | `<conveno> hook claude Interrupt` (`timeout: 5`), then the listener: a turn the person stopped ends as interrupted (Claude Code 2.1.335 and newer; older versions skip it with a warning) |
    | `StopFailure` | `<conveno> hook claude StopFailure` (`timeout: 5`), then the listener: a turn that ended on an API error (rate limit, sign-in, server error) reports as failed, with the error text |
    | `SessionEnd` | `<conveno> hook claude SessionEnd` (`timeout: 5`): ends the turn (the session is idle) without delivering anything, so a turn cut short by Esc or `/clear` does not leave the session busy |
 
    Every handler is in exec form: `{ "type": "command", "command": "conveno", "args": ["hook", "claude", "Stop"], "timeout": 5 }`. The listener is `{ "type": "command", "command": "conveno", "args": ["hook", "claude", "Listen"], "asyncRewake": true, "timeout": 1728000 }` (20 days). Each handler sits in its own matcher group, without a matcher except on `Notification`.
+3. `"mcp__conveno"` in `permissions.allow` of `~/.claude/settings.json`, so Claude Code calls Conveno's tools without asking.
 
 
 Existing keys, servers and hooks are left alone. Indentation and trailing newline of the existing file are kept. Planning again after an install returns no changes. A stale conveno path from an earlier install is replaced, not duplicated. Uninstall removes only the `conveno` server and hook handlers whose `args` (or, for the shell form older versions wrote, whose command) end in `hook claude` and one of the events above or `Listen`. An event that was in the file (empty) before the install is left as it was. A shell-form install shows as `needs update` and `conveno init` replaces it. An install from 0.1.x (no `Stop` hook, no listener) shows as `needs update` in `conveno doctor` until `conveno init` runs again.
@@ -79,7 +81,7 @@ Claude Code frames such a message as one from another session ("not typed by you
 | End of turn | `Stop` returns `hookSpecificOutput.additionalContext` with the messages | auto mode |
 | Idle wake | the MCP server posts to Claude Code's inbox; without it, the `Listen` hook (`asyncRewake`) exits 2 with the messages on stderr | auto mode |
 
-The listener is armed on `SessionStart` and on every `Stop`, so each turn re-arms it and the newest replaces the one before (`turn.wake` with a fresh listener id). One listener runs per open session: a Node process that waits on the daemon's event subscription. After Esc interrupts a turn Claude Code runs no `Stop` hook, so the session counts as busy until the next prompt and is not woken in the meantime.
+The listener is armed on `SessionStart` and on every `Stop`, so each turn re-arms it and the newest replaces the one before (`turn.wake` with a fresh listener id). One listener runs per open session: a Node process that waits on the daemon's event subscription. After Esc, Claude Code 2.1.335 and newer run the `Interrupt` hook, which ends the turn and arms the listener. Older versions run no hook, so the session counts as busy until the next prompt.
 
 Checked in a running Claude Code 2.1.337 on Linux (bypass and default modes): inbox wake, a hidden `hold` falling back to the hook listener, which then woke the session, and every "needs you" path above. On Windows (2.1.336) the MCP server's inbox variables and an authenticated post waking a session were checked; a post without the key was dropped. The end-of-turn continuation was tested with the real daemon, the real `conveno hook` binary and fake host processes, not inside Claude Code itself. Exec form, the `PostToolUse` delivery, the `Stop` `additionalContext` output, the session-id lookup and the listener's reconnect are checked against the docs and the 2.1.332 bundle, and tested with a fake daemon client only.
 
@@ -104,7 +106,7 @@ The docs do not show the exact user-scope layout of `~/.claude.json`. The `mcpSe
 
 ## Hook commands on Windows
 
-Hooks use exec form (`args`): Claude Code spawns `command` directly with `args` as the argument vector, with no shell on any platform, so Git Bash, PowerShell and `sh` make no difference and nothing needs quoting (https://code.claude.com/docs/en/hooks, "Exec form and shell form"). `args` came in Claude Code 2.1.139 (changelog: "Added hook `args: string[]` field (exec form)"), the `minimum` in `compat.json`, so the shell form is not kept for older versions, and doctor warns about them. Windows paths stay native. On Windows exec form needs a real executable, not the `conveno.cmd` shim npm installs, so when the command is a bare `conveno` the adapter writes `"command": "node"` with conveno's script as the first argument, the `node` plus script pattern the docs give for npm tools; a node plus script command from the CLI is written as it is.
+Hooks use exec form (`args`): Claude Code spawns `command` directly with `args` as the argument vector, with no shell on any platform, so Git Bash, PowerShell and `sh` make no difference and nothing needs quoting (https://code.claude.com/docs/en/hooks, "Exec form and shell form"). `args` came in Claude Code 2.1.139 (changelog: "Added hook `args: string[]` field (exec form)"), well below the `minimum` in `compat.json` (2.1.331), so the shell form is not kept for older versions, and doctor warns about them. Windows paths stay native. On Windows exec form needs a real executable, not the `conveno.cmd` shim npm installs, so when the command is a bare `conveno` the adapter writes `"command": "node"` with conveno's script as the first argument, the `node` plus script pattern the docs give for npm tools; a node plus script command from the CLI is written as it is.
 
 ## ACP helper
 

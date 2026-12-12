@@ -93,7 +93,7 @@ relay epoch.
 
 ## Relay threat model
 
-The relay (Conveno Pro) connects the sessions of one person's machines. The parties are the owner's
+The relay (Conveno Pro) connects the sessions of one person's computers. The parties are the owner's
 devices (each a daemon with its own keys), the relay (`packages/relay`, hosted at
 `relay.conveno.dev`), and the account service (`api.conveno.dev`), which signs in the owner and
 issues the access tokens the relay checks. The construction is in `packages/protocol/PROTOCOL.md`

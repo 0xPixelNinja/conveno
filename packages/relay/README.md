@@ -81,7 +81,7 @@ No IP addresses, no message content, no logs.
 In `src/limits.ts`: per recipient device, a queue of 1,000 envelopes and 32 MiB, and 100 envelopes
 and 8 MiB from any one sender; 7 days in the queue; 64 active devices per account; 120 frames
 burst, then 20 per second per device; 16 connections per account in the handshake, each closed
-after 10 seconds; frames up to 512 KiB of base64 ciphertext.
+after 10 seconds; frames up to 512 KiB of base64 ciphertext. Per account, 2,000 non-ephemeral envelopes per UTC day on free and 20,000 on pro.
 
 ## Account service hooks
 

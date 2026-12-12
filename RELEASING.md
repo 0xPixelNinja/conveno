@@ -11,6 +11,10 @@ from the version, so a candidate cannot reach `latest` by accident.
 
 The release workflow publishes with npm trusted publishing, so it holds no npm token.
 
+## One-time setup
+
+On npmjs.com, add a trusted publisher to `@conveno/cli`: this GitHub repository and the workflow file `release.yml`. After that the workflow publishes without a token.
+
 ## Release candidate
 
 1. Run `pnpm release:bump 0.2.1-rc.1` (your version). It sets `version` in every workspace
@@ -54,7 +58,7 @@ The release workflow publishes with npm trusted publishing, so it holds no npm t
 test and the pack smoke test. It then runs `node scripts/check-release.mjs "$TAG"`, which fails
 unless the tag is `vX.Y.Z` or `vX.Y.Z-pre` and equals the version of `@conveno/cli` and of the
 other versioned packages. The script prints the dist-tag (`next` for a prerelease, `latest`
-otherwise). The job packs `@conveno/cli` with `pnpm pack` and uploads the tarball.
+otherwise). The job packs `@conveno/cli` with `pnpm pack` and uploads the tarball. The `prepack` script copies `LICENSE`, `NOTICE` and the root `README.md` into `packages/cli` first (`scripts/copy-npm-readme.mjs` rewrites the README's relative links and images to absolute GitHub URLs).
 
 `publish` is the only job with `id-token: write`. It checks that its npm is 11.5.1 or later, which
 trusted publishing needs, downloads the tarball and runs

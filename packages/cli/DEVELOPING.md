@@ -1,6 +1,6 @@
 # Developing @conveno/cli
 
-Notes for contributors. The README is the page shown on npm.
+Notes for contributors. The npm page is the root `README.md`, copied at pack time (see below).
 
 The `conveno` command. Install it with `npm i -g @conveno/cli`, then run `conveno` to open the terminal app, which walks you through setup. `conveno setup` does the same from the command line. `conveno --help` lists the commands and `conveno <command> --help` the options of one. Unknown commands and flags exit 2 and suggest the closest name. `conveno --version` prints the version and nothing else.
 
@@ -27,6 +27,6 @@ The `conveno` command. Install it with `npm i -g @conveno/cli`, then run `conven
 The command written into CLI configs is `[node, <this install's bin.js>]`, so configs work without a global install. It is plain `conveno` instead when the first `conveno` on `PATH` starts this same install. On POSIX that is a symlink check. On Windows the shim is found with the PATH and PATHEXT resolver (`conveno.cmd`, then `conveno.ps1`) and read: npm (cmd-shim) and pnpm shims both name the script they start, and that path is compared with this install's `bin.js` (`src/shim.ts`). That keeps hook commands as plain `conveno hook claude UserPromptSubmit` in Git Bash, cmd.exe and PowerShell.
 ## Packaging
 
-`@conveno/cli` is the only published package. `tsdown` bundles every `@conveno/*` workspace package into `dist/` (they are `devDependencies`); the third-party packages they use are real `dependencies` at exact versions, which `pnpm check:release` compares with the workspace. `dist/bin.js` is the command and `dist/daemon.js` is the daemon, built from `packages/daemon/src/bin.ts`. The CLI finds the daemon as `daemon.js` next to the running `bin.js` (`resolveDaemonEntry` in `src/runtime.ts`) and passes it to every connection. The tarball holds `dist`, `README.md`, `LICENSE` and `NOTICE`; the prepack script copies the last two from the repository root.
+`@conveno/cli` is the only published package. `tsdown` bundles every `@conveno/*` workspace package into `dist/` (they are `devDependencies`); the third-party packages they use are real `dependencies` at exact versions, which `pnpm check:release` compares with the workspace. `dist/bin.js` is the command and `dist/daemon.js` is the daemon, built from `packages/daemon/src/bin.ts`. The CLI finds the daemon as `daemon.js` next to the running `bin.js` (`resolveDaemonEntry` in `src/runtime.ts`) and passes it to every connection. The tarball holds `dist`, `README.md`, `LICENSE` and `NOTICE`; the prepack scripts copy all three from the repository root. `scripts/copy-npm-readme.mjs` rewrites the README's relative links and images to absolute GitHub URLs, and `packages/cli/README.md` is not committed.
 
 Tests build a context with temp HOME and data directories, fake or real adapters, and a real in-process daemon. Rendered output is snapshotted with `NO_COLOR` set. They import the built daemon and the other workspace packages, so run `pnpm build` first.

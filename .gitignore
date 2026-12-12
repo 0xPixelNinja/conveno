@@ -9,9 +9,10 @@ coverage/
 *.log
 .DS_Store
 
-# Copied from the root by the prepack script (scripts/copy-legal.mjs)
+# Copied from the root by the prepack scripts (scripts/copy-legal.mjs, scripts/copy-npm-readme.mjs)
 packages/cli/LICENSE
 packages/cli/NOTICE
+packages/cli/README.md
 
 # Read-only reference library of other CLIs (scripts/refs.mjs)
 /reference/
