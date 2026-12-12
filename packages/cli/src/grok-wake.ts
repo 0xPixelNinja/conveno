@@ -20,14 +20,15 @@ import { type Ctx, connectOpts } from "./ctx.js";
 /**
  * `conveno grok-wake <conversation id>` (hidden): the idle wake for Grok Build 2. The SessionStart
  * hook starts it in the background, one per conversation, and it ends with the window. Each Grok 2
- * window runs its own agent host on a Unix socket (`$GROK_HOME/agent-host/session-leases/<id>.lock`
- * names it), and the host's `SendMessage` starts a turn in that window's session, also before the
- * person typed anything (checked live on 2.0.15). So messages for the window's Conveno session
- * start a turn directly: the agent starts no watcher and the person sees no command.
+ * window runs its own agent host on a Unix socket, a named pipe on Windows
+ * (`$GROK_HOME/agent-host/session-leases/<id>.lock` names it), and the host's `SendMessage` starts
+ * a turn in that window's session, also before the person typed anything (checked live on 2.0.15,
+ * Linux and Windows). So messages for the window's Conveno session start a turn directly: the agent
+ * starts no watcher and the person sees no command.
  *
  * It is the shared waker with a different `inject`, like `conveno agy-relay`. It never prints:
- * nothing reads its output. Whatever stops it (an older Grok, Windows, a missing or refusing
- * socket) leaves the window's Conveno session without a listener, which is exactly when the Stop
+ * nothing reads its output. Whatever stops it (an older Grok, a missing or refusing socket) leaves
+ * the window's Conveno session without a listener, which is exactly when the Stop
  * hook asks the agent for the watcher instead.
  *
  * A turn started this way fires no `UserPromptSubmit`, `Stop`, `StopFailure` or `StopCancelled`
@@ -113,7 +114,6 @@ const LOG_FILE = join("logs", "grok-wake.log");
 
 /** Why the listener ended, for the log. No message text, ever. */
 type Ended =
-  | "windows"
   | "worker"
   | "not-interactive"
   | "no-lease"
@@ -149,8 +149,6 @@ export async function runGrokWake(
     await log(`ended: ${why}`);
     return code;
   };
-  // Agent-host on Windows is untested (no Unix socket known): the watcher serves it.
-  if (ctx.platform === "win32") return end("windows");
   // A helper's turns are driven by its host, and the session that started it hears when it finishes.
   if (ctx.env.CONVENO_ACP_WORKER) return end("worker");
   // `grok -p` and other headless runs have nobody to wake.

@@ -308,15 +308,6 @@ const ownPatterns = (env: AdapterEnv): string[] => {
 };
 
 /**
- * True when Conveno itself wakes this window (Grok 2's agent host). Not on Windows: the listener
- * ends at once there (no Unix socket known), so the agent starts the watcher instead.
- */
-export const usesAgentHost = (
-  env: Pick<AdapterEnv, "platform">,
-  version: string | undefined,
-): boolean => env.platform !== "win32" && agentHostSupported(version);
-
-/**
  * What the Grok agent is told once, in a rules file Grok loads for every project. Idle wake needs
  * the agent's own help: Grok has no way to push text into an idle session, but it wakes on every
  * line a background command prints, so the agent starts `conveno watch` that way: with the
@@ -421,7 +412,7 @@ async function plan(env: AdapterEnv): Promise<ConfigChange[]> {
   const rulesBefore = await readIfExists(rp);
   // Grok 2 at the agent host's minimum version is woken by a listener, not by a watcher the agent
   // starts. Version unknown: the older text, which works everywhere.
-  const rulesAfter = rulesText(env, usesAgentHost(env, (await detect(env)).version));
+  const rulesAfter = rulesText(env, agentHostSupported((await detect(env)).version));
   if (rulesBefore !== rulesAfter) {
     changes.push({
       component: "hooks",

@@ -53,10 +53,12 @@ describe("runGrokWake: where it does nothing", () => {
     expect(await runGrokWake(c, ["a/b"])).toBe(2);
   });
 
-  it("leaves Windows to the watcher", async () => {
-    const c = await make({ platform: "win32", connect: never });
-    expect(await runGrokWake(c, [CONV], { host: host() })).toBe(0);
-    expect(await logOf(c)).toContain("ended: windows");
+  it("grok-wake no longer gives up on Windows", async () => {
+    const c = await make({ platform: "win32" });
+    const stop = new AbortController();
+    stop.abort();
+    expect(await runGrokWake(c, [CONV], { host: host(), signal: stop.signal })).toBe(0);
+    expect(await logOf(c)).toContain("started");
   });
 
   it("does nothing in a helper or a run that is not interactive", async () => {

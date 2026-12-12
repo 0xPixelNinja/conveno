@@ -4,9 +4,10 @@ import { createConnection } from "node:net";
 import { join } from "node:path";
 
 /**
- * Grok Build 2 runs one agent host per window, on a Unix socket only its user can open. Its
- * `agent.v1.AgentHostService` takes a message into any session it holds, so Conveno can start a
- * turn in a window that is idle, even one the person has not typed in yet (checked live on 2.0.15).
+ * Grok Build 2 runs one agent host per window, on a Unix socket (a named pipe on Windows) only its
+ * user can open. Its `agent.v1.AgentHostService` takes a message into any session it holds, so
+ * Conveno can start a turn in a window that is idle, even one the person has not typed in yet
+ * (checked live on 2.0.15).
  * The service is Grok's internal API, not a documented one: it is used on Grok 2 from
  * `AGENT_HOST_MIN_VERSION` only, and any failure means "use the watcher instead".
  */
@@ -42,15 +43,19 @@ export const leasePath = (grokHome: string, sessionId: string): string =>
 export interface Lease {
   /** The Grok window (pager) process. It exits with the window. */
   windowPid: number;
-  /** Absolute path of the agent host's Unix socket. */
+  /** The agent host's Unix socket, or its named pipe (`\\.\pipe\<name>`) on Windows. */
   socket: string;
   hostPid?: number;
 }
 
+/** A pipe name as Windows Grok writes it in the file the lease names (`grok-agent-host-<hex> <pid>`). */
+const PIPE_FILE = /^([A-Za-z0-9][A-Za-z0-9_.-]{0,200})(?:\s+\d+)?\s*$/;
+
 /**
- * The lease of a session: five lines, the window's pid, the socket path, the host's pid, then two
- * more. Undefined when the file is missing or does not look like one (an older Grok, or a session
- * that ended).
+ * The lease of a session: the window's pid, the socket path, the host's pid, then more lines.
+ * On Windows the second line is a file that names the host's pipe (checked live on 2.0.15).
+ * Undefined when the file is missing or does not look like one (an older Grok, or a session that
+ * ended).
  */
 export async function readLease(grokHome: string, sessionId: string): Promise<Lease | undefined> {
   if (!SAFE_ID.test(sessionId)) return undefined;
@@ -65,12 +70,15 @@ export async function readLease(grokHome: string, sessionId: string): Promise<Le
   const socket = (lines[1] ?? "").trim();
   const hostPid = Number(lines[2]);
   if (!Number.isInteger(windowPid) || windowPid <= 0) return undefined;
-  // A socket path is absolute and has no control characters; anything else is not a Unix socket.
+  // An absolute path with no control characters; anything else is not Grok's.
   // biome-ignore lint/suspicious/noControlCharactersInRegex: that is the point
-  if (!socket.startsWith("/") || /[\u0000-\u001f]/.test(socket)) return undefined;
+  if (!/^(\/|[A-Za-z]:[\\/])/.test(socket) || /[\u0000-\u001f]/.test(socket)) return undefined;
+  // A Unix socket cannot be read as a file; a file that names a pipe can.
+  const pipe = PIPE_FILE.exec(await readFile(socket, "utf8").catch(() => ""))?.[1];
+  if (pipe === undefined && !socket.startsWith("/")) return undefined;
   return {
     windowPid,
-    socket,
+    socket: pipe === undefined ? socket : `\\\\.\\pipe\\${pipe}`,
     ...(Number.isInteger(hostPid) && hostPid > 0 ? { hostPid } : {}),
   };
 }
@@ -95,8 +103,8 @@ const SERVICE = "/agent.v1.AgentHostService/";
 export const CALL_TIMEOUT_MS = 15_000;
 
 /**
- * One Connect call (JSON over HTTP/2, prior knowledge) on the host's Unix socket. HTTP/1.1 is
- * refused by the host. Resolves the parsed reply; throws `AgentHostError`.
+ * One Connect call (JSON over HTTP/2, prior knowledge) on the host's Unix socket or named pipe.
+ * HTTP/1.1 is refused by the host. Resolves the parsed reply; throws `AgentHostError`.
  */
 export function call(
   socket: string,
@@ -163,9 +171,39 @@ export function call(
 }
 
 /**
+ * The model the session's window uses, from its `ListSessions` row: `requestedModel` and `modelId`.
+ * Empty when the host names none or cannot be asked.
+ */
+async function sessionModel(
+  socket: string,
+  sessionId: string,
+  timeoutMs?: number,
+): Promise<Record<string, unknown>> {
+  try {
+    const r = await call(socket, "ListSessions", { allWorkspaces: true, sessionId }, timeoutMs);
+    const row = (Array.isArray(r.sessions) ? r.sessions : []).find(
+      (s): s is Record<string, unknown> =>
+        s !== null &&
+        typeof s === "object" &&
+        (s as Record<string, unknown>).sessionId === sessionId,
+    );
+    const requested = row?.requestedModel;
+    return {
+      ...(typeof row?.modelId === "string" && row.modelId !== "" ? { modelId: row.modelId } : {}),
+      ...(requested !== null && typeof requested === "object" ? { requestedModel: requested } : {}),
+    };
+  } catch {
+    return {};
+  }
+}
+
+/**
  * Start a turn in `sessionId` with `text` as the user's message. The host queues it behind a turn
- * that is running. Returns the turn's id. A turn started this way fires no `UserPromptSubmit` or
- * `Stop` hook (checked live on 2.0.15), so the caller follows it with `sessionStatus`.
+ * that is running and answers `deliveredAs` QUEUE also when the turn starts at once. Returns the
+ * turn's id. The message carries the session's model: without one the host does not take the
+ * session's but its own start model, and the turn can fail (seen live on 2.0.15). No caller id is sent: the host would make that id the session's client, and it
+ * has no sign-in for it. A turn started this way fires no `UserPromptSubmit` or `Stop` hook
+ * (checked live on 2.0.15), so the caller follows it with `sessionStatus`.
  */
 export async function sendMessage(
   socket: string,
@@ -173,7 +211,8 @@ export async function sendMessage(
   text: string,
   timeoutMs?: number,
 ): Promise<{ turnId?: string }> {
-  const r = await call(socket, "SendMessage", { sessionId, text }, timeoutMs);
+  const model = await sessionModel(socket, sessionId, timeoutMs);
+  const r = await call(socket, "SendMessage", { sessionId, text, ...model }, timeoutMs);
   return typeof r.turnId === "string" ? { turnId: r.turnId } : {};
 }
 

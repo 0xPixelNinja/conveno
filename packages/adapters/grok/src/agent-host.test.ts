@@ -57,6 +57,16 @@ describe("readLease", () => {
       hostPid: 1529439,
     });
   });
+  it("a Windows lease that names a pipe is read", async () => {
+    const named = join(home, "agent-host", "daemon-4242.sock");
+    await put(SID, `4242\n${named}\n4300\n`);
+    await writeFile(named, "grok-agent-host-0123abcd 51234");
+    expect(await readLease(home, SID)).toEqual({
+      windowPid: 4242,
+      socket: "\\\\.\\pipe\\grok-agent-host-0123abcd",
+      hostPid: 4300,
+    });
+  });
   it("is undefined without a file, with a file of another shape or with an unsafe id", async () => {
     expect(await readLease(home, SID)).toBeUndefined();
     await put(SID, "not a pid\n/x.sock\n");
@@ -66,6 +76,8 @@ describe("readLease", () => {
     await put(SID, "12\n\\\\.\\pipe\\agent-host\n");
     expect(await readLease(home, SID)).toBeUndefined();
     await put(SID, "12\n/tmp/a\u0001b.sock\n");
+    expect(await readLease(home, SID)).toBeUndefined();
+    await put(SID, "12\nC:\\Users\\x\\.grok\\agent-host\\daemon-12.sock\n");
     expect(await readLease(home, SID)).toBeUndefined();
     expect(await readLease(home, "../x")).toBeUndefined();
     expect(await readLease(home, "-x")).toBeUndefined();
@@ -117,13 +129,32 @@ describe.skipIf(process.platform === "win32")("calls over the host's socket", ()
       body: '{"turnId":"f039","deliveredAs":"AGENT_HOST_SEND_DELIVERY_QUEUE"}',
     });
     expect(await sendMessage(socket, SID, 'say "hi"\nnow')).toEqual({ turnId: "f039" });
-    expect(seen).toEqual([
-      {
-        path: "/agent.v1.AgentHostService/SendMessage",
-        type: "application/json",
-        body: { sessionId: SID, text: 'say "hi"\nnow' },
-      },
-    ]);
+    // The host names no model for the session: the message goes without one.
+    expect(seen.at(-1)).toEqual({
+      path: "/agent.v1.AgentHostService/SendMessage",
+      type: "application/json",
+      body: { sessionId: SID, text: 'say "hi"\nnow' },
+    });
+  });
+
+  it("a woken turn uses the session's model", async () => {
+    const requestedModel = {
+      modelId: "grok-4.7",
+      parameters: [{ id: "reasoning_effort", value: "medium" }],
+    };
+    reply = (path) =>
+      path.endsWith("/ListSessions")
+        ? {
+            status: 200,
+            body: JSON.stringify({
+              sessions: [{ sessionId: SID, modelId: "grok-4.7", requestedModel }],
+            }),
+          }
+        : { status: 200, body: '{"turnId":"t1"}' };
+    await sendMessage(socket, SID, "hi");
+    expect(seen.map((s) => s.path.split("/").pop())).toEqual(["ListSessions", "SendMessage"]);
+    expect(seen[1]?.body).toMatchObject({ sessionId: SID, modelId: "grok-4.7", requestedModel });
+    expect(seen[1]?.body).not.toHaveProperty("clientInstanceId");
   });
 
   it("maps the host's session status to idle, busy or missing", async () => {
