@@ -75,6 +75,37 @@ async function readRange(path: string, start: number, length: number): Promise<s
   }
 }
 
+/** How much of the start of a log is read for its process and ports. */
+const LOG_HEAD_BYTES = 16 * 1024;
+/** The most log files looked in (newest first) for one process. */
+const LOG_PID_FILES_MAX = 64;
+const LS_PID = /Starting language server process with pid (\d+)\b/;
+// Seen on Windows (agy 1.5.29): `on random port at <n> for HTTP`. The Linux binary also has
+// `on loopback port at %d for local HTTP (SDK/gRPC)`.
+const LS_HTTP = /Language server listening on \w+ port at (\d+) for (?:local )?HTTP(?!S)/;
+
+/**
+ * The plain HTTP port of the language server inside agy process `pid`, as the newest log of that
+ * process names it. agy also listens on a TLS port, which `agentapi` does not speak, and a plain
+ * request there makes agy print a TLS error into its window. Undefined when no log says.
+ */
+export async function lsHttpPort(appDataDir: string, pid: number): Promise<number | undefined> {
+  const dir = join(appDataDir, "log");
+  let names: string[];
+  try {
+    names = (await readdir(dir)).filter((n) => LOG_FILE.test(n)).sort();
+  } catch {
+    return undefined;
+  }
+  for (const name of names.reverse().slice(0, LOG_PID_FILES_MAX)) {
+    const head = await readRange(join(dir, name), 0, LOG_HEAD_BYTES).catch(() => "");
+    if (LS_PID.exec(head)?.[1] !== String(pid)) continue;
+    const port = Number(LS_HTTP.exec(head)?.[1]);
+    return Number.isInteger(port) && port > 0 && port < 65536 ? port : undefined;
+  }
+  return undefined;
+}
+
 /**
  * A permission prompt that is open at the end of `text`: the last `confirm` that no answer (same
  * step) or cancel of this conversation followed.

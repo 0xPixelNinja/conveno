@@ -26,9 +26,9 @@ export const antigravity = {
     // The docs show no way to start the interactive session with a prompt, so a window spawn
     // sends the first task as a Conveno message once the session registers.
     docs: ["https://antigravity.google/docs/cli/acp (agy)"],
-    // agy 1.5.28+ takes this as its language server's CSRF token (binary strings; spanreed#140).
-    // The Stop hook inherits it and hands it to the daemon, which wakes the window with
-    // `agentapi send-message` (adapter README, "Quiet wake").
+    // agy 1.5.28+ takes this as its language server's CSRF token (binary strings; spanreed#140),
+    // and removes it from its own environment. `conveno spawn-run` hands it to the daemon, which
+    // wakes the window with `agentapi send-message` (adapter README, "Quiet wake").
     windowTokenEnv: "ANTIGRAVITY_SERVER_CSRF_TOKEN",
     acp: {
       binaries: ["agy"],

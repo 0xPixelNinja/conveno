@@ -18,7 +18,7 @@ import { report, status } from "./delivery.js";
 import { helperNote, notifyWhenDone } from "./done.js";
 import { subscribe } from "./events.js";
 import { helperLastAnswer, helperStop } from "./helpers.js";
-import { hostWake } from "./hosted.js";
+import { dropTokens, hostWake, keepToken } from "./hosted.js";
 import { ack, deliver, inbox, ownerSend, recent, sendMessage } from "./messaging.js";
 import {
   needsAnswer,
@@ -63,6 +63,7 @@ export function attach(daemon: Daemon, socket: Socket): void {
     daemon.conns.delete(conn);
     listenerGone(daemon, conn);
     releaseConn(daemon, conn);
+    dropTokens(daemon, conn);
   });
   socket.on("error", () => socket.destroy());
 }
@@ -220,6 +221,8 @@ function dispatch(daemon: Daemon, conn: Conn, req: ParsedIpcRequest): unknown | 
       return turnWake(daemon, conn, req.params);
     case "wake.host":
       return hostWake(daemon, req.params);
+    case "wake.token":
+      return keepToken(daemon, conn, req.params);
     case "daemon.shutdown":
       return { ok: true as const };
     case "permission.ask":

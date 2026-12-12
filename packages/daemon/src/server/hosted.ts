@@ -4,7 +4,7 @@
 // window is asked again (the handshake's `instance` changes).
 
 import type { IpcParams, IpcResult } from "@conveno/protocol";
-import type { Daemon } from "./context.js";
+import type { Conn, Daemon } from "./context.js";
 
 /** One wake per window: its process, else its conversation. */
 const keyOf = (p: IpcParams<"wake.host">): string =>
@@ -23,21 +23,24 @@ export function hostWake(daemon: Daemon, p: IpcParams<"wake.host">): IpcResult<"
   }
   const key = keyOf(p);
   const what = `the ${p.cli} window${p.hostPid !== undefined ? ` (pid ${p.hostPid})` : ""}`;
-  // A newer request for the same window replaces the older one: it may carry a new conversation.
-  const old = daemon.hosted.get(key);
-  if (old) {
-    daemon.hosted.delete(key);
-    old.stop();
-  }
+  const token = p.hostPid === undefined ? undefined : tokenOf(daemon, p.hostPid);
   const wake = host.start(
     {
       nativeId: p.nativeId,
       exe: p.exe,
       env: { ...p.env },
       ...(p.hostPid ? { hostPid: p.hostPid } : {}),
+      ...(token !== undefined ? { token } : {}),
     },
     { ...daemon.hostAt, log: (line) => daemon.log.note(`wake of ${what}: ${line}`) },
   );
+  if (!wake) return { hosted: false };
+  // A newer request for the same window replaces the older one: it may carry a new conversation.
+  const old = daemon.hosted.get(key);
+  if (old) {
+    daemon.hosted.delete(key);
+    old.stop();
+  }
   daemon.hosted.set(key, wake);
   daemon.log.note(`running the wake of ${what}`);
   void wake.done
@@ -48,6 +51,39 @@ export function hostWake(daemon: Daemon, p: IpcParams<"wake.host">): IpcResult<"
       daemon.log.note(`the wake of ${what} ended`);
     });
   return { hosted: true, ...(old ? { already: true } : {}) };
+}
+
+/** Keep the token a window was started with, until the connection that gave it closes. */
+export function keepToken(
+  daemon: Daemon,
+  conn: Conn,
+  p: IpcParams<"wake.token">,
+): IpcResult<"wake.token"> {
+  daemon.windowTokens.set(p.hostPid, { token: p.token, conn });
+  return { ok: true };
+}
+
+/** Forget the tokens a closed connection gave: the program that started those windows ended. */
+export function dropTokens(daemon: Daemon, conn: Conn): void {
+  for (const [pid, t] of daemon.windowTokens) if (t.conn === conn) daemon.windowTokens.delete(pid);
+}
+
+/**
+ * The token of the window whose process is `pid`. Also found through the session of that process
+ * when the program that started the window gave the pid of a process between it and the CLI.
+ */
+function tokenOf(daemon: Daemon, pid: number): string | undefined {
+  const own = daemon.windowTokens.get(pid);
+  if (own) return own.token;
+  const chain = daemon.store
+    .allSessions()
+    .filter((r) => r.status !== "offline" && r.hostPid === pid)
+    .flatMap((r) => r.hostPids ?? []);
+  for (const q of chain) {
+    const t = daemon.windowTokens.get(q);
+    if (t) return t.token;
+  }
+  return undefined;
 }
 
 /** How long the daemon waits at stop for its hosted wakes to end (one may be mid-send). */

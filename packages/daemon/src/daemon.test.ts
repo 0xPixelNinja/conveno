@@ -794,6 +794,17 @@ describe("role names", () => {
 });
 
 describe("messages", () => {
+  it("a session cannot message itself", async () => {
+    const c = await h.authed();
+    const a = (await register(c, { name: "alpha" })).session;
+    for (const to of ["alpha", a.id]) {
+      const r = await c.rpc("message.send", text(to, a.id));
+      expect(r.error?.code).toBe(RpcErrorCode.InvalidParams);
+      expect(r.error?.message).toBe("A session cannot send a message to itself.");
+    }
+    expect((await c.call("message.inbox", { sessionId: a.id })).messages).toEqual([]);
+  });
+
   it("sends by name and by id, stamping sender name and cli", async () => {
     const c = await h.authed();
     const a = (await register(c, { name: "alpha", cli: "codex" })).session;
@@ -1198,20 +1209,25 @@ describe("concurrent clients", () => {
     expect(new Set(names).size).toBe(n);
     const target = sessions[0]?.session.id as string;
     await Promise.all(
-      clients.map((c, i) =>
-        Promise.all(
-          Array.from({ length: 5 }, (_, k) =>
-            c.call("message.send", text(target, sessions[i]?.session.id as string, `m${i}-${k}`)),
+      clients
+        .slice(1)
+        .map((c, i) =>
+          Promise.all(
+            Array.from({ length: 5 }, (_, k) =>
+              c.call(
+                "message.send",
+                text(target, sessions[i + 1]?.session.id as string, `m${i}-${k}`),
+              ),
+            ),
           ),
         ),
-      ),
     );
     const inbox = await (clients[0] as RawClient).call("message.inbox", {
       sessionId: target,
       limit: 200,
     });
-    expect(inbox.messages).toHaveLength(n * 5);
-    expect(new Set(inbox.messages.map((m) => m.id)).size).toBe(n * 5);
+    expect(inbox.messages).toHaveLength((n - 1) * 5);
+    expect(new Set(inbox.messages.map((m) => m.id)).size).toBe((n - 1) * 5);
   });
 });
 

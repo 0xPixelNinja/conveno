@@ -78,6 +78,7 @@ const CLIENT_METHODS = [
   "turn.end",
   "turn.wake",
   "wake.host",
+  "wake.token",
   "daemon.shutdown",
   "session.list",
   "permission.ask",
