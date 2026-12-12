@@ -4,9 +4,10 @@
  * parts.
  */
 import type { ModelMenu, ModelMenus, WorkerModelChoice } from "@conveno/core";
-import type { CliKind, IpcResult, Session, TurnOutcome } from "@conveno/protocol";
+import type { CliKind, IpcResult, LinkRequest, Session, TurnOutcome } from "@conveno/protocol";
 import type { WorkerAccessChoice } from "../helper-access.js";
 import type { LimitsChoice } from "../limits.js";
+import type { LinkView } from "./pair.js";
 
 /* ---------- data ---------- */
 
@@ -107,14 +108,12 @@ export interface Extras {
   helpers: boolean;
 }
 
-/** Where a pairing stands, as far as the screen needs to know. */
-interface PairProgress {
-  state: string;
-  error?: string;
-  /** With `failed`: the plan links no more computers, so the screen offers the upgrade. */
-  reason?: "device_limit";
-  /** While nobody has answered: a plain hint, such as both computers choosing Add. */
-  notice?: string;
+/** Where web approval stands, as the screen needs it. */
+export interface WebApprovalNow {
+  state: IpcResult<"devices.webApproval">["state"];
+  /** The setup page, for a person whose browser did not open. */
+  url?: string;
+  approvers: IpcResult<"devices.webApproval">["approvers"];
 }
 
 /** One line of the activity list under the board. */
@@ -146,6 +145,8 @@ export interface AppState {
   sessions: Session[];
   relay?: RelayStatus;
   devices?: DeviceList;
+  /** New computers asking this one to link them, as the daemon has them. */
+  requests: LinkRequest[];
   /** `status` is the subscription's (Stripe) status; `canceled` once a subscription has ended. */
   account?: { signedIn: boolean; plan?: string; status?: string; trialDaysLeft?: number };
   setup?: { clis: CliCheck[]; health: HealthItem[] };
@@ -219,21 +220,26 @@ export interface AppActions {
   getExtras(): Promise<Extras>;
   setHelpers(on: boolean): Promise<void>;
   /**
-   * Start pairing: `invite` (the default) on the computer that adds, `join` on the computer that
-   * joins. Returns when the other machine has answered, with this machine's code.
+   * The new computer starts asking its linked computers. `onView` gets every change of the link;
+   * it ends with `done` or `failed`. Throws with a plain reason when it cannot start.
    */
-  pair(
-    role?: "invite" | "join",
-    onNotice?: (notice: string | undefined) => void,
-  ): Promise<{ words: string[]; expiresAt: string }>;
-  pairStatus(): Promise<PairProgress | undefined>;
-  /** `code` is what the other computer shows, as typed. Throws with a plain reason when wrong. */
-  confirmPair(code: string): Promise<void>;
+  startLink(onView: (v: LinkView) => void): Promise<void>;
+  /** Yes or No on the number. No, and cancel, stops the link at any step. */
+  answerLink(accept: boolean): Promise<void>;
+  /** Stop following the link on this screen. */
+  stopLink(): void;
+  /** Answer a new computer's request on this linked computer. */
+  answerRequest(requestId: string, answer: "check" | "notme" | "yes" | "no"): Promise<LinkRequest>;
+  /** End the hold on a computer that was linked from the web, here and on the others. */
+  keepDevice(deviceId: string): Promise<void>;
   /**
-   * Stop pairing, at any step. `linked` when it had already finished; else nothing got linked.
-   * Throws with a plain reason when it cannot stop now.
+   * Web approval: `start` opens the setup page in the browser, `add` adds the passkey that came
+   * back, `remove` turns it off. Throws with a plain reason.
    */
-  cancelPair(): Promise<"stopped" | "linked">;
+  webApproval(
+    action: "status" | "start" | "add" | "remove",
+    approverId?: string,
+  ): Promise<WebApprovalNow>;
   revokeDevice(deviceId: string): Promise<void>;
   /** Rename this computer. Returns the name the daemon saved. Throws with a plain reason. */
   renameDevice(name: string): Promise<string>;

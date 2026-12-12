@@ -193,15 +193,15 @@ export const COMMANDS: CommandSpec[] = [
   },
   {
     name: "devices",
-    usage: "conveno devices [pair|join|revoke|rename|accept|reset]",
+    usage: "conveno devices [link|approve|requests|revoke|rename|accept|reset]",
     summary: "Link your computers over the relay",
     flags: {
       yes: { type: "boolean", short: "y", help: "Revoke, accept or reset without asking" },
     },
     notes: [
       "conveno devices lists your computers. revoke takes a computer name or id, rename a new name.",
-      "pair runs on a computer you already use, join on the new one, at the same time.",
-      "Each computer shows a code of two groups of four digits. Type the code from the other screen on each computer.",
+      "link runs on the new computer, approve on one you already use, at the same time. requests lists the new computers waiting for a yes.",
+      "Both computers show the same number of two groups of four digits. Say yes on each if the numbers match.",
       "revoke removes a computer for good: it can no longer read or send for your sessions.",
       "accept <head> ends a computer list conflict by taking the relay's list with that head.",
       "reset forgets this computer's list after you reset your computers on the account page.",

@@ -4,9 +4,10 @@ import { Kit, renderAt } from "../kit/harness.js";
 import { cellWidth } from "../kit/text.js";
 import { createManualTicker } from "../kit/ticker.js";
 import { MouseHub } from "../mouse.js";
+import { LINK_TEXT, type LinkView } from "../pair.js";
 import { flush, hubReady, pressUntil } from "../test-helpers.js";
 import { MouseProvider } from "../ui.js";
-import { WELCOME_LINE } from "./copy.js";
+import { ALL_SET, FIRST_COMPUTER_TEXT, WELCOME_LINE } from "./copy.js";
 import { type FakeDeps, type FakeOptions, fakeDeps, scenes, tool } from "./fakes.js";
 import { Onboarding, type OnboardingResult } from "./index.js";
 import { OnboardingView } from "./onboarding.js";
@@ -571,7 +572,17 @@ describe("sign in", () => {
     expect(t.deps.calls).not.toContain("signIn");
   });
 
-  it("sign in waits for the browser, shows the code, and finishes signed in", async () => {
+  /** Sign in, then the screen after it, as the daemon would report it. */
+  async function signedIn(t: Run, approve: () => void): Promise<void> {
+    await toAccount(t);
+    await t.press(RIGHT);
+    await t.see("[ Sign in ]");
+    await t.press(ENTER);
+    await t.see("Approve in your browser");
+    approve();
+  }
+
+  it("sign in waits for the browser, shows the code, then asks the service where this computer stands", async () => {
     let approve: (() => void) | undefined;
     const t = start({
       signIn: ({ onCode }) => {
@@ -588,13 +599,37 @@ describe("sign in", () => {
     await t.see("Approve in your browser");
     await t.see("ABCD-1234");
     approve?.();
-    await t.see("Conveno is ready.");
+    await t.see(ALL_SET);
+    expect(t.deps.calls).toContain("membership");
+  });
+
+  it("the first computer is told so, with nothing to link and a Done button", async () => {
+    let approve: (() => void) | undefined;
+    const t = start({
+      membership: { kind: "first" },
+      signIn: () => new Promise((resolve) => (approve = () => resolve({ ok: true }))),
+    });
+    await signedIn(t, () => approve?.());
+    await t.see(ALL_SET);
     const f = squash(t.frame());
-    expect(f).toContain("You're signed in.");
-    expect(f).toContain("start your 14-day trial or link another computer");
-    expect(f).toContain("choose Other computers in Conveno");
-    expect(f).not.toContain("can now reach your");
-    expect(f).not.toContain("can join");
+    expect(f).toContain(FIRST_COMPUTER_TEXT);
+    expect(f).toContain("[ Done ]");
+    expect(f).not.toContain("Other computers in Conveno");
+    expect(t.deps.calls).not.toContain("startLink");
+    await t.press(ENTER);
+    expect(t.done).toEqual(["home"]);
+  });
+
+  it("a computer that is not in the list goes straight to Link this computer and asks", async () => {
+    let approve: (() => void) | undefined;
+    const t = start({
+      membership: { kind: "new", name: "Dev-PC" },
+      signIn: () => new Promise((resolve) => (approve = () => resolve({ ok: true }))),
+    });
+    await signedIn(t, () => approve?.());
+    await t.see("Link this computer");
+    await vi.waitFor(() => expect(t.deps.calls).toContain("startLink"));
+    expect(squash(t.frame())).toContain(LINK_TEXT.waiting);
   });
 
   it("a failed sign in says why and stays on Maybe later", async () => {
@@ -637,6 +672,141 @@ describe("sign in", () => {
     await through(t);
     await t.see("Conveno is ready.");
     expect(squash(t.frame())).not.toContain("reach your other computers");
+  });
+});
+
+describe("linking this computer after sign in", () => {
+  const view = (status: Partial<LinkView["status"]>, sawNumber = false): LinkView => ({
+    status: { linkId: "l1", state: "waiting", ...status },
+    sawNumber,
+  });
+  const peer = { deviceId: "01KB0000000000000000000002" as never, name: "Office laptop" };
+
+  /** Through the tools and the sign in, to the Link this computer card. */
+  async function toLink(opts: FakeOptions = {}): Promise<Run> {
+    let approve: (() => void) | undefined;
+    const t = start({
+      membership: { kind: "new", name: "Dev-PC" },
+      signIn: () => new Promise((resolve) => (approve = () => resolve({ ok: true }))),
+      ...opts,
+    });
+    await toTools(t);
+    await next(t);
+    await through(t);
+    await t.see("Other computers");
+    await t.press(RIGHT);
+    await t.press(ENTER);
+    await t.see("Approve in your browser");
+    approve?.();
+    await vi.waitFor(() => expect(t.deps.calls).toContain("startLink"), { timeout: 2000 });
+    t.deps.link.push(view({ online: 2 }));
+    await t.look(LINK_TEXT.waiting);
+    return t;
+  }
+
+  it("Cancel and esc both stop the link", async () => {
+    const t = await toLink();
+    await t.press(ENTER);
+    await vi.waitFor(() => expect(t.deps.calls).toContain("answerLink:false"));
+    await t.press(ESC);
+    await vi.waitFor(() =>
+      expect(t.deps.calls.filter((c) => c === "answerLink:false")).toHaveLength(2),
+    );
+  });
+
+  it("says none of the other computers is on, and offers the web when it is set up", async () => {
+    const t = await toLink();
+    t.deps.link.push(view({ online: 0, web: true }));
+    await t.look(LINK_TEXT.none);
+    expect(squash(t.frame())).toContain(LINK_TEXT.web);
+  });
+
+  it("shows the number with No in front, and answers yes only when moved to it", async () => {
+    const t = await toLink();
+    t.deps.link.push(view({ state: "confirm", sas: "4821 0937", peer }, true));
+    await t.look("4821 0937");
+    expect(squash(t.frame())).toContain("Office laptop");
+    expect(t.frame()).toContain("[ No ]");
+    await t.press(LEFT);
+    expect(t.frame()).toContain("[ Yes, same number ]");
+    await t.press(ENTER);
+    await vi.waitFor(() => expect(t.deps.calls).toContain("answerLink:true"));
+    t.deps.link.push(view({ state: "waiting_peer", sas: "4821 0937", peer }, true));
+    await t.look("Waiting for Office laptop");
+  });
+
+  it("No on the number stops the link", async () => {
+    const t = await toLink();
+    t.deps.link.push(view({ state: "confirm", sas: "4821 0937", peer }, true));
+    await t.look("4821 0937");
+    await t.press(ENTER);
+    await vi.waitFor(() => expect(t.deps.calls).toContain("answerLink:false"));
+  });
+
+  it("says it is linked, then goes on to the last screen without the sign in line", async () => {
+    const t = await toLink({ peers: ["Office laptop", "Home PC"] });
+    t.deps.link.push(view({ state: "done", peer }, true));
+    await t.look("Office laptop and Home PC");
+    await t.press(ENTER);
+    await t.see("Open Conveno");
+    expect(squash(t.frame())).not.toContain("You're signed in");
+    await t.press(ENTER);
+    expect(t.done).toEqual(["home"]);
+  });
+
+  it("says how it ended and tries again from the first button", async () => {
+    const t = await toLink();
+    t.deps.link.push(view({ state: "failed", reason: "declined", peer }));
+    await t.look("said no");
+    expect(t.frame()).toContain("[ Try again ]");
+    await t.press(ENTER);
+    await vi.waitFor(() => expect(t.deps.calls.filter((c) => c === "startLink")).toHaveLength(2));
+  });
+
+  it("Not now leaves for the last screen, which says this computer is not linked", async () => {
+    const t = await toLink();
+    t.deps.link.push(view({ state: "failed", reason: "timeout" }));
+    await t.look("Time ran out");
+    await t.press(RIGHT);
+    await t.press(ENTER);
+    await t.look("isn't linked yet");
+  });
+
+  it("shows the plan's limit instead of Try again", async () => {
+    const t = await toLink();
+    t.deps.link.push(view({ state: "failed", reason: "device_limit" }));
+    await t.look(LINK_TEXT.limit);
+    expect(t.frame()).not.toContain("Try again");
+  });
+
+  it("goes on without linking when the service cannot say where this computer stands", async () => {
+    let approve: (() => void) | undefined;
+    const t = start({
+      membership: { kind: "unknown" },
+      signIn: () => new Promise((resolve) => (approve = () => resolve({ ok: true }))),
+    });
+    await toTools(t);
+    await next(t);
+    await through(t);
+    await t.see("Other computers");
+    await t.press(RIGHT);
+    await t.press(ENTER);
+    await t.see("Approve in your browser");
+    approve?.();
+    await t.see("You're signed in.");
+    expect(t.deps.calls).not.toContain("startLink");
+  });
+
+  it("says what to do when nobody has answered for a while", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
+    try {
+      const t = await toLink();
+      expect(squash(t.frame())).not.toContain(LINK_TEXT.quiet);
+      await vi.advanceTimersByTimeAsync(20_000);
+      await t.look(LINK_TEXT.quiet);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

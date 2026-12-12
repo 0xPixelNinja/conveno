@@ -22,14 +22,21 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
-import type { Session } from "@conveno/protocol";
+import type { LinkRequest, LinkStatus, Session } from "@conveno/protocol";
 import { Box, Text } from "ink";
 import { type ReactNode, useEffect } from "react";
 import type { AppActions, AppState } from "../src/tui/contract.js";
 import { AccountScreen } from "../src/tui/home/account.js";
 import { ComputersScreen } from "../src/tui/home/computers.js";
 import type { HomeDeps } from "../src/tui/home/deps.js";
-import { fakeSession, fakeStore, fleet, fleetActivity, sid } from "../src/tui/home/fixtures.js";
+import {
+  fakeRequest,
+  fakeSession,
+  fakeStore,
+  fleet,
+  fleetActivity,
+  sid,
+} from "../src/tui/home/fixtures.js";
 import { Home } from "../src/tui/home/Home.js";
 import { DialogProvider, useDialog } from "../src/tui/kit/dialog.js";
 import { checkFrame, type FrameIssue, readable } from "../src/tui/kit/fit-check.js";
@@ -37,6 +44,7 @@ import { Kit, renderAt } from "../src/tui/kit/harness.js";
 import { createManualTicker } from "../src/tui/kit/ticker.js";
 import { scenes } from "../src/tui/onboarding/fakes.js";
 import { OnboardingView } from "../src/tui/onboarding/onboarding.js";
+import type { LinkView } from "../src/tui/pair.js";
 
 const argv = process.argv.slice(2);
 const value = (name: string): string | undefined => {
@@ -222,6 +230,7 @@ const relay = {
   peers: [],
 } as never;
 const device = (name: string, self: boolean, over: Record<string, unknown> = {}) => ({
+  addedAt: "2026-12-01T10:00:00.000Z",
   deviceId: name,
   name,
   fingerprint: "ab:cd",
@@ -249,8 +258,44 @@ const alone: Partial<AppState> = {
 const free: Partial<AppState> = {
   account: { signedIn: true, plan: "free" },
   relay: { ...(relay as object), state: "unpaired" } as never,
-  devices: { devices: [device("desk", true)] } as never,
+  devices: { devices: [device("Dev-PC", true, { addedAt: undefined })] } as never,
 };
+const webOn: Partial<AppState> = {
+  ...linked,
+  devices: {
+    devices: [device("Office laptop", true), device("Home PC", false, { via: "web" })],
+    approvers: [{ approverId: "p1", name: "Passkey", addedAt: "2026-12-02T10:00:00.000Z" }],
+  } as never,
+};
+const asking = (over: Partial<LinkRequest> = {}): LinkRequest =>
+  fakeRequest("r1", { name: "Dev-PC", platform: "windows", ...over });
+const withRequests = (list: LinkRequest[]): Partial<AppState> => ({ ...linked, requests: list });
+const held: Partial<AppState> = {
+  ...team(5),
+  account: { signedIn: true, plan: "pro" },
+  relay,
+  devices: {
+    devices: [
+      device("Office laptop", true),
+      device("Dev-PC", false, {
+        via: "web",
+        held: true,
+        addedAt: new Date(Date.now() - 5 * 60_000).toISOString(),
+      }),
+    ],
+  } as never,
+};
+const view = (status: Omit<LinkStatus, "linkId">, sawNumber = false): LinkView => ({
+  status: { linkId: "l1", ...status },
+  sawNumber,
+});
+const linkPeer = { deviceId: "01KB0000000000000000000002" as never, name: "Office laptop" };
+/** The new computer's link, as the daemon would report it: one view, then it waits. */
+const linkAs = (v: LinkView): Partial<AppActions> => ({
+  startLink: async (onView) => {
+    onView(v);
+  },
+});
 const conflicted: Partial<AppState> = {
   ...linked,
   devices: {
@@ -262,7 +307,7 @@ const conflicted: Partial<AppState> = {
     },
   } as never,
 };
-const words = { words: ["1234", "5678"], expiresAt: "2999-01-01T00:00:00Z" };
+const WEB_SETUP = "https://approve.conveno.dev/setup?ticket=3f9a1c52d7";
 
 const checkup: Partial<AppActions> = {
   getCheckup: async () => ({
@@ -719,73 +764,136 @@ const cases: Case[] = [
     keys: ["\r", "WAIT"],
     must: [CODE, "https://app.conveno.dev/device"],
   },
-  { id: "add-wait", node: screen("computers", linked, { pair: neverDone }), keys: ["a"] },
+  { id: "add-hint", node: screen("computers", linked), keys: ["a"] },
   {
-    id: "add-code",
-    node: screen("computers", linked, { pair: async () => words }),
-    keys: ["a"],
-    must: ["1234", "5678"],
+    id: "link-wait",
+    node: screen("computers", free, linkAs(view({ state: "waiting", online: 2 }))),
+    keys: ["l"],
   },
   {
-    id: "add-typing",
-    node: screen("computers", linked, { pair: async () => words }),
-    keys: ["a", "WAIT", ..."1234 56"],
+    id: "link-wait-web",
+    node: screen("computers", free, linkAs(view({ state: "waiting", online: 2, web: true }))),
+    keys: ["l"],
   },
   {
-    id: "add-done",
+    id: "link-none-online",
+    node: screen("computers", free, linkAs(view({ state: "waiting", online: 0 }))),
+    keys: ["l"],
+  },
+  {
+    id: "link-none-online-web",
+    node: screen("computers", free, linkAs(view({ state: "waiting", online: 0, web: true }))),
+    keys: ["l"],
+  },
+  {
+    id: "link-compare",
+    node: screen(
+      "computers",
+      free,
+      linkAs(view({ state: "confirm", sas: "4821 0937", peer: linkPeer }, true)),
+    ),
+    keys: ["l"],
+    must: ["4821 0937"],
+  },
+  {
+    id: "link-waiting-peer",
+    node: screen(
+      "computers",
+      free,
+      linkAs(view({ state: "waiting_peer", sas: "4821 0937", peer: linkPeer }, true)),
+    ),
+    keys: ["l"],
+  },
+  {
+    id: "link-done",
+    node: screen("computers", free, linkAs(view({ state: "done", peer: linkPeer }, true))),
+    keys: ["l"],
+  },
+  {
+    id: "link-done-web",
+    node: screen(
+      "computers",
+      free,
+      linkAs(view({ state: "done", via: "web", peer: linkPeer }, true)),
+    ),
+    keys: ["l"],
+  },
+  {
+    id: "link-declined",
+    node: screen(
+      "computers",
+      free,
+      linkAs(view({ state: "failed", reason: "declined", peer: linkPeer })),
+    ),
+    keys: ["l"],
+  },
+  {
+    id: "link-mismatch",
+    node: screen(
+      "computers",
+      free,
+      linkAs(view({ state: "failed", reason: "mismatch", peer: linkPeer }, true)),
+    ),
+    keys: ["l"],
+  },
+  {
+    id: "link-checked",
+    node: screen("computers", free, linkAs(view({ state: "failed", reason: "failed" }, true))),
+    keys: ["l"],
+  },
+  {
+    id: "link-limit",
+    node: screen("computers", free, linkAs(view({ state: "failed", reason: "device_limit" }))),
+    keys: ["l"],
+  },
+  { id: "computers-requests", node: screen("computers", withRequests([asking()])) },
+  { id: "computers-web-on", node: screen("computers", webOn) },
+  { id: "web-ask", node: screen("computers", linked), keys: ["w"] },
+  {
+    id: "web-waiting",
     node: screen("computers", linked, {
-      pair: async () => words,
-      confirmPair: async () => undefined,
-      pairStatus: async () => ({ state: "done" }),
+      webApproval: async () => ({ state: "waiting", url: WEB_SETUP, approvers: [] }),
     }),
-    keys: ["a", "WAIT", ..."1234 5678", "\r", "WAIT", "WAIT", "WAIT", "WAIT", "WAIT"],
+    keys: ["w", "y", "WAIT"],
+    must: [WEB_SETUP],
   },
   {
-    id: "add-stopped",
+    id: "web-confirm",
     node: screen("computers", linked, {
-      pair: async () => words,
-      cancelPair: async () => "stopped" as const,
+      webApproval: async (action) =>
+        action === "start"
+          ? { state: "waiting", url: WEB_SETUP, approvers: [] }
+          : { state: "confirm", approvers: [] },
     }),
-    keys: ["a", "WAIT", "\x1b", "WAIT"],
+    keys: ["w", "y", "WAIT"],
+  },
+  { id: "web-turn-off", node: screen("computers", webOn), keys: ["w"] },
+  { id: "remove-ask", node: screen("computers", linked), keys: [DOWN, "x"] },
+  // The dialogs a linked computer gets over whatever is open
+  { id: "request-new", state: withRequests([asking()]) },
+  { id: "request-new-system-less", state: withRequests([asking({ platform: undefined })]) },
+  {
+    id: "request-limit",
+    state: withRequests([asking({ reason: "device_limit" })]),
+  },
+  { id: "request-checking", state: withRequests([asking({ state: "checking" })]) },
+  {
+    id: "request-number",
+    state: withRequests([asking({ state: "confirm", sas: "4821 0937" })]),
+    must: ["4821 0937"],
   },
   {
-    id: "add-expired",
-    node: screen("computers", linked, {
-      pair: async () => ({ ...words, expiresAt: "2000-01-01T00:00:00Z" }),
-    }),
-    keys: ["a", "WAIT", "WAIT"],
+    id: "request-waiting-peer",
+    state: withRequests([asking({ state: "waiting_peer", sas: "4821 0937" })]),
   },
+  { id: "request-linked", state: withRequests([asking({ state: "done" })]) },
   {
-    id: "add-wrong",
-    node: screen("computers", linked, {
-      pair: async () => words,
-      confirmPair: async () => {
-        throw new Error("That is not the code the other computer shows.");
-      },
-    }),
-    keys: ["a", "WAIT", ..."1111", "\r", "WAIT"],
+    id: "request-stopped",
+    state: withRequests([asking({ state: "failed", reason: "cancelled" })]),
   },
-  { id: "join-wait", node: screen("computers", alone, { pair: neverDone }), keys: ["j"] },
-  { id: "join-code", node: screen("computers", alone, { pair: async () => words }), keys: ["j"] },
-  {
-    id: "join-stopped",
-    node: screen("computers", alone, {
-      pair: async () => words,
-      cancelPair: async () => "stopped" as const,
-    }),
-    keys: ["j", "WAIT", "\x1b", "WAIT"],
-  },
-  {
-    id: "join-wrong",
-    node: screen("computers", alone, {
-      pair: async () => words,
-      confirmPair: async () => {
-        throw new Error("That is not the code the other computer shows.");
-      },
-    }),
-    keys: ["j", "n", "o", "\r", "WAIT"],
-    must: ["That is not the code the other computer shows."],
-  },
+  { id: "request-taken", state: withRequests([asking({ state: "taken" })]) },
+  { id: "request-over-screen", state: { ...withRequests([asking()]), ...team(5) } },
+  { id: "web-notice", state: held },
   { id: "rename-computer", node: screen("computers", linked), keys: ["r"] },
   { id: "conflict", node: screen("computers", conflicted) },
   { id: "conflict-fix", node: screen("computers", conflicted), keys: ["f"] },

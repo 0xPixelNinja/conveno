@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { AppActions, AppState } from "../contract.js";
 import { Kit } from "../kit/harness.js";
 import { DialogProvider } from "../kit/index.js";
+import { LINK_TEXT, type LinkView } from "../pair.js";
 import { flush, pressUntil } from "../test-helpers.js";
 import { ComputersScreen, listCode, matchListCode, nameProblem } from "./computers.js";
 import type { HomeDeps } from "./deps.js";
@@ -200,7 +201,7 @@ describe("fix a list that does not match", () => {
     await m.press(RIGHT, () => expect(m.frame()).toContain("[ Forget it (y) ]"));
     m.r.stdin.write("\r");
     await vi.waitFor(() => expect(resetDeviceList).toHaveBeenCalled());
-    await vi.waitFor(() => expect(m.frame()).toContain("Choose Join with a"));
+    await vi.waitFor(() => expect(m.frame()).toContain("Choose Link this"));
   });
 
   it("does nothing on Not now", async () => {
@@ -247,18 +248,17 @@ describe("linking, from the QA run", () => {
     } as never,
   };
 
-  it("a removed computer says so, and a and j point at starting over", async () => {
-    const pair = vi.fn(async () => ({ words: ["1", "2"], expiresAt: "2999-01-01T00:00:00Z" }));
-    const m = mount(removedState, { pair });
+  it("a removed computer says so, and l points at starting over", async () => {
+    const startLink = vi.fn(async () => undefined);
+    const m = mount(removedState, { startLink });
     expect(m.frame()).toContain("This computer was removed");
     expect(m.frame()).toContain("[ Start over on this computer ]");
     expect(m.frame()).toContain("f start over");
     // The stale list is not shown as if both were just offline.
     expect(m.frame()).not.toContain("laptop");
-    await m.press("a", () => expect(m.frame()).toContain("Press f to start over"));
-    await m.press("j", () => expect(m.frame()).toContain("Press f to start over"));
+    await m.press("l", () => expect(m.frame()).toContain("Press f to start over"));
     expect(m.frame()).not.toContain("Sign in first");
-    expect(pair).not.toHaveBeenCalled();
+    expect(startLink).not.toHaveBeenCalled();
   });
 
   it("starts over as a new computer from the button, after a question", async () => {
@@ -271,15 +271,27 @@ describe("linking, from the QA run", () => {
     await vi.waitFor(() => expect(m.frame()).toContain("This is a new"));
   });
 
-  it("in a list conflict, a and j point at the fix here, before anything else", async () => {
-    const pair = vi.fn(async () => ({ words: ["1", "2"], expiresAt: "2999-01-01T00:00:00Z" }));
-    const m = mount(conflicted, { pair });
-    for (const key of ["a", "j"]) {
-      await m.press(key, () => expect(m.frame()).toContain("Fix the lists first"));
-    }
+  it("in a list conflict, l and a point at the fix here, before anything else", async () => {
+    const startLink = vi.fn(async () => undefined);
+    const m = mount(conflicted, { startLink });
+    await m.press("l", () => expect(m.frame()).toContain("Fix the lists first"));
+    const member = mount(
+      {
+        ...conflicted,
+        devices: {
+          devices: [
+            { ...device("desk", true), addedAt: "2026-12-01T00:00:00.000Z" },
+            { ...device("laptop"), addedAt: "2026-12-01T00:00:00.000Z" },
+          ],
+          conflict: { kind: "not_prefix", detail: "x", relay: { head: HEAD, length: 3 } },
+        } as never,
+      },
+      { startLink },
+    );
+    await member.press("a", () => expect(member.frame()).toContain("Fix the lists first"));
     expect(m.frame()).not.toContain("already linked");
     expect(m.frame()).not.toContain("Open Other computers");
-    expect(pair).not.toHaveBeenCalled();
+    expect(startLink).not.toHaveBeenCalled();
   });
 
   it("does not offer a list that was cleared", async () => {
@@ -304,44 +316,26 @@ describe("linking, from the QA run", () => {
     expect(renameDevice).not.toHaveBeenCalled();
   });
 
-  it("shows the daemon's hint while waiting, such as both computers choosing Add", async () => {
-    const pair = vi.fn(
-      (_role?: "invite" | "join", onNotice?: (n: string | undefined) => void) =>
-        new Promise<{ words: string[]; expiresAt: string }>(() => {
-          onNotice?.("Both computers are waiting. On one of them choose Join with a code instead.");
-        }),
-    );
-    const m = mount(base, { pair });
-    await m.press("a", () => expect(m.frame()).toContain("Both computers are waiting"));
-    expect(m.frame()).not.toContain("Waiting for the other computer");
-  });
-
-  it("closes the code prompt and says so when the other computer stops", async () => {
-    let state = "confirm";
-    const pair = vi.fn(async () => ({
-      words: ["1234", "5678"],
-      expiresAt: "2999-01-01T00:00:00Z",
-    }));
-    const pairStatus = vi.fn(async () => ({
-      state,
-      ...(state === "failed" ? { error: "The other computer stopped linking." } : {}),
-    }));
-    const cancelPair = vi.fn(async () => "stopped" as const);
-    const m = mount(base, { pair, pairStatus, cancelPair });
-    await m.press("a", () => expect(m.frame()).toContain("1234 5678"));
-    state = "failed";
-    await vi.waitFor(() => expect(m.frame()).toContain("The other computer stopped linking."));
-    expect(m.frame()).not.toContain("1234 5678");
-    expect(cancelPair).not.toHaveBeenCalled();
+  it("shows the daemon's hint while waiting, such as the relay being out of reach", async () => {
+    const notice = "Can't reach the internet right now. Still trying.";
+    const startLink = vi.fn(async (onView: (v: LinkView) => void) => {
+      onView({ status: { linkId: "l1", state: "waiting", notice }, sawNumber: false });
+    });
+    const m = mount(base, { startLink });
+    await m.press("l", () => expect(m.frame()).toContain(notice));
+    expect(m.frame()).not.toContain(LINK_TEXT.waiting);
   });
 
   it("does not claim nothing got linked when stopping is refused", async () => {
-    const cancelPair = vi.fn(async (): Promise<"stopped" | "linked"> => {
+    const startLink = vi.fn(async (onView: (v: LinkView) => void) => {
+      onView({ status: { linkId: "l1", state: "waiting_peer" }, sawNumber: true });
+    });
+    const answerLink = vi.fn(async (): Promise<void> => {
       throw new Error("Linking is almost done, so it can't be stopped now.");
     });
-    const m = mount(base, { pair: () => new Promise(() => undefined), cancelPair });
-    await m.press("a", () => expect(m.frame()).toContain("Waiting for the other computer"));
+    const m = mount(base, { startLink, answerLink });
+    await m.press("l", () => expect(m.frame()).toContain("to say yes"));
     await m.press(ESC, () => expect(m.frame()).toContain("almost done"));
-    expect(m.frame()).not.toContain("Linking stopped");
+    expect(m.frame()).not.toContain(LINK_TEXT.stopped);
   });
 });

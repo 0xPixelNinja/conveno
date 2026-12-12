@@ -13,7 +13,7 @@
  * Cases: empty, 5 and 12 sessions at 120x30, then 14 sessions at 60x20, 80x24, 100x30 (with
  * space: the detail as a dialog), 120x30, 140x40 and 200x55 (the detail docked), then at 100x30
  * the dialogs: the menu, the activity log (a), a message (m) with the focus in the box and on
- * Send, rename (r) and rename from the menu (Back), remove (x), and the pairing words over Other
+ * Send, rename (r) and rename from the menu (Back), remove (x), and the add-a-computer hint over Other
  * computers; and a window too small.
  * Colour needs a terminal that supports it: run with FORCE_COLOR=3 when piping to a recorder.
  */
@@ -227,7 +227,7 @@ await show({
   keys: ["\x1b[B", "x"],
 });
 await show({
-  title: "100x30, the pairing words over Other computers",
+  title: "100x30, the add-a-computer hint over Other computers",
   file: "home-100x30-pairing.txt",
   state: {
     ...team(14),
@@ -237,6 +237,21 @@ await show({
       device: { deviceId: "d1", name: "desk", fingerprint: "ab:cd" },
       peers: [],
     } as unknown as AppState["relay"],
+    devices: {
+      devices: [
+        {
+          deviceId: "d1",
+          name: "desk",
+          fingerprint: "ab:cd",
+          self: true,
+          online: true,
+          sessions: 0,
+          addedAt: "2026-12-01T10:00:00.000Z",
+        },
+      ],
+      revoked: [],
+      approvers: [],
+    } as unknown as AppState["devices"],
   },
   columns: 100,
   rows: 30,

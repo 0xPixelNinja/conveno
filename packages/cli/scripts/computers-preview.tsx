@@ -8,6 +8,7 @@
  * Sizes: 80x24, 60x20, 120x30.
  */
 
+import type { LinkStatus } from "@conveno/protocol";
 import { Box, Text } from "ink";
 import { type ReactNode, useEffect } from "react";
 import type { AppActions, AppState } from "../src/tui/contract.js";
@@ -17,6 +18,7 @@ import type { HomeDeps } from "../src/tui/home/deps.js";
 import { fakeStore } from "../src/tui/home/fixtures.js";
 import { DialogProvider, useDialog } from "../src/tui/kit/dialog.js";
 import { Kit, renderAt } from "../src/tui/kit/harness.js";
+import type { LinkView } from "../src/tui/pair.js";
 
 const colour = !process.argv.includes("--plain");
 const deps: HomeDeps = {
@@ -28,13 +30,15 @@ const deps: HomeDeps = {
 const flush = async (): Promise<void> => {
   for (let i = 0; i < 8; i++) await new Promise((r) => setImmediate(r));
 };
-const device = (name: string, self: boolean) => ({
+const device = (name: string, self: boolean, over: Record<string, unknown> = {}) => ({
+  addedAt: "2026-12-01T10:00:00.000Z",
   deviceId: name,
   name,
   fingerprint: "ab:cd",
   self,
   online: true,
   sessions: 2,
+  ...over,
 });
 const relay = {
   state: "connected",
@@ -54,7 +58,7 @@ const alone: Partial<AppState> = {
 const free: Partial<AppState> = {
   account: { signedIn: true, plan: "free" },
   relay: { ...(relay as object), state: "unpaired" } as never,
-  devices: { devices: [device("desk", true)] } as never,
+  devices: { devices: [device("desk", true, { addedAt: undefined })] } as never,
 };
 const head = `1a2b3c4d5e6f7a8b${"0".repeat(48)}`;
 const conflicted: Partial<AppState> = {
@@ -64,7 +68,16 @@ const conflicted: Partial<AppState> = {
     conflict: { kind: "not_prefix", detail: "x", relay: { head, length: 3 } },
   } as never,
 };
-const words = { words: ["1234", "5678"], expiresAt: "2999-01-01T00:00:00Z" };
+const view = (status: Omit<LinkStatus, "linkId">, sawNumber = false): LinkView => ({
+  status: { linkId: "l1", ...status },
+  sawNumber,
+});
+const peer = { deviceId: "01KB0000000000000000000002" as never, name: "laptop" };
+const linkAs = (v: LinkView): Partial<AppActions> => ({
+  startLink: async (onView) => {
+    onView(v);
+  },
+});
 
 function Opener({ node, title }: { node: ReactNode; title: string }) {
   const dialog = useDialog();
@@ -94,64 +107,46 @@ const cases: Case[] = [
     state: { account: { signedIn: false } },
   },
   { title: "Other computers, free plan", screen: "computers", state: free },
-  { title: "Other computers, trial, none linked", screen: "computers", state: alone },
+  { title: "Other computers, only this one so far", screen: "computers", state: alone },
   { title: "Other computers, Pro, linked", screen: "computers", state: linked },
+  { title: "Add a computer, the hint", screen: "computers", state: linked, keys: ["a"] },
   {
-    title: "Add: waiting for the other computer",
+    title: "Link: waiting for a yes",
     screen: "computers",
-    state: linked,
-    actions: { pair: () => new Promise(() => undefined) },
-    keys: ["a"],
+    state: free,
+    actions: linkAs(view({ state: "waiting", online: 2 })),
+    keys: ["l"],
   },
   {
-    title: "Add: code shown, asking for the other one",
+    title: "Link: no other computer is on",
     screen: "computers",
-    state: linked,
-    actions: { pair: async () => words },
-    keys: ["a"],
+    state: free,
+    actions: linkAs(view({ state: "waiting", online: 0 })),
+    keys: ["l"],
   },
   {
-    title: "Join: waiting for the other computer",
+    title: "Link: check the number",
     screen: "computers",
-    state: alone,
-    actions: { pair: () => new Promise(() => undefined) },
-    keys: ["j"],
+    state: free,
+    actions: linkAs(view({ state: "confirm", sas: "4821 0937", peer }, true)),
+    keys: ["l"],
   },
   {
-    title: "Join: code shown, asking for the other one",
+    title: "Link: linked",
     screen: "computers",
-    state: alone,
-    actions: { pair: async () => words },
-    keys: ["j"],
+    state: free,
+    actions: linkAs(view({ state: "done", peer }, true)),
+    keys: ["l"],
   },
   {
-    title: "Join: wrong code",
+    title: "Link: the other computer said no",
     screen: "computers",
-    state: alone,
-    actions: {
-      pair: async () => words,
-      confirmPair: async () => {
-        throw new Error("That is not the code the other computer shows.");
-      },
-    },
-    keys: ["j", "n", "o", "\r"],
+    state: free,
+    actions: linkAs(view({ state: "failed", reason: "declined", peer })),
+    keys: ["l"],
   },
-  {
-    title: "Linked",
-    screen: "computers",
-    state: alone,
-    actions: { pair: async () => words, pairStatus: async () => ({ state: "done" }) },
-    keys: ["j", "x", "\r", "WAIT"],
-  },
-  {
-    title: "Timeout",
-    screen: "computers",
-    state: alone,
-    actions: {
-      pair: async () => ({ ...words, expiresAt: new Date(Date.now() + 50).toISOString() }),
-    },
-    keys: ["j", "WAIT"],
-  },
+  { title: "Web approval, ask", screen: "computers", state: linked, keys: ["w"] },
+  { title: "Remove a computer", screen: "computers", state: linked, keys: ["\x1b[B", "x"] },
   { title: "Rename this computer", screen: "computers", state: linked, keys: ["r"] },
   {
     title: "Rename, name already in use",

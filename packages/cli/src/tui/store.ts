@@ -45,7 +45,7 @@ import {
   type Store,
 } from "./contract.js";
 import { answerErrorText } from "./needs.js";
-import { cancelPair, confirmPair, pairStatus, startPair } from "./pair.js";
+import { answerRequest, type LinkRun, startLink } from "./pair.js";
 import { applyFix, getExtras, loadCheckup, loadSetup, planFix, setHelpers } from "./setup-data.js";
 
 /** Where the 14-day trial starts: the billing page of the web app (`CONVENO_APP_URL`, else production). */
@@ -68,6 +68,7 @@ export interface StoreOptions {
 const initial = (): AppState => ({
   connection: "connecting",
   sessions: [],
+  requests: [],
   activity: [],
 });
 
@@ -76,13 +77,16 @@ const reason = (e: unknown): string => (e instanceof Error ? e.message : String(
 const downState = (e: unknown): "daemon-down" | "stopped" =>
   (e as { kind?: unknown } | null)?.kind === "uninstalled" ? "stopped" : "daemon-down";
 
-function upsert<T extends { id: string }>(list: T[], item: T): T[] {
-  const i = list.findIndex((x) => x.id === item.id);
+function upsertBy<T>(list: T[], item: T, key: (x: T) => string): T[] {
+  const i = list.findIndex((x) => key(x) === key(item));
   if (i < 0) return [...list, item];
   const next = list.slice();
   next[i] = item;
   return next;
 }
+
+const upsert = <T extends { id: string }>(list: T[], item: T): T[] =>
+  upsertBy(list, item, (x) => x.id);
 
 /** Open and away sessions show in the app. */
 const shown = (s: Session): boolean => s.status !== "offline";
@@ -99,6 +103,7 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
   let offEvent: (() => void) | undefined;
   let closed = false;
   let reconnecting = false;
+  let link: LinkRun | undefined;
   const timers = new Set<ReturnType<typeof setInterval>>();
   const tracker = createActivityTracker();
 
@@ -142,6 +147,12 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
         } else patch.sessions = upsert(state.sessions, s);
         break;
       }
+      case "devices.request": {
+        const r = e.data.request;
+        const next = upsertBy(state.requests, r, (x) => x.requestId);
+        patch.requests = next;
+        break;
+      }
     }
     set(patch);
   }
@@ -150,13 +161,15 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
 
   async function pollRelay(c: ConvenoClient): Promise<void> {
     // A daemon with the relay off answers MethodNotFound (or an error): leave both undefined.
-    const [relay, devices] = await Promise.all([
+    const [relay, devices, requests] = await Promise.all([
       c["relay.status"]({}).catch(() => undefined),
       c["devices.list"]({}).catch(() => undefined),
+      c["devices.requests"]({}).catch(() => undefined),
     ]);
     const patch: Partial<AppState> = {};
     if (relay) patch.relay = relay as RelayStatus;
     if (devices) patch.devices = devices as DeviceList;
+    if (requests) patch.requests = requests.requests;
     if (relay || devices || state.relay || state.devices) set(patch);
   }
 
@@ -343,33 +356,42 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
     async setHelpers(on) {
       setHelpers(ctx, on);
     },
-    pair: async (role, onNotice) => {
-      const r = await startPair(live(), {
-        ...(role ? { role } : {}),
-        ...(onNotice ? { onStatus: (s: { notice?: string }) => onNotice(s.notice) } : {}),
+    async startLink(onView) {
+      link?.stop();
+      link = undefined;
+      link = await startLink(live(), {
+        onView: (v) => {
+          onView(v);
+          // Linked: show the computers at once, not at the next poll.
+          if (v.status.state === "done") void pollRelay(live()).catch(() => undefined);
+        },
       });
-      return { words: r.words, expiresAt: r.expiresAt };
     },
-    async pairStatus() {
-      const s = await pairStatus(live());
-      // Linked: show the new computer in the list at once, not at the next poll.
-      if (s?.state === "done") await pollRelay(live());
-      return s
-        ? {
-            state: s.state,
-            ...(s.error ? { error: s.error } : {}),
-            ...(s.reason ? { reason: s.reason } : {}),
-            ...(s.notice ? { notice: s.notice } : {}),
-          }
-        : undefined;
+    async answerLink(accept) {
+      if (!link) throw new Error("Nothing is being linked.");
+      await link.answer(accept);
     },
-    async confirmPair(code) {
-      await confirmPair(live(), true, code);
+    stopLink() {
+      link?.stop();
+      link = undefined;
+    },
+    async answerRequest(requestId, answer) {
+      const r = await answerRequest(live(), requestId, answer);
+      set({ requests: upsertBy(state.requests, r, (x) => x.requestId) });
+      if (r.state === "done") await pollRelay(live());
+      return r;
+    },
+    async keepDevice(deviceId) {
+      await live()["devices.keep"]({ device: deviceId as never });
       await pollRelay(live());
     },
-    async cancelPair() {
-      const r = await cancelPair(live());
-      if (r === "linked") await pollRelay(live());
+    async webApproval(action, approverId) {
+      const r = await live()["devices.webApproval"]({
+        action,
+        ...(approverId ? { approverId: approverId as never } : {}),
+      });
+      if (action === "start" && r.url) openInBrowser(ctx.platform, r.url);
+      if (action !== "status") await pollRelay(live());
       return r;
     },
     async revokeDevice(deviceId) {

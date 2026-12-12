@@ -5,6 +5,7 @@ import {
   AccountError,
   type AccountIo,
   CLIS,
+  type ConvenoClient,
   completeLogin,
   dataPaths,
   defaultProcessIo,
@@ -24,7 +25,7 @@ import type { CliKind } from "@conveno/protocol";
 import { openInBrowser, showCode } from "../../account.js";
 import { warmAcpAdapters } from "../../acp-warm.js";
 import { StoppedError } from "../../apply.js";
-import { adapterEnv, type Ctx } from "../../ctx.js";
+import { adapterEnv, type Ctx, connectOpts } from "../../ctx.js";
 import { partState } from "../../doctor.js";
 import { plainError, tilde } from "../../fmt.js";
 import { readWorkerAccess, saveWorkerAccess, type WorkerAccess } from "../../helper-access.js";
@@ -40,6 +41,7 @@ import {
 } from "../../installers.js";
 import { chosenTools, saveChoice } from "../../tools.js";
 import { noticeShownBySetup, reportSetupDone, type SetupResult } from "../../usage.js";
+import { type LinkRun, type LinkView, startLink } from "../pair.js";
 import { applyFix, fixIdWith, planFix } from "../setup-data.js";
 import { TOOL_ORDER, toolName } from "./copy.js";
 
@@ -89,6 +91,15 @@ export type StepResult =
 
 export type SignInResult = { ok: true } | { ok: false; reason: string };
 
+/** Where this computer stands once it is signed in. */
+export type Membership =
+  /** It made the list: there is nothing to link. */
+  | { kind: "first" }
+  /** It is not in the list yet and has to ask. */
+  | { kind: "new"; name: string }
+  /** The daemon did not say in time, or this computer is in a state Other computers explains. */
+  | { kind: "unknown" };
+
 /** Everything the onboarding does to the outside world. */
 export interface OnboardingDeps {
   /** What is on this computer, in display order. Never rejects. */
@@ -115,6 +126,19 @@ export interface OnboardingDeps {
     signal: AbortSignal;
     onCode(info: { url: string; page?: string; code: string }): void;
   }): Promise<SignInResult>;
+  /**
+   * After sign-in: wait for the background service to connect and say whether this computer is
+   * the first one or has to link. Never rejects; `unknown` when it cannot tell.
+   */
+  membership(signal: AbortSignal): Promise<Membership>;
+  /** The new computer starts asking its linked computers. Rejects with a plain reason. */
+  startLink(onView: (v: LinkView) => void): Promise<void>;
+  /** Yes or No on the number. No, and cancel, stop the link at any step. */
+  answerLink(accept: boolean): Promise<void>;
+  /** Stop following the link. */
+  stopLink(): void;
+  /** The names of the other linked computers. Empty when it cannot say. */
+  linkedPeers(): Promise<string[]>;
   /** Which of these tools are running right now. */
   running(clis: CliKind[]): Promise<CliKind[]>;
   /**
@@ -487,11 +511,23 @@ export function allowAdapterDownloads(ctx: Ctx, clis: readonly CliKind[]): void 
   }
 }
 
+const MEMBERSHIP_WAIT_MS = 20_000;
+const MEMBERSHIP_POLL_MS = 500;
+
 const SIGN_IN_FAILED = "Couldn't sign you in. You can try again any time from Other computers.";
 
 /** The real side effects for `ctx`. */
 export function createOnboardingDeps(ctx: Ctx): OnboardingDeps {
   const probes = probing(ctx);
+  let client: Promise<ConvenoClient> | undefined;
+  let link: LinkRun | undefined;
+  const daemon = (): Promise<ConvenoClient> => {
+    client ??= ctx.connect(connectOpts(ctx, true)).catch((e: unknown) => {
+      client = undefined;
+      throw e;
+    });
+    return client;
+  };
   // Installing or updating changes what a probe finds.
   const afterChange = async (r: Promise<StepResult>): Promise<StepResult> => {
     const done = await r;
@@ -545,6 +581,45 @@ export function createOnboardingDeps(ctx: Ctx): OnboardingDeps {
           };
         }
         return { ok: false, reason: SIGN_IN_FAILED };
+      }
+    },
+    membership: async (signal) => {
+      // The service connects to the relay a moment after the login; poll until it says.
+      const until = Date.now() + MEMBERSHIP_WAIT_MS;
+      while (!signal.aborted && Date.now() < until) {
+        try {
+          const r = await (await daemon())["relay.status"]({});
+          if (r.state === "unpaired") return { kind: "new", name: r.device.name };
+          if (r.state === "connected" && r.list) {
+            return r.peers.length === 0 ? { kind: "first" } : { kind: "unknown" };
+          }
+          if (["device_limit", "revoked", "upgrade_required"].includes(r.state)) {
+            return { kind: "unknown" };
+          }
+        } catch {
+          // Not up yet: try again.
+        }
+        await new Promise((resolve) => setTimeout(resolve, MEMBERSHIP_POLL_MS));
+      }
+      return { kind: "unknown" };
+    },
+    startLink: async (onView) => {
+      link?.stop();
+      link = await startLink(await daemon(), { onView });
+    },
+    answerLink: async (accept) => {
+      if (link) await link.answer(accept);
+    },
+    stopLink: () => {
+      link?.stop();
+      link = undefined;
+    },
+    linkedPeers: async () => {
+      try {
+        const r = await (await daemon())["devices.list"]({});
+        return r.devices.filter((d) => !d.self).map((d) => d.name);
+      } catch {
+        return [];
       }
     },
     running: async (clis) => {

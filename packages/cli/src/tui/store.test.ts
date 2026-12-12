@@ -366,3 +366,33 @@ describe("billingUrl", () => {
     );
   });
 });
+
+describe("store: linking requests", () => {
+  const request = (state: "new" | "checking" | "failed") => ({
+    requestId: "r1",
+    deviceId: "01KB0000000000000000000009" as never,
+    name: "Dev-PC",
+    since: "2026-12-12T10:00:00.000Z",
+    state,
+  });
+
+  it("keeps the requests that the daemon announces, one for each new computer", async () => {
+    const { store, client } = await make(fakeClient({ relay: true }));
+    expect(store.getState().requests).toEqual([]);
+    client.emit({ event: "devices.request", data: { request: request("new") } });
+    client.emit({ event: "devices.request", data: { request: request("checking") } });
+    expect(store.getState().requests.map((r) => r.state)).toEqual(["checking"]);
+  });
+
+  it("answers a request through the daemon and keeps what it says now", async () => {
+    const { store, client } = await make(fakeClient({ relay: true }));
+    client.emit({ event: "devices.request", data: { request: request("new") } });
+    const r = await store.actions.answerRequest("r1", "check");
+    expect(client.calls["devices.requestAnswer"]).toHaveBeenCalledWith({
+      requestId: "r1",
+      answer: "check",
+    });
+    expect(r.state).toBe("checking");
+    expect(store.getState().requests.map((x) => x.state)).toEqual(["checking"]);
+  });
+});
