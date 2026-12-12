@@ -1,9 +1,13 @@
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { connect } from "@conveno/client";
+import { encodeLaunchSpec, type HostedWakeRequest } from "@conveno/core";
 import { afterEach, describe, expect, it } from "vitest";
+import { agyRelayHost } from "./agy-relay.js";
 import { PromptCancelled } from "./fmt.js";
 import { main } from "./main.js";
-import { fakeAdapter, type TestCtx, testCtx } from "./test-utils.js";
+import { fakeAdapter, startTestDaemon, type TestCtx, testCtx } from "./test-utils.js";
 
 const ctxs: TestCtx[] = [];
 afterEach(async () => {
@@ -247,6 +251,77 @@ describe("conveno spawn-run", () => {
     const c = await make();
     expect(await main(["spawn-run", join(c.root, "none.json")], c)).toBe(1);
     expect(c.errText()).toContain("Could not read the");
+  });
+
+  it("a window Conveno opens is woken quietly though agy hides its token", async () => {
+    const c = await make();
+    const started: HostedWakeRequest[] = [];
+    const d = await startTestDaemon(c, {
+      wakeHosts: {
+        antigravity: {
+          exeNames: ["agy"],
+          start: (req, io) => {
+            started.push(req);
+            return agyRelayHost.start({ ...req, exe: join(c.root, "no-agy") }, io);
+          },
+        },
+      },
+    });
+    const client = await connect({
+      kind: "cli",
+      dataDir: c.dataDir,
+      socketPath: c.socketPath as string,
+      autoStart: false,
+    });
+    const pidFile = join(c.root, "pid");
+    const doneFile = join(c.root, "done");
+    // Like agy: it takes the token and removes it from its own environment, so its hooks lack it.
+    const script = `const fs = require("fs");
+const had = process.env.AGY_T !== undefined;
+delete process.env.AGY_T;
+fs.writeFileSync(process.argv[1], had ? String(process.pid) : "none");
+const t = setInterval(() => { if (fs.existsSync(process.argv[2])) clearInterval(t); }, 5);`;
+    const launch = join(c.root, "launch.json");
+    await writeFile(
+      launch,
+      encodeLaunchSpec({
+        file: process.execPath,
+        args: ["-e", script, pidFile, doneFile],
+        cwd: c.root,
+        title: "agy-w",
+        record: join(c.root, "rec.json"),
+        tokenEnv: "AGY_T",
+      }),
+    );
+    const until = async (ok: () => Promise<boolean>) => {
+      for (let i = 0; i < 400 && !(await ok()); i++) await new Promise((r) => setTimeout(r, 5));
+    };
+    const hand = (hostPid: number) =>
+      client["wake.host"]({
+        cli: "antigravity",
+        nativeId: "ec33ebf9-0cba-4100-8142-c61503f6c587",
+        exe: "/opt/agy/agy",
+        env: {},
+        hostPid,
+      });
+    try {
+      const running = main(["spawn-run", launch], c);
+      await until(async () => existsSync(pidFile));
+      const pid = Number(readFileSync(pidFile, "utf8"));
+      expect(pid).toBeGreaterThan(0);
+      // The Stop hook hands over the window with no token; the daemon has the runner's.
+      await until(async () => (await hand(pid)).hosted);
+      expect(started.at(-1)?.token).toMatch(/^[0-9a-f]{64}$/);
+      expect(started.at(-1)?.env).toEqual({});
+      writeFileSync(doneFile, "");
+      expect(await running).toBe(0);
+      // The window closed: the daemon forgot its token.
+      await until(async () => !(await hand(pid)).hosted);
+      expect((await hand(pid)).hosted).toBe(false);
+    } finally {
+      await client.close();
+      await d.stop();
+    }
   });
 });
 

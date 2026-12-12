@@ -48,10 +48,16 @@ export function decodeLaunchSpec(text: string): LaunchSpec {
 }
 
 /**
+ * Hands the window's token and the CLI's process id to the daemon (`wake.token`). Resolves to a
+ * function that ends the hand-over, called once the CLI has exited.
+ */
+export type GiveToken = (pid: number, token: string) => Promise<() => Promise<void>>;
+
+/**
  * Run the CLI a launch file describes, in this terminal, and return its exit code. The file is
  * deleted first: it holds the task. This is what `conveno spawn-run` does inside the new window.
  */
-export async function runLaunchFile(path: string): Promise<number> {
+export async function runLaunchFile(path: string, giveToken?: GiveToken): Promise<number> {
   const spec = decodeLaunchSpec(readFileSync(path, "utf8"));
   rmSync(path, { force: true });
   updateSpawnRecord(spec.record, { pid: process.pid });
@@ -63,9 +69,12 @@ export async function runLaunchFile(path: string): Promise<number> {
   const env: NodeJS.ProcessEnv = Object.fromEntries(
     Object.entries(process.env).filter(([k]) => k !== "CONVENO_ACP_WORKER"),
   );
-  // Made here, in the new window, so the token is never on a command line or on disk.
-  if (spec.tokenEnv) env[spec.tokenEnv] = randomBytes(32).toString("hex");
-  return await new Promise<number>((resolve) => {
+  // Made here, in the new window, so the token is never on a command line or on disk. The CLI
+  // may remove it from its own environment (agy does), so the daemon gets it from here.
+  const token = spec.tokenEnv ? randomBytes(32).toString("hex") : undefined;
+  if (spec.tokenEnv && token !== undefined) env[spec.tokenEnv] = token;
+  let given: Promise<(() => Promise<void>) | undefined> | undefined;
+  const code = await new Promise<number>((resolve) => {
     const child = spawn(spec.file, spec.args, {
       cwd: spec.cwd,
       stdio: "inherit",
@@ -77,7 +86,12 @@ export async function runLaunchFile(path: string): Promise<number> {
       resolve(127);
     });
     child.once("exit", (code, signal) => resolve(code ?? (signal ? 128 : 1)));
+    if (giveToken && token !== undefined && child.pid !== undefined) {
+      given = giveToken(child.pid, token).catch(() => undefined);
+    }
   });
+  await (await given)?.().catch(() => undefined);
+  return code;
 }
 
 /** Write a launch file readable by the owner only. */

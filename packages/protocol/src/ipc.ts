@@ -536,12 +536,12 @@ export const ipcMethods = {
   },
   /**
    * A window hands the daemon what its own wake needs (Antigravity: the conversation, agy's
-   * `agentapi` and the language server's address and CSRF token, from the agent's shell, from
-   * agy's shared server, or from the hook of a window started with a token; with no address the
-   * daemon finds the port among agy's own loopback ports). The daemon keeps it in memory only,
-   * never logs or stores it, and
-   * runs the wake until the window's process `hostPid` exits. A newer request for the same window
-   * replaces the older one (`already: true`). `hosted: false`: this daemon has no wake host for `cli`.
+   * `agentapi` and the language server's address and CSRF token, from the agent's shell or from
+   * agy's shared server; with no token the daemon uses the one `wake.token` gave for `hostPid`, and
+   * with no address it finds the port among agy's own loopback ports). The daemon keeps it in
+   * memory only, never logs or stores it, and runs the wake until the window's process `hostPid`
+   * exits. A newer request for the same window replaces the older one (`already: true`).
+   * `hosted: false`: this daemon has no wake host for `cli`, or no token for the window.
    */
   "wake.host": {
     params: z.object({
@@ -554,6 +554,19 @@ export const ipcMethods = {
       hostPid: z.number().int().positive().optional(),
     }),
     result: z.object({ hosted: z.boolean(), already: z.boolean().optional() }),
+  },
+  /**
+   * The program that started a window hands over the token it gave the window's CLI
+   * (`windowTokenEnv`), with the CLI's process id. Antigravity removes the variable from its own
+   * environment, so its hooks never see it. The daemon keeps it in memory only, for `wake.host` of
+   * that process, and drops it when this connection closes.
+   */
+  "wake.token": {
+    params: z.object({
+      hostPid: z.number().int().positive(),
+      token: z.string().regex(/^[A-Za-z0-9._~+/=-]{16,256}$/, "invalid token"),
+    }),
+    result: z.object({ ok: z.literal(true) }),
   },
   "daemon.shutdown": { params: z.object({}), result: z.object({ ok: z.literal(true) }) },
   "session.list": { params: ListParams, result: z.object({ sessions: z.array(Session) }) },

@@ -28,16 +28,16 @@ import { type Ctx, connectOpts } from "./ctx.js";
  * keeps it in memory only and runs one relay per agy window (`serveRelay`): the shared waker for the
  * Conveno session whose native id is the conversation, sending each batch with
  * `<agy> agentapi send-message <conversation id> <text>`, which starts a turn in an idle
- * conversation. When the window moves to another conversation (/clear, /resume) the relay follows
- * its session there; it stops within about a second of agy exiting. When the daemon cannot take it
+ * conversation. When the window moves to another conversation (/clear, /resume) the relay stops,
+ * and the next turn end there asks for it again; it stops within about a second of agy exiting. When the daemon cannot take it
  * (an older daemon, or none), the command starts the same relay as a process of its own, outside
  * agy's command: detached on POSIX, through WMI on Windows, where agy kills every process of a
  * command's job object when the command ends and allows no breakaway (checked live, agy 1.5.26).
  *
  * The daemon runs the same relay for a window the antigravity `Stop` hook hands over without the
  * model: one attached to agy's shared server (the address and token come from its discovery file)
- * or one started with `ANTIGRAVITY_SERVER_CSRF_TOKEN` (only the token: `findLsAddress` tries the
- * agy process's own loopback ports). After a hand-over from the chat the command leaves a marker,
+ * or one `conveno spawn-run` started with `ANTIGRAVITY_SERVER_CSRF_TOKEN` (the runner gave the
+ * daemon the token, `wake.token`; `findLsAddress` tries the agy process's own loopback ports). After a hand-over from the chat the command leaves a marker,
  * and the next `PreInvocation` hook ends the turn, so the model writes no reply.
  *
  * `send-message` answers exit 0 and echoes any recipient id, even one no conversation has (agy
@@ -332,7 +332,7 @@ function agentApiEnv(w: RelayWindow): NodeJS.ProcessEnv {
 
 /**
  * The language server address of a window that was handed over with only its token (a window
- * started with `ANTIGRAVITY_SERVER_CSRF_TOKEN`, see the adapter's quiet wake): the first loopback
+ * `conveno spawn-run` started with `ANTIGRAVITY_SERVER_CSRF_TOKEN`): the first loopback
  * port of the agy process where `agentapi get-conversation-metadata` knows the conversation with
  * that token. The token goes only to ports that agy process holds. Undefined when none answers.
  */
@@ -360,6 +360,7 @@ export async function serveRelay(w: RelayWindow, deps: ServeDeps): Promise<Relay
   let conversationId = w.conversationId;
   const agyPid =
     w.agyPid !== undefined && Number.isInteger(w.agyPid) && w.agyPid > 0 ? w.agyPid : undefined;
+  const follows = agyPid !== undefined && w.env.ANTIGRAVITY_CONVERSATION_ID === undefined;
   const io: AgentApiIo = {
     platform: deps.platform,
     env: agentApiEnv(w),
@@ -418,8 +419,10 @@ export async function serveRelay(w: RelayWindow, deps: ServeDeps): Promise<Relay
         const { sessions } = await c["session.list"]({ cli: "antigravity" });
         session = sessions.find((s) => s.nativeId === conversationId && s.status !== "offline");
         // One relay per agy window: after /clear or /resume the window's session holds another
-        // conversation, and the same window's token still serves it. Follow it there.
-        if (!session && agyPid !== undefined) {
+        // conversation, and the same window's token still serves it. Follow it there, unless the
+        // relay came from the agent's shell: its variables name the old conversation, and agy
+        // then runs the turn there. That window is asked for the relay again.
+        if (!session && follows) {
           const moved = sessions.find(
             (s) =>
               s.status !== "offline" &&
@@ -500,7 +503,7 @@ export async function serveRelay(w: RelayWindow, deps: ServeDeps): Promise<Relay
           sessions: [] as Session[],
         }));
         const now = sessions.find((s) => s.id === sessionId);
-        if (!now || now.nativeId === target || agyPid === undefined) return "superseded";
+        if (!now || now.nativeId === target || !follows) return "superseded";
       }
       // offline, timeout, moved: look for the session again (agy may register it anew).
       looking = Date.now();
@@ -520,12 +523,14 @@ export async function serveRelay(w: RelayWindow, deps: ServeDeps): Promise<Relay
 export const agyRelayHost: DaemonWakeHost = {
   exeNames: ["agy", "agy.exe"],
   start(req, io) {
+    const token = req.env.ANTIGRAVITY_CSRF_TOKEN ?? req.token;
+    if (token === undefined) return undefined;
     const ctl = new AbortController();
     const done = serveRelay(
       {
         conversationId: req.nativeId,
         exe: req.exe,
-        env: req.env,
+        env: { ...req.env, ANTIGRAVITY_CSRF_TOKEN: token },
         ...(req.env.ANTIGRAVITY_APP_DATA_DIR
           ? { appDataDir: req.env.ANTIGRAVITY_APP_DATA_DIR }
           : {}),

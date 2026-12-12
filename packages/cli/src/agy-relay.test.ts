@@ -627,34 +627,42 @@ describe("serveRelay", () => {
     expect(tries).toBe(3);
   });
 
-  it("follows its window to the new conversation after /clear, with the same relay", async () => {
+  it("a wake after /clear goes to the new conversation", async () => {
     const NEXT = "0b9c5f3e-1d2a-4c3b-9e8f-7a6b5c4d3e2f";
     const SID = "01JABCDEFGHJKMNPQRSTVWXYZ0";
-    let native = CONV;
-    const served: string[] = [];
-    const stop = new AbortController();
-    const runWaker: RunWaker = async (o) => {
-      served.push(o.nativeId as string);
-      if (served.length === 1) {
-        // /clear: the window's session moves to a new conversation, so this one is superseded.
-        native = NEXT;
-        return "superseded";
-      }
-      stop.abort();
-      return "aborted";
+    const relay = async (w: RelayWindow) => {
+      let native = CONV;
+      const served: string[] = [];
+      const stop = new AbortController();
+      const runWaker: RunWaker = async (o) => {
+        served.push(o.nativeId as string);
+        if (served.length === 1) {
+          // /clear: the window's session moves to a new conversation, so this one is superseded.
+          native = NEXT;
+          return "superseded";
+        }
+        stop.abort();
+        return "aborted";
+      };
+      const end = await serveRelay(
+        w,
+        deps({
+          connect: async () =>
+            fakeClient(() => [{ id: SID, status: "idle", nativeId: native, hostPid: 777 }]),
+          runWaker,
+          signal: stop.signal,
+          pollMs: 1,
+        }),
+      );
+      return { served, end };
     };
-    const end = await serveRelay(
-      win({ agyPid: 777 }),
-      deps({
-        connect: async () =>
-          fakeClient(() => [{ id: SID, status: "idle", nativeId: native, hostPid: 777 }]),
-        runWaker,
-        signal: stop.signal,
-        pollMs: 1,
-      }),
-    );
-    expect(served).toEqual([CONV, NEXT]);
-    expect(end).toBe("stopped");
+    // Handed over by the hook, with no conversation in its variables: it follows the window.
+    expect(await relay(win({ agyPid: 777 }))).toEqual({ served: [CONV, NEXT], end: "stopped" });
+    // Handed over from the agent's shell, whose variables name the old conversation: agy would run
+    // the turn there, so it ends and the new conversation is asked for the relay.
+    const fromShell = win({ agyPid: 777 });
+    fromShell.env = { ...fromShell.env, ANTIGRAVITY_CONVERSATION_ID: CONV };
+    expect(await relay(fromShell)).toEqual({ served: [CONV], end: "superseded" });
   });
 
   it("stops when another window takes its conversation over", async () => {
@@ -765,7 +773,7 @@ describe("serveRelay", () => {
           },
           { socketPath: join(dir, "none.sock"), dataDir: dir, log: (l) => lines.push(l) },
         );
-        await host.done;
+        await host?.done;
         const env = await readFile(join(dir, "env.txt"), "utf8");
         expect(env).toContain("ANTIGRAVITY_CSRF_TOKEN=this-window");
         expect(env).not.toContain("another-window");

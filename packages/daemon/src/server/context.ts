@@ -165,6 +165,8 @@ export class Daemon {
   readonly instance = randomBytes(8).toString("hex");
   /** The wakes this daemon runs for windows, by window. In memory only, with what they hold. */
   readonly hosted = new Map<string, HostedWake>();
+  /** Window tokens by the window's process (`wake.token`), with the connection that gave each. */
+  readonly windowTokens = new Map<number, { token: string; conn: Conn }>();
   /** Where a hosted wake connects back to this daemon. Set at start. */
   hostAt?: { socketPath: string; dataDir: string };
   /** The last watch list given to each observer, to call it only on a change. */
