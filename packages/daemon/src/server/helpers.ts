@@ -19,6 +19,7 @@ import {
   OWNER_SESSION_ID,
   RpcErrorCode,
   SessionId,
+  TURN_FAILED,
   TurnOutcome,
 } from "@conveno/protocol";
 import type { SessionRow } from "../store.js";
@@ -128,8 +129,8 @@ export function postFailedWake(
 /** A message state's reason for a failed turn, on one line and within its 200 characters. */
 function failedDetail(reason: string | undefined): string {
   const flat = (reason ?? "").replace(/\s+/g, " ").trim();
-  if (flat === "") return "its turn failed";
-  const text = `its turn failed: ${flat}`;
+  if (flat === "") return TURN_FAILED;
+  const text = `${TURN_FAILED}: ${flat}`;
   return text.length > 200 ? `${text.slice(0, 197)}...` : text;
 }
 

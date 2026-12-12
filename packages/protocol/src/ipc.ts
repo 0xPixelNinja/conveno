@@ -247,6 +247,9 @@ export const RecentMessage = z.object({
   toCli: CliKind.optional(),
   /** A helper's "finished" note. */
   finished: z.literal(true).optional(),
+  /** It was refused, with why when known. The person's own messages are listed only then. */
+  refused: z.literal(true).optional(),
+  detail: z.string().max(200).optional(),
   /** The first line of the text (or a handoff's goal), one plain line, cut. */
   text: z.string().max(RECENT_TEXT_MAX),
   createdAt: IsoTimestamp,

@@ -1,4 +1,4 @@
-import { appendFile, mkdir, open, readFile, rm } from "node:fs/promises";
+import { appendFile, mkdir, open, readdir, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import {
   AGENT_HOST_MIN_VERSION,
@@ -158,6 +158,7 @@ export async function runGrokWake(
   // `grok -p` and other headless runs have nobody to wake.
   const kind = ctx.env.GROK_AGENT_HOST_RUN_KIND;
   if (kind !== undefined && kind !== "interactive") return end("not-interactive");
+  await dropDeadLocks(ctx);
 
   const host: HostApi = { ...REAL_HOST, ...deps.host };
   const grokHome = ctx.env.GROK_HOME || join(ctx.home, ".grok");
@@ -216,6 +217,18 @@ async function grokVersion(ctx: Ctx): Promise<string | undefined> {
     return r.code === 0 ? parseCliVersion(r.stdout) : undefined;
   } catch {
     return undefined;
+  }
+}
+
+/** Markers left by listeners that were killed, of any conversation. */
+async function dropDeadLocks(ctx: Ctx): Promise<void> {
+  const dir = join(ctx.dataDir, LOCK_FOLDER);
+  for (const name of await readdir(dir).catch(() => [])) {
+    const file = join(dir, name);
+    const pid = Number((await readFile(file, "utf8").catch(() => "")).trim());
+    if (Number.isInteger(pid) && pid > 0 && !ctx.isAlive(pid)) {
+      await rm(file, { force: true }).catch(() => undefined);
+    }
   }
 }
 

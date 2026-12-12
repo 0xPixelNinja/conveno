@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { spawnRecordPath, stopRequestPath, writeSpawnRecord } from "@conveno/core";
-import { type Message, OWNER_SESSION_ID, RpcErrorCode } from "@conveno/protocol";
+import { deliveryWords, type Message, OWNER_SESSION_ID, RpcErrorCode } from "@conveno/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import { bodyOf, type Harness, type RawClient, register, startHarness } from "./test-utils.js";
 
@@ -90,6 +90,19 @@ describe("the finished note", () => {
       state: "refused",
       detail: "its turn failed: Gateway rejected the credential (HTTP 401)",
     });
+  });
+
+  it("shows the person later that the turn their message woke failed, and why", async () => {
+    const { c, tui, main } = await setup();
+    await tui.call("owner.send", { to: "main", text: "rename the migration" });
+    await wake(c, main.id);
+    await c.call("turn.end", { sessionId: main.id, outcome: "failed", finalText: "HTTP 401" });
+    const { messages } = await tui.call("message.recent", {});
+    const m = messages.find((x) => x.from === OWNER_SESSION_ID);
+    expect(m).toMatchObject({ to: main.id, refused: true });
+    const words = deliveryWords("refused", m?.detail);
+    expect(words).toMatch(/^Its turn failed.*HTTP 401/);
+    expect(words).not.toMatch(/deliver/i);
   });
 
   it("is sent after a turn the person started by writing to the helper", async () => {

@@ -137,6 +137,19 @@ describe("runGrokWake: where it does nothing", () => {
     expect(await run).toBe(0);
     await expect(readFile(marker, "utf8")).rejects.toThrow();
   });
+
+  it("removes the marker a killed listener left, even when its window is gone", async () => {
+    const c = await make({ connect: never, isAlive: (pid) => pid !== 999999 });
+    await mkdir(join(c.dataDir, "grok-wake"), { recursive: true });
+    const dead = join(c.dataDir, "grok-wake", "11111111-1111-4111-8111-111111111111");
+    const live = join(c.dataDir, "grok-wake", "22222222-2222-4222-8222-222222222222");
+    await writeFile(dead, "999999");
+    await writeFile(live, String(process.pid + 1));
+    const sessionStatus = async (): Promise<"missing"> => "missing";
+    expect(await runGrokWake(c, [CONV], { host: host({ sessionStatus }) })).toBe(0);
+    await expect(readFile(dead, "utf8")).rejects.toThrow();
+    expect(await readFile(live, "utf8")).toBe(String(process.pid + 1));
+  });
 });
 
 describe("runGrokWake: waking a window", () => {
