@@ -4,7 +4,7 @@
  * devices). When the daemon goes away it says so and reconnects with a growing wait.
  */
 
-import { realpathSync } from "node:fs";
+import { existsSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { probeModelMenu } from "@conveno/acp";
 import {
   appUrl,
@@ -463,14 +463,23 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
       if (latest && isNewer(latest, VERSION)) set({ update: { current: VERSION, latest } });
       return { current: VERSION, ...(latest ? { latest } : {}) };
     },
-    async installUpdate(onLine) {
+    async installUpdate(version, onLine) {
       let stopped = false;
+      const hold = dataPaths(ctx.platform, ctx.dataDir).uninstalled;
+      let held = false;
       try {
         const out = await runUpdate({
           scriptPath: realScript(),
+          version,
           install: realInstallDeps(),
           onLine: onLine ?? (() => undefined),
           async stopService() {
+            try {
+              if (!held && !existsSync(hold)) {
+                writeFileSync(hold, "", { mode: 0o600 });
+                held = true;
+              }
+            } catch {}
             // This app's own connection would start the service again at once: let go of it first.
             stopped = true;
             const old = client;
@@ -480,12 +489,18 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
             await old?.close().catch(() => undefined);
             await stopDaemonIfRunning({ ...ctx, out: () => undefined, err: () => undefined });
           },
+          async startService(daemonEntry) {
+            const c = await ctx.connect(connectOpts({ ...ctx, daemonEntry }, true));
+            const running = c.daemonVersion;
+            await c.close().catch(() => undefined);
+            return running;
+          },
         });
         const u = state.update;
         if (out.kind === "done" && u) set({ update: { ...u, installed: true } });
         return out;
       } finally {
-        // Connecting starts the service again, from the files now installed.
+        if (held) rmSync(hold, { force: true });
         if (stopped) void reconnect();
       }
     },

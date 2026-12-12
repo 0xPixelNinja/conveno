@@ -1,4 +1,4 @@
-<!-- source: README.md sha256:8109b6c16477b74d8982f5c36e0e76e11b7113a4a97b96ef816ecb2054ffcc41 synced: 2026-12-11 -->
+<!-- source: README.md sha256:3793375a2776ef2b9c5bb177b5159fcc29fc874749d3cb548a9abed9389a34f1 synced: 2026-12-12 -->
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-poster-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-poster-narrow-light.svg">
@@ -29,6 +29,14 @@ conveno
 ```
 
 Node 24 이상이 필요하며, macOS, Linux, Windows에서 사용할 수 있습니다. 처음 실행하면 설정을 차례대로 안내합니다. 자세한 내용은 [시작하기](https://conveno.dev/docs/getting-started/)를 참고하세요.
+
+업데이트하려면 `conveno`에서 `u`를 누르세요. 직접 업데이트하려면 서비스를 멈추고, 정확한 버전을 설치한 뒤, `conveno`를 열거나 `conveno setup`을 실행해 서비스를 다시 시작하세요.
+
+```sh
+conveno daemon stop
+npm install -g @conveno/cli@<version>
+conveno
+```
 
 ## 사용 예시
 

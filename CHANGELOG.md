@@ -14,6 +14,8 @@
 - Stopping a link no longer shows in the success colour. It now says to start again on both computers.
 - When no other computer is linked, this computer shows "not linked yet" instead of "offline".
 - A Grok window that has not run a turn yet is no longer woken. Its messages wait until the first prompt typed there. Before, the woken turn could fail with Grok's "Model unavailable" error.
+- The in-app update (`u`) installs exactly the version it announced, keeps the background service stopped during the install, then starts it from the new files and checks it runs that version.
+- An Antigravity window waiting at agy's "Do you trust the contents of this project?" screen no longer shows as working.
 
 ## 0.2.6-rc.15 (2026-12-12)
 

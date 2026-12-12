@@ -1,4 +1,4 @@
-<!-- source: README.md sha256:8109b6c16477b74d8982f5c36e0e76e11b7113a4a97b96ef816ecb2054ffcc41 synced: 2026-12-11 -->
+<!-- source: README.md sha256:3793375a2776ef2b9c5bb177b5159fcc29fc874749d3cb548a9abed9389a34f1 synced: 2026-12-12 -->
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-poster-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-poster-narrow-light.svg">
@@ -29,6 +29,14 @@ conveno
 ```
 
 需要 Node 24 或更高版本，支持 macOS、Linux 和 Windows。首次运行会带你完成设置。详情见[快速开始](https://conveno.dev/docs/getting-started/)。
+
+要更新，在 `conveno` 中按 `u`。手动更新时，先停止服务，安装确切的版本，再打开 `conveno` 或运行 `conveno setup` 以重新启动服务：
+
+```sh
+conveno daemon stop
+npm install -g @conveno/cli@<version>
+conveno
+```
 
 ## 一个例子
 

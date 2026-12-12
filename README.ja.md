@@ -1,4 +1,4 @@
-<!-- source: README.md sha256:8109b6c16477b74d8982f5c36e0e76e11b7113a4a97b96ef816ecb2054ffcc41 synced: 2026-12-11 -->
+<!-- source: README.md sha256:3793375a2776ef2b9c5bb177b5159fcc29fc874749d3cb548a9abed9389a34f1 synced: 2026-12-12 -->
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-poster-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-poster-narrow-light.svg">
@@ -29,6 +29,14 @@ conveno
 ```
 
 Node 24 以降が必要です。macOS、Linux、Windows で動きます。初回の実行では、セットアップを順に案内します。詳しくは[はじめに](https://conveno.dev/docs/getting-started/)をご覧ください。
+
+更新するには、`conveno` で `u` を押します。手動で更新する場合は、サービスを止めてから正確なバージョンをインストールし、`conveno` を開くか `conveno setup` を実行してサービスを再開します。
+
+```sh
+conveno daemon stop
+npm install -g @conveno/cli@<version>
+conveno
+```
 
 ## 使用例
 
