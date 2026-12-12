@@ -184,8 +184,10 @@ async function sessionRow(
 }
 
 /**
- * The model the session's window uses, from its `ListSessions` row: `requestedModel` and `modelId`.
- * Empty when the host names none or cannot be asked.
+ * The model the session's window uses. After its first turn the `ListSessions` row names it
+ * (`requestedModel`, `modelId`). A window with no turn yet names none: then the host's default
+ * from `ListModels`, else the first model it lists. Empty when the host names none or cannot be
+ * asked.
  */
 async function sessionModel(
   socket: string,
@@ -195,10 +197,17 @@ async function sessionModel(
   try {
     const row = await sessionRow(socket, sessionId, timeoutMs);
     const requested = row?.requestedModel;
-    return {
+    const model = {
       ...(typeof row?.modelId === "string" && row.modelId !== "" ? { modelId: row.modelId } : {}),
       ...(requested !== null && typeof requested === "object" ? { requestedModel: requested } : {}),
     };
+    if (Object.keys(model).length > 0) return model;
+    const r = await call(socket, "ListModels", {}, timeoutMs);
+    const listed = (Array.isArray(r.models) ? r.models : []).map(
+      (m) => (m as Record<string, unknown> | null)?.modelId,
+    );
+    const id = [r.defaultModelId, ...listed].find((v) => typeof v === "string" && v !== "");
+    return id === undefined ? {} : { modelId: id };
   } catch {
     return {};
   }
