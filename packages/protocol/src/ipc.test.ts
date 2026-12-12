@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { newMessageId, newSessionId } from "./ids.js";
+import { newDeviceId, newMessageId, newSessionId } from "./ids.js";
 import {
   DELIVER_MAX_CHARS,
   DELIVER_MIN_CHARS,
@@ -62,9 +62,13 @@ describe("method table", () => {
         "events.subscribe",
         "relay.status",
         "devices.list",
-        "devices.pair",
-        "devices.pairStatus",
-        "devices.pairConfirm",
+        "devices.link",
+        "devices.linkStatus",
+        "devices.linkAnswer",
+        "devices.requests",
+        "devices.requestAnswer",
+        "devices.keep",
+        "devices.webApproval",
         "devices.revoke",
         "devices.rename",
         "devices.accept",
@@ -538,6 +542,19 @@ describe("events", () => {
       {
         event: "message.state",
         data: { id: newMessageId(), from: sid, to: sid, state: "held", detail: "queued" },
+      },
+      {
+        event: "devices.request",
+        data: {
+          request: {
+            requestId: "r1",
+            deviceId: newDeviceId(),
+            name: "Dev-PC",
+            platform: "windows",
+            since: "2026-12-12T10:00:00.000Z",
+            state: "new",
+          },
+        },
       },
     ];
     expect(payloads.map((p) => p.event)).toEqual([...EVENT_NAMES]);

@@ -28,7 +28,7 @@ import {
   SessionStatus,
   Sha256Hex,
 } from "./primitives.js";
-import { relayIpcMethods } from "./relay-ipc.js";
+import { LinkRequest, relayIpcMethods } from "./relay-ipc.js";
 import type { RpcErrorObject } from "./rpc.js";
 import { makeError, RpcErrorCode, RpcId, RpcRequestEnvelope } from "./rpc.js";
 import {
@@ -265,6 +265,7 @@ export const EVENT_NAMES = [
   "session.updated",
   "needs.answered",
   "message.state",
+  "devices.request",
 ] as const;
 export const EventName = z.enum(EVENT_NAMES);
 export type EventName = z.infer<typeof EventName>;
@@ -306,6 +307,8 @@ export const EventPayload = z.discriminatedUnion("event", [
       detail: z.string().max(200).optional(),
     }),
   }),
+  // A new computer asks to link, or its request changed. To global subscribers.
+  z.object({ event: z.literal("devices.request"), data: z.object({ request: LinkRequest }) }),
 ]);
 export type EventPayload = z.infer<typeof EventPayload>;
 

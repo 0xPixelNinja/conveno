@@ -1,8 +1,12 @@
 import { describe, expect, it } from "vitest";
 import accountMe from "../fixtures/account-api/account-me.json" with { type: "json" };
+import approverSetup from "../fixtures/account-api/approver-setup.json" with { type: "json" };
 import authToken from "../fixtures/account-api/auth-token.json" with { type: "json" };
 import deviceBind from "../fixtures/account-api/device-bind.json" with { type: "json" };
 import deviceCode from "../fixtures/account-api/device-code.json" with { type: "json" };
+import deviceLinkRequest from "../fixtures/account-api/device-link-request.json" with {
+  type: "json",
+};
 import deviceToken from "../fixtures/account-api/device-token.json" with { type: "json" };
 import {
   ACCOUNT_FIXTURE_FILES,
@@ -22,6 +26,8 @@ const files: Record<(typeof ACCOUNT_FIXTURE_FILES)[number], unknown> = {
   "account-me": accountMe,
   "device-code": deviceCode,
   "device-token": deviceToken,
+  "device-link-request": deviceLinkRequest,
+  "approver-setup": approverSetup,
 };
 const load = (name: keyof typeof files): AccountFixtureFile =>
   AccountFixtureFile.parse(files[name]);
@@ -41,8 +47,9 @@ describe("account API fixtures", () => {
 
       for (const c of file.cases) {
         it(`${c.name}: request and response satisfy their schemas`, () => {
-          expect(c.request.path).toBe(file.endpoint.split(" ").pop());
-          expect(c.request.method).toBe(file.endpoint.split(" ")[0]);
+          const at = file.endpoint.lastIndexOf(" ");
+          expect(c.request.path).toBe(file.endpoint.slice(at + 1));
+          expect(file.endpoint.slice(0, at).split(", ")).toContain(c.request.method);
           const reqSchema = (
             accountApiRequestSchemas as Record<
               string,

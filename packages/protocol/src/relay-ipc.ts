@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { DevicePlatform } from "./account-api.js";
 import { DeviceId } from "./ids.js";
 import { IsoTimestamp } from "./primitives.js";
 
@@ -7,7 +8,7 @@ import { IsoTimestamp } from "./primitives.js";
 export const RELAY_STATES = [
   /** Not logged in (no usable `account.json`). */
   "logged_out",
-  /** Logged in, but this device is not paired with another one and no pairing runs. */
+  /** Logged in, but this computer is not in the device list (it can ask to link). */
   "unpaired",
   "connecting",
   "connected",
@@ -37,6 +38,10 @@ export const DeviceInfo = z.object({
   sessions: z.number().int().min(0),
   addedAt: IsoTimestamp.optional(),
   addedBy: DeviceId.optional(),
+  /** `web`: added by an approval passkey instead of a linked computer. */
+  via: z.enum(["computer", "web"]).optional(),
+  /** This computer holds back from it for now (a web add that nobody has kept yet). */
+  held: z.boolean().optional(),
 });
 export type DeviceInfo = z.infer<typeof DeviceInfo>;
 
@@ -94,38 +99,98 @@ const RelayStatusResult = z.object({
   conflict: DeviceListConflict.optional(),
 });
 
-export const PAIR_ROLES = ["invite", "join"] as const;
-export const PAIR_STATES = [
-  /** Waiting for the other device. */
+/** Why a link ends early. The same tokens travel in `abort` pairing messages. */
+export const LINK_ABORT_REASONS = [
+  "cancelled",
+  "declined",
+  "mismatch",
+  "timeout",
+  "removed",
+  "busy",
+  "failed",
+] as const;
+export const LinkAbortReason = z.enum(LINK_ABORT_REASONS);
+export type LinkAbortReason = z.infer<typeof LinkAbortReason>;
+
+export const LINK_STATES = [
+  /** Asking: no old computer has answered yet. */
   "waiting",
-  /** Both codes are known; the owner types the other device's code here. */
+  /** Both sides know the number; the person compares it and answers here. */
   "confirm",
-  /** Confirmed here; waiting for the other device's confirmation. */
+  /** Answered here; waiting for the other computer. */
   "waiting_peer",
   "done",
   "failed",
 ] as const;
 
-const PairStatus = z.object({
-  pairingId: z.string().min(1).max(64),
-  role: z.enum(PAIR_ROLES),
-  state: z.enum(PAIR_STATES),
-  /**
-   * The code this device shows, `1234 5678`, once known. The owner types it on the other device;
-   * each device shows a different code.
-   */
+/** The new computer's side of a link. */
+export const LinkStatus = z.object({
+  linkId: z.string().min(1).max(64),
+  state: z.enum(LINK_STATES),
+  /** The 8-digit number, `1234 5678`, once known. Both computers show the same one. */
   sas: z.string().optional(),
-  peer: z.object({ deviceId: DeviceId, name: DeviceName, fingerprint: Fingerprint }).optional(),
+  peer: z.object({ deviceId: DeviceId, name: DeviceName }).optional(),
+  /** While `waiting`: how many linked computers are connected right now. */
+  online: z.number().int().min(0).optional(),
+  /** While `waiting`: the account has web approval set up, so the dashboard can approve too. */
+  web: z.boolean().optional(),
+  /** With `done`: how this computer got into the list. */
+  via: z.enum(["computer", "web"]).optional(),
   error: z.string().max(500).optional(),
-  /** With `failed`: the relay turned this computer away because the plan links no more. */
-  reason: z.literal("device_limit").optional(),
-  /**
-   * While nobody has answered (`waiting`): a plain hint, such as both computers choosing Add, the
-   * relay being out of reach, or what to do on the other computer after a while.
-   */
+  /** While `waiting`: a plain hint, such as the relay being out of reach. */
   notice: z.string().max(500).optional(),
+  /** With `failed`: why. `device_limit`: the plan links no more computers. */
+  reason: z.enum([...LINK_ABORT_REASONS, "device_limit"]).optional(),
 });
-export type PairStatus = z.infer<typeof PairStatus>;
+export type LinkStatus = z.infer<typeof LinkStatus>;
+
+export const LINK_REQUEST_STATES = [
+  "new",
+  "checking",
+  "confirm",
+  "waiting_peer",
+  "done",
+  "failed",
+  /** Another linked computer is already checking this new computer. */
+  "taken",
+] as const;
+
+/** A new computer's request, as a linked computer sees it. */
+export const LinkRequest = z.object({
+  requestId: z.string().min(1).max(64),
+  deviceId: DeviceId,
+  /** The name and system the new computer gave. Unchecked until the number step. */
+  name: DeviceName,
+  platform: DevicePlatform.optional(),
+  since: IsoTimestamp,
+  state: z.enum(LINK_REQUEST_STATES),
+  sas: z.string().optional(),
+  error: z.string().max(500).optional(),
+  reason: z.enum([...LINK_ABORT_REASONS, "device_limit"]).optional(),
+});
+export type LinkRequest = z.infer<typeof LinkRequest>;
+
+export const LINK_REQUEST_ANSWERS = ["check", "notme", "yes", "no"] as const;
+
+/** An approval passkey in the device list. */
+export const ApproverInfo = z.object({
+  approverId: DeviceId,
+  name: DeviceName,
+  addedAt: IsoTimestamp,
+  addedBy: DeviceId,
+});
+export type ApproverInfo = z.infer<typeof ApproverInfo>;
+
+export const WEB_APPROVAL_STATES = [
+  /** No approver in the list and no setup running. */
+  "off",
+  /** At least one approver in the list. */
+  "on",
+  /** A setup page was opened; waiting for the passkey. */
+  "waiting",
+  /** The passkey arrived; the person adds or cancels it here. */
+  "confirm",
+] as const;
 
 export const relayIpcMethods = {
   "relay.status": { params: z.object({}), result: RelayStatusResult },
@@ -134,6 +199,7 @@ export const relayIpcMethods = {
     result: z.object({
       devices: z.array(DeviceInfo),
       revoked: z.array(RevokedDeviceInfo),
+      approvers: z.array(ApproverInfo),
       list: DeviceListInfo.optional(),
       conflict: DeviceListConflict.optional(),
     }),
@@ -150,8 +216,8 @@ export const relayIpcMethods = {
     /**
      * Forget this device's copy of the device list, after the owner reset the account's devices
      * or when the relay's list no longer includes this device, or after it was revoked. Only while
-     * there is a conflict or the device is revoked. The device is then unpaired and can be paired
-     * again.
+     * there is a conflict or the device is revoked. The device is then not in a list and can ask
+     * to link again.
      */
     params: z.object({}),
     result: z.object({
@@ -163,25 +229,55 @@ export const relayIpcMethods = {
       newIdentity: z.boolean().optional(),
     }),
   },
-  "devices.pair": {
-    params: z.object({ role: z.enum(PAIR_ROLES) }),
-    result: PairStatus,
+  "devices.link": {
+    /** The new computer starts asking its linked computers to approve it. */
+    params: z.object({}),
+    result: LinkStatus,
   },
-  "devices.pairStatus": {
-    params: z.object({ pairingId: z.string().min(1).max(64) }),
-    result: PairStatus,
+  "devices.linkStatus": {
+    params: z.object({ linkId: z.string().min(1).max(64) }),
+    result: LinkStatus,
   },
-  "devices.pairConfirm": {
+  "devices.linkAnswer": {
+    /** Yes or No on the number. `accept: false` also cancels at any step. */
+    params: z.object({ linkId: z.string().min(1).max(64), accept: z.boolean() }),
+    result: LinkStatus,
+  },
+  "devices.requests": {
+    params: z.object({}),
+    result: z.object({ requests: z.array(LinkRequest) }),
+  },
+  "devices.requestAnswer": {
+    /**
+     * `check` and `notme` answer the request; `yes` and `no` answer the number once it shows.
+     * `no` also stops the link.
+     */
     params: z.object({
-      pairingId: z.string().min(1).max(64),
-      accept: z.boolean(),
-      /**
-       * With `accept`: the code the other device shows, as the owner typed it. `accept` false
-       * stops the pairing at any step (except while the inviter stores the new list).
-       */
-      code: z.string().max(32).optional(),
+      requestId: z.string().min(1).max(64),
+      answer: z.enum(LINK_REQUEST_ANSWERS),
     }),
-    result: PairStatus,
+    result: LinkRequest,
+  },
+  "devices.keep": {
+    /** Ends the hold on a computer that was linked from the web, here and on the others. */
+    params: z.object({ device: DeviceId }),
+    result: z.object({ kept: z.literal(true) }),
+  },
+  "devices.webApproval": {
+    /**
+     * `start` opens the setup page and returns its `url`; `add` adds the passkey that arrived
+     * (`ticket` names the setup); `remove` revokes an approver.
+     */
+    params: z.object({
+      action: z.enum(["status", "start", "add", "remove"]),
+      ticket: z.string().min(1).max(200).optional(),
+      approverId: DeviceId.optional(),
+    }),
+    result: z.object({
+      state: z.enum(WEB_APPROVAL_STATES),
+      url: z.string().optional(),
+      approvers: z.array(ApproverInfo),
+    }),
   },
   "devices.revoke": {
     /** A device id or an exact device name. */

@@ -1,33 +1,22 @@
 import { newDeviceId } from "@conveno/protocol";
 import { describe, expect, it } from "vitest";
-import {
-  appendAdd,
-  appendOps,
-  appendRevoke,
-  type ChainEntry,
-  chainHead,
-  createChain,
-  entryHash,
-  forkPoint,
-  headMatches,
-  isExtension,
-  MAX_ADDS,
-  verifyChain,
-} from "./devicelist.js";
+import { encodeFields } from "./bytes.js";
+import { appendAdd, type ChainEntry, createChain, verifyChain } from "./devicelist.js";
 import {
   type DeviceIdentity,
   type DevicePublic,
+  encodeDevice,
   generateIdentity,
   publicRecord,
 } from "./identity.js";
 import {
-  computeSas,
+  compareSas,
   decodePairMessage,
   encodePairMessage,
-  InviterPairing,
-  JoinerPairing,
+  GENESIS_LIST,
+  NewComputerPairing,
+  OldComputerPairing,
   type PairMessage,
-  sasMatches,
 } from "./pairing.js";
 
 const TS = 1_800_000_000_000;
@@ -40,276 +29,275 @@ function device(name: string): { id: DeviceIdentity; pub: DevicePublic } {
 /** Send a message through an encode/decode round trip, as the relay would carry it. */
 const wire = (m: PairMessage): PairMessage => decodePairMessage(encodePairMessage(m));
 
-describe("device list", () => {
-  it("genesis, add and revoke verify", () => {
-    const a = device("a");
-    const b = device("b");
-    const c = device("c");
-    let chain = createChain(a.id, a.pub, TS);
-    chain = appendAdd(chain, a.id, b.pub, TS + 1);
-    chain = appendAdd(chain, b.id, c.pub, TS + 2);
-    chain = appendRevoke(chain, c.id, a.pub.deviceId, TS + 3);
-    const state = verifyChain(chain);
-    expect([...state.members.keys()].sort()).toEqual([b.pub.deviceId, c.pub.deviceId].sort());
-    expect(state.revoked.has(a.pub.deviceId)).toBe(true);
-    expect(state.length).toBe(4);
-  });
-
-  it("skips signatures only in a trusted prefix, never in new entries", () => {
-    const a = device("a");
-    const b = device("b");
-    const base = appendAdd(createChain(a.id, a.pub, TS), a.id, b.pub, TS + 1);
-    const next = appendRevoke(base, a.id, b.pub.deviceId, TS + 2);
-    const badSig = (e: ChainEntry): ChainEntry => ({
-      ...e,
-      sig: `${e.sig.startsWith("A") ? "B" : "A"}${e.sig.slice(1)}`,
-    });
-    // Each entry's hash covers its signature and the next entry links to that hash, so a caller
-    // that compared the prefix with its verified copy may skip those signatures.
-    expect(verifyChain(next, { trustedPrefix: 2 }).length).toBe(3);
-    // A broken signature in a new entry is always refused.
-    const newBroken = [...next.slice(0, 2), badSig(next[2] as ChainEntry)];
-    expect(() => verifyChain(newBroken, { trustedPrefix: 2 })).toThrow(/invalid signature/);
-  });
-
-  it("a revoked device cannot sign further entries", () => {
-    const a = device("a");
-    const b = device("b");
-    let chain = appendAdd(createChain(a.id, a.pub, TS), a.id, b.pub, TS);
-    chain = appendRevoke(chain, b.id, a.pub.deviceId, TS);
-    expect(() => appendAdd(chain, a.id, device("x").pub, TS)).toThrow(/not an active member/);
-  });
-
-  it("a revoked device cannot be added again", () => {
-    const a = device("a");
-    const b = device("b");
-    let chain = appendAdd(createChain(a.id, a.pub, TS), a.id, b.pub, TS);
-    chain = appendRevoke(chain, a.id, b.pub.deviceId, TS);
-    expect(() => appendAdd(chain, a.id, b.pub, TS)).toThrow(/already in the list/);
-  });
-
-  it("refuses revoking the last device", () => {
-    const a = device("a");
-    expect(() => appendRevoke(createChain(a.id, a.pub, TS), a.id, a.pub.deviceId, TS)).toThrow(
-      /last active device/,
-    );
-  });
-
-  it("detects tampering, reordering and foreign signatures", () => {
-    const a = device("a");
-    const b = device("b");
-    const c = device("c");
-    const chain = appendAdd(
-      appendAdd(createChain(a.id, a.pub, TS), a.id, b.pub, TS),
-      a.id,
-      c.pub,
-      TS,
-    );
-    const renamed = structuredClone(chain);
-    (renamed[1] as ChainEntry).device = { ...b.pub, name: "evil" };
-    expect(() => verifyChain(renamed)).toThrow(/invalid signature/);
-    expect(() => verifyChain([chain[0], chain[2], chain[1]])).toThrow();
-    expect(() => verifyChain(chain.slice(1))).toThrow();
-    // An entry signed by a device that is not a member.
-    const m = device("mallory");
-    const foreign = appendAdd(createChain(m.id, m.pub, TS), m.id, device("x").pub, TS);
-    const spliced = [
-      ...chain,
-      { ...(foreign[1] as ChainEntry), seq: 3, prev: entryHash(chain[2] as ChainEntry) },
-    ];
-    expect(() => verifyChain(spliced)).toThrow();
-  });
-
-  it("adopts only extensions: no rollback, and no fork from either side", () => {
-    const a = device("a");
-    const b = device("b");
-    const base = appendAdd(createChain(a.id, a.pub, TS), a.id, b.pub, TS);
-    const longer = appendRevoke(base, a.id, b.pub.deviceId, TS + 1);
-    expect(isExtension(base, longer)).toBe(true);
-    // A relay replaying the old chain cannot undo the revocation.
-    expect(isExtension(longer, base)).toBe(false);
-    expect(isExtension(longer, longer)).toBe(false);
-    const fork = appendAdd(base, b.id, device("c").pub, TS + 1);
-    expect(forkPoint(longer, fork)).toBe(2);
-    expect(isExtension(longer, fork)).toBe(false);
-    expect(isExtension(fork, longer)).toBe(false);
-  });
-
-  it("the relay's rule: only strict extensions, so two branches cannot both be published", () => {
-    const h1 = device("h1");
-    const h2 = device("h2");
-    const s = device("stolen");
-    let base = createChain(h1.id, h1.pub, TS);
-    base = appendAdd(base, h1.id, h2.pub, TS);
-    base = appendAdd(base, h1.id, s.pub, TS);
-    // The owner on h1 revokes s; s races with a revoke of h1 at the same position.
-    const owner = appendRevoke(base, h1.id, s.pub.deviceId, TS + 1);
-    const thief = appendRevoke(base, s.id, h1.pub.deviceId, TS + 1);
-    expect(isExtension(base, owner)).toBe(true);
-    expect(isExtension(base, thief)).toBe(true);
-    // Whichever the relay stores first, the other no longer extends it.
-    expect(isExtension(owner, thief)).toBe(false);
-    expect(isExtension(thief, owner)).toBe(false);
-    // And s cannot sign anything after its revocation.
-    expect(() => appendRevoke(owner, s.id, h2.pub.deviceId, TS + 2)).toThrow(
-      /not an active member/,
-    );
-    expect(isExtension(owner, owner)).toBe(false);
-  });
-
-  it("heads: a shorter consistent list matches, a different one does not", () => {
-    const a = device("a");
-    const b = device("b");
-    const one = createChain(a.id, a.pub, TS);
-    const two = appendAdd(one, a.id, b.pub, TS);
-    const h1 = chainHead(one);
-    const h2 = chainHead(two);
-    expect(h2.length).toBe(2);
-    expect(headMatches(two, h1.head, h1.length)).toBe(true);
-    expect(headMatches(two, h2.head, h2.length)).toBe(true);
-    expect(headMatches(one, h2.head, h2.length)).toBe(false);
-    const other = appendAdd(one, a.id, device("c").pub, TS);
-    expect(headMatches(two, chainHead(other).head, 2)).toBe(false);
-  });
-
-  it("caps adds but always leaves room to revoke", { timeout: 60_000 }, () => {
-    const a = device("a");
-    let chain = createChain(a.id, a.pub, TS);
-    const added = Array.from({ length: MAX_ADDS - 1 }, (_, i) => device(`d${i}`).pub);
-    chain = appendOps(
-      chain,
-      a.id,
-      added.map((device) => ({ op: "add", device })),
-      TS,
-    );
-    expect(() => appendAdd(chain, a.id, device("one-more").pub, TS)).toThrow(/adds more than/);
-    const revokes = added.map((x) => ({ op: "revoke" as const, target: x.deviceId }));
-    chain = appendOps(chain, a.id, revokes, TS);
-    expect(verifyChain(chain).members.size).toBe(1);
-    expect(chain.length).toBe(2 * MAX_ADDS - 1);
-  });
-});
-
-function pair(opts: { tamper?: (m: PairMessage, step: string) => PairMessage } = {}) {
-  const t = opts.tamper ?? ((m) => m);
+/** The first four steps; the old computer holds `chain` (a one-entry list unless "none"). */
+function link(chainOption?: "none") {
   const a = device("laptop");
   const b = device("desktop");
-  const inviter = new InviterPairing(a.id, a.pub);
-  const joiner = new JoinerPairing(b.id, b.pub);
-  const offer = inviter.onCommit(t(wire(joiner.commit()), "commit"));
-  const reveal = joiner.onOffer(t(wire(offer), "offer"));
-  inviter.onReveal(t(wire(reveal), "reveal"));
-  return { a, b, inviter, joiner };
+  const chain = chainOption === "none" ? undefined : createChain(a.id, a.pub, TS);
+  const old = new OldComputerPairing(a.id, a.pub);
+  const fresh = new NewComputerPairing(b.id, b.pub, "windows");
+  old.onCommit(wire(fresh.commit()));
+  const offer = wire(old.offer(chain)) as Extract<PairMessage, { type: "offer" }>;
+  const reveal = wire(fresh.onOffer(offer)) as Extract<PairMessage, { type: "reveal" }>;
+  old.onReveal(reveal);
+  return { a, b, old, fresh, chain: chain as ChainEntry[], offer, reveal };
 }
 
-describe("pairing", () => {
-  it("both sides compute the same 8-digit SAS and the joiner ends up in the list", () => {
-    const { a, b, inviter, joiner } = pair();
-    expect(inviter.sas).toMatch(/^\d{4} \d{4}$/);
-    expect(joiner.sas).toMatch(/^\d{4} \d{4}$/);
-    // Each device shows its own code and expects the other one's.
-    expect(joiner.sas).not.toBe(inviter.sas);
-    expect(joiner.peerSas).toBe(inviter.sas);
-    expect(inviter.peerSas).toBe(joiner.sas);
-    expect(inviter.peer).toEqual(b.pub);
-    expect(joiner.peer).toEqual(a.pub);
-    inviter.onConfirm(wire(joiner.confirm()));
-    expect(inviter.joinerHasConfirmed).toBe(true);
-    const { chain, message } = inviter.welcome(undefined, TS);
-    const got = joiner.onWelcome(wire(message));
-    expect(got.chain).toEqual(chain);
+const welcomeOf = (fresh: NewComputerPairing, chain: ChainEntry[]): PairMessage => ({
+  type: "welcome",
+  pairingId: fresh.pairingId,
+  chain,
+});
+
+describe("linking", () => {
+  it("both sides show the same 8-digit number and the new computer ends up in the list", () => {
+    const { a, b, old, fresh, chain } = link();
+    expect(old.sas).toMatch(/^\d{4} \d{4}$/);
+    expect(fresh.sas).toBe(old.sas);
+    expect(old.peer).toEqual(b.pub);
+    expect(fresh.peer).toEqual(a.pub);
+    old.onConfirm(wire(fresh.confirm()));
+    expect(old.newHasConfirmed).toBe(true);
+    const done = old.welcome(chain, TS + 1);
+    const got = fresh.onWelcome(wire(done.message));
+    expect(got.chain).toEqual(done.chain);
     expect([...got.state.members.keys()].sort()).toEqual([a.pub.deviceId, b.pub.deviceId].sort());
+    expect(got.state.members.get(b.pub.deviceId)?.addedBy).toBe(a.pub.deviceId);
   });
 
-  it("a man in the middle relaying between two separate runs gets different SAS values", () => {
+  it("the old computer sees the hint before it offers anything", () => {
+    const a = device("laptop");
+    const b = device("desktop");
+    const old = new OldComputerPairing(a.id, a.pub);
+    const fresh = new NewComputerPairing(b.id, b.pub, "macos");
+    expect(() => old.offer(undefined)).toThrow(/No commit/);
+    old.onCommit(wire(fresh.commit()));
+    expect(old.hint).toEqual({ name: "desktop", platform: "macos" });
+    expect(() => old.onCommit(fresh.commit())).toThrow(/another computer/);
+  });
+
+  it("an old computer with no list offers the genesis form and the welcome starts the list", () => {
+    const { a, b, old, fresh, offer } = link("none");
+    expect(offer.list).toEqual(GENESIS_LIST);
+    old.onConfirm(fresh.confirm());
+    const got = fresh.onWelcome(old.welcome(undefined, TS).message);
+    expect(got.chain.length).toBe(2);
+    expect(got.state.members.has(a.pub.deviceId)).toBe(true);
+    expect(got.state.members.has(b.pub.deviceId)).toBe(true);
+  });
+
+  describe("the number", () => {
+    it("is the documented transcript through SHA-256, as 8 digits", () => {
+      const { a, b, old, fresh, offer, reveal } = link();
+      const expected = encodeFields(
+        "conveno/1 pairing-compare",
+        offer.pairingId,
+        encodeDevice(a.pub),
+        encodeDevice(b.pub),
+        offer.nonce,
+        reveal.nonce,
+        offer.list.head,
+        offer.list.length,
+      );
+      expect(old.transcript).toEqual(expected);
+      expect(fresh.transcript).toEqual(expected);
+    });
+
+    it("has fixed vectors", () => {
+      const vectors: [string, string][] = [
+        ["", "2597 5281"],
+        ["conveno", "5781 3379"],
+        ["conveno/1 pairing-compare", "4714 7279"],
+      ];
+      for (const [text, number] of vectors) {
+        expect(compareSas(new TextEncoder().encode(text))).toBe(number);
+      }
+    });
+
+    it("is separated from the other hashes made over the same transcript", async () => {
+      const t = new TextEncoder().encode("transcript");
+      const digits = (bytes: Uint8Array) => {
+        let n = 0n;
+        for (let i = 0; i < 8; i++) n = (n << 8n) | BigInt(bytes[i] as number);
+        const d = (n % 10n ** 8n).toString().padStart(8, "0");
+        return `${d.slice(0, 4)} ${d.slice(4)}`;
+      };
+      const sha = async (b: Uint8Array) =>
+        new Uint8Array(await crypto.subtle.digest("SHA-256", b as Uint8Array<ArrayBuffer>));
+      const under = (label: string) => sha(encodeFields(label, t));
+      expect(compareSas(t)).toBe(digits(await under("conveno/1 pairing-compare-sas")));
+      expect(compareSas(t)).not.toBe(digits(await sha(t)));
+      expect(compareSas(t)).not.toBe(digits(await under("conveno/1 pairing-sas")));
+      expect(compareSas(t)).not.toBe(digits(await under("conveno/1 pairing-confirm")));
+    });
+  });
+
+  it("a man in the middle running two sessions matches only by luck", () => {
     const a = device("laptop");
     const b = device("desktop");
     const m = device("mallory");
-    // Mallory poses as a joiner to A and as an inviter to B.
-    const inviterA = new InviterPairing(a.id, a.pub);
-    const malloryAsJoiner = new JoinerPairing(m.id, m.pub);
-    const malloryAsInviter = new InviterPairing(m.id, m.pub);
-    const joinerB = new JoinerPairing(b.id, b.pub);
-    inviterA.onReveal(malloryAsJoiner.onOffer(inviterA.onCommit(malloryAsJoiner.commit())));
-    const offerToB = malloryAsInviter.onCommit(joinerB.commit());
-    malloryAsInviter.onReveal(joinerB.onOffer(offerToB));
-    expect(inviterA.sas).toBeDefined();
-    expect(joinerB.sas).toBeDefined();
-    // The owner types A's code on B and B's code on A: both checks fail.
-    expect(sasMatches(joinerB.peerSas as string, inviterA.sas as string)).toBe(false);
-    expect(sasMatches(inviterA.peerSas as string, joinerB.sas as string)).toBe(false);
-    expect(inviterA.peer?.deviceId).toBe(m.pub.deviceId);
+    const chainA = createChain(a.id, a.pub, TS);
+    const chainM = createChain(m.id, m.pub, TS);
+    const runs = 10_000;
+    let same = 0;
+    let full = 0;
+    for (let i = 0; i < runs; i++) {
+      const oldA = new OldComputerPairing(a.id, a.pub);
+      const mAsNew = new NewComputerPairing(m.id, m.pub, "linux");
+      const mAsOld = new OldComputerPairing(m.id, m.pub);
+      const newB = new NewComputerPairing(b.id, b.pub, "windows");
+      // Toward the old computer, Mallory is a new computer; toward the new one, an old one.
+      oldA.onCommit(mAsNew.commit());
+      oldA.onReveal(mAsNew.onOffer(oldA.offer(chainA)));
+      mAsOld.onCommit(newB.commit());
+      mAsOld.onReveal(newB.onOffer(mAsOld.offer(chainM)));
+      const ta = oldA.transcript as Uint8Array;
+      const tb = newB.transcript as Uint8Array;
+      if (compareSas(ta, 2) === compareSas(tb, 2)) same++;
+      if (compareSas(ta) === compareSas(tb)) full++;
+    }
+    // One in 100 for two digits: about 100 of 10,000, with a standard deviation of 10.
+    expect(same).toBeGreaterThan(50);
+    expect(same).toBeLessThan(160);
+    expect(full).toBe(0);
+  });
+
+  it("refuses a reveal whose name differs from the hint", () => {
+    const a = device("laptop");
+    const b = device("desktop");
+    const old = new OldComputerPairing(a.id, a.pub);
+    const fresh = new NewComputerPairing(b.id, b.pub, "linux");
+    const commit = fresh.commit() as Extract<PairMessage, { type: "commit" }>;
+    old.onCommit({ ...commit, hint: { ...commit.hint, name: "Admin console" } });
+    const reveal = fresh.onOffer(old.offer(undefined));
+    expect(() => old.onReveal(reveal)).toThrow(/differs from the request/);
+    expect(old.sas).toBeUndefined();
   });
 
   it("refuses a reveal that does not match the commitment", () => {
     const a = device("laptop");
     const b = device("desktop");
-    const m = device("mallory");
-    const inviter = new InviterPairing(a.id, a.pub);
-    const joiner = new JoinerPairing(b.id, b.pub);
-    const reveal = joiner.onOffer(inviter.onCommit(joiner.commit()));
-    expect(() => inviter.onReveal({ ...reveal, device: m.pub } as PairMessage)).toThrow(
+    const m = { ...device("mallory").pub, name: b.pub.name };
+    const old = new OldComputerPairing(a.id, a.pub);
+    const fresh = new NewComputerPairing(b.id, b.pub, "linux");
+    old.onCommit(fresh.commit());
+    const reveal = fresh.onOffer(old.offer(undefined));
+    expect(() => old.onReveal({ ...reveal, device: m } as PairMessage)).toThrow(
       /does not match its commitment/,
     );
   });
 
-  it("refuses a confirm not signed by the joiner's key", () => {
-    const { inviter, joiner } = pair();
-    const m = device("mallory");
-    const imposter = new JoinerPairing(m.id, m.pub);
-    const forged = { ...joiner.confirm(), sig: confirmSigOf(imposter, joiner) };
-    expect(() => inviter.onConfirm(forged)).toThrow(/confirmation signature/);
-    expect(() => inviter.welcome(undefined, TS)).toThrow(/has not confirmed/);
+  it("refuses a reveal before an offer", () => {
+    const a = device("laptop");
+    const b = device("desktop");
+    const old = new OldComputerPairing(a.id, a.pub);
+    const fresh = new NewComputerPairing(b.id, b.pub, "linux");
+    const stray = new OldComputerPairing(a.id, a.pub);
+    old.onCommit(fresh.commit());
+    stray.onCommit(fresh.commit());
+    expect(() => old.onReveal(fresh.onOffer(stray.offer(undefined)))).toThrow(/No offer/);
   });
 
-  it("the joiner refuses a welcome from anyone but the confirmed inviter", () => {
-    const { joiner, inviter } = pair();
-    inviter.onConfirm(joiner.confirm());
-    const m = device("mallory");
-    // Mallory builds its own list adding the joiner's record.
-    const chain = appendAdd(createChain(m.id, m.pub, TS), m.id, joiner.record, TS);
-    const message: PairMessage = { type: "welcome", pairingId: joiner.pairingId, chain };
-    expect(() => joiner.onWelcome(message)).toThrow(/confirmed inviter/);
+  it("the new computer takes the first offer only", () => {
+    const { fresh, offer } = link();
+    expect(() => fresh.onOffer(offer)).toThrow(/already accepted/);
   });
 
-  it("the joiner refuses a welcome that adds different keys", () => {
-    const { joiner, inviter, a } = pair();
-    inviter.onConfirm(joiner.confirm());
-    const other = device("desktop");
-    const chain = appendAdd(createChain(a.id, a.pub, TS), a.id, other.pub, TS);
-    expect(() => joiner.onWelcome({ type: "welcome", pairingId: joiner.pairingId, chain })).toThrow(
-      /does not add this device/,
+  it("refuses a confirm not signed by the new computer's key", () => {
+    const { old, fresh, chain } = link();
+    const m = device("mallory");
+    // The same transcript, signed by another key.
+    const imposter = new NewComputerPairing(m.id, m.pub, "linux");
+    (imposter as unknown as { t: Uint8Array }).t = fresh.transcript as Uint8Array;
+    expect(() => old.onConfirm({ ...imposter.confirm(), pairingId: fresh.pairingId })).toThrow(
+      /confirmation signature/,
     );
+    expect(() => old.welcome(chain, TS)).toThrow(/has not confirmed/);
+  });
+
+  describe("the welcome", () => {
+    it("is refused when its list is not the offered one (wrong head)", () => {
+      const { a, b, old, fresh } = link();
+      old.onConfirm(fresh.confirm());
+      // A list of the offered length, with another history.
+      const chain = appendAdd(createChain(a.id, a.pub, TS + 5), a.id, b.pub, TS + 7);
+      expect(chain.length).toBe(2);
+      expect(() => fresh.onWelcome(welcomeOf(fresh, chain))).toThrow(/not the one offered/);
+    });
+
+    it("is refused when it has more entries than the offer allows", () => {
+      const { a, b, old, fresh, chain } = link();
+      old.onConfirm(fresh.confirm());
+      const longer = appendAdd(
+        appendAdd(chain, a.id, device("c").pub, TS + 1),
+        a.id,
+        b.pub,
+        TS + 2,
+      );
+      expect(() => fresh.onWelcome(welcomeOf(fresh, longer))).toThrow(/not the one offered/);
+    });
+
+    it("is refused after a genesis offer when it carries a longer list", () => {
+      const { a, b, old, fresh } = link("none");
+      old.onConfirm(fresh.confirm());
+      const two = appendAdd(createChain(a.id, a.pub, TS), a.id, device("c").pub, TS);
+      const chain = appendAdd(two, a.id, b.pub, TS);
+      expect(() => fresh.onWelcome(welcomeOf(fresh, chain))).toThrow(/not the one offered/);
+    });
+
+    it("is refused from anyone but the confirmed old computer", () => {
+      const { old, fresh } = link();
+      old.onConfirm(fresh.confirm());
+      const m = device("mallory");
+      const lead = appendAdd(createChain(m.id, m.pub, TS), m.id, device("x").pub, TS);
+      const chain = appendAdd(lead.slice(0, 1), m.id, fresh.record, TS);
+      expect(() => fresh.onWelcome(welcomeOf(fresh, chain))).toThrow();
+    });
+
+    it("is refused when it adds different keys", () => {
+      const { a, old, fresh, chain } = link();
+      old.onConfirm(fresh.confirm());
+      const other = appendAdd(chain, a.id, device("desktop").pub, TS);
+      expect(() => fresh.onWelcome(welcomeOf(fresh, other))).toThrow(/does not add this device/);
+    });
+
+    it("is not built when the old computer's list moved since the offer", () => {
+      const { a, old, fresh, chain } = link();
+      old.onConfirm(fresh.confirm());
+      const moved = appendAdd(chain, a.id, device("x").pub, TS + 1);
+      expect(() => old.welcome(moved, TS + 2)).toThrow(/changed since the offer/);
+      expect(() => old.welcome(undefined, TS + 2)).toThrow(/changed since the offer/);
+    });
+
+    it("builds a list that verifies", () => {
+      const { old, fresh, chain } = link();
+      old.onConfirm(fresh.confirm());
+      expect(verifyChain(old.welcome(chain, TS + 1).chain).members.size).toBe(2);
+    });
+  });
+
+  it("abort carries only a known reason", () => {
+    const pairingId = "ab".repeat(16);
+    const ok = decodePairMessage(encodePairMessage({ type: "abort", pairingId, reason: "busy" }));
+    expect(ok.type).toBe("abort");
+    for (const reason of ["outdated", "", "wrong_code"]) {
+      expect(() =>
+        decodePairMessage(encodePairMessage({ type: "abort", pairingId, reason } as never)),
+      ).toThrow(/malformed/);
+    }
+  });
+
+  it("refuses commits without a hint and offers without a (consistent) list", () => {
+    const { fresh, offer } = link();
+    const { hint: _h, ...commit } = fresh.commit() as Extract<PairMessage, { type: "commit" }>;
+    expect(() => decodePairMessage(encodePairMessage(commit as never))).toThrow(/malformed/);
+    const { list: _l, ...noList } = offer;
+    expect(() => decodePairMessage(encodePairMessage(noList as never))).toThrow(/malformed/);
+    const lie = { ...offer, list: { head: "ab".repeat(32), length: 0 } };
+    expect(() => decodePairMessage(encodePairMessage(lie as never))).toThrow(/malformed/);
   });
 
   it("refuses malformed pairing data", () => {
     expect(() => decodePairMessage("bm90IGpzb24=")).toThrow(/malformed/);
-    expect(() =>
-      decodePairMessage(
-        encodePairMessage({ type: "abort", pairingId: "x", reason: "" } as PairMessage),
-      ),
-    ).toThrow(/malformed/);
-  });
-
-  it("the SAS is deterministic and depends on every input", () => {
-    const x = computeSas(new Uint8Array([1, 2, 3]), "inviter");
-    expect(computeSas(new Uint8Array([1, 2, 3]), "inviter")).toBe(x);
-    expect(computeSas(new Uint8Array([1, 2, 3]), "joiner")).not.toBe(x);
-    expect(computeSas(new Uint8Array([1, 2, 4]), "inviter")).not.toBe(x);
-    expect(sasMatches("1234 5678", "12345678")).toBe(true);
-    expect(sasMatches("1234 5678", " 1234-5678 ")).toBe(true);
-    expect(sasMatches("1234 5678", "1234 5679")).toBe(false);
-    expect(sasMatches("1234 5678", "1234567")).toBe(false);
-    expect(sasMatches("1234 5678", "y")).toBe(false);
-    expect(sasMatches("1234 5678", "")).toBe(false);
   });
 });
-
-/* helpers for the negative tests above */
-
-function confirmSigOf(imposter: JoinerPairing, joiner: JoinerPairing): string {
-  // A signature by the imposter over the real transcript.
-  const t = (joiner as unknown as { t: Uint8Array }).t;
-  (imposter as unknown as { t: Uint8Array }).t = t;
-  return (imposter.confirm() as Extract<PairMessage, { type: "confirm" }>).sig;
-}

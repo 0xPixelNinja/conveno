@@ -1,0 +1,199 @@
+{
+  "endpoint": "POST, GET /api/approver/setup",
+  "cases": [
+    {
+      "name": "ticket_issued",
+      "description": "A linked computer asks for a setup ticket.",
+      "setup": "session_bound_to_member",
+      "request": {
+        "method": "POST",
+        "path": "/api/approver/setup",
+        "headers": {
+          "authorization": "Bearer {{refreshToken}}",
+          "accept": "application/json",
+          "content-type": "application/json"
+        },
+        "body": {}
+      },
+      "response": {
+        "status": 200,
+        "schema": "ApproverSetupResponse",
+        "exact": true,
+        "body": {
+          "ticket": "fixture-setup-ticket",
+          "url": "https://approve.conveno.dev/setup#fixture-setup-ticket"
+        }
+      }
+    },
+    {
+      "name": "not_a_member",
+      "description": "The login is not a computer of the device list.",
+      "setup": "session_bound_to_device",
+      "request": {
+        "method": "POST",
+        "path": "/api/approver/setup",
+        "headers": {
+          "authorization": "Bearer {{refreshToken}}",
+          "accept": "application/json",
+          "content-type": "application/json"
+        },
+        "body": {}
+      },
+      "response": {
+        "status": 403,
+        "schema": "ApiError",
+        "exact": true,
+        "body": {
+          "error": "not a linked computer"
+        }
+      }
+    },
+    {
+      "name": "unknown_session_post",
+      "description": "The refresh token is not a valid session.",
+      "setup": "unknown_session",
+      "request": {
+        "method": "POST",
+        "path": "/api/approver/setup",
+        "headers": {
+          "authorization": "Bearer {{refreshToken}}",
+          "accept": "application/json",
+          "content-type": "application/json"
+        },
+        "body": {}
+      },
+      "response": {
+        "status": 401,
+        "schema": "ApiError",
+        "exact": true,
+        "body": {
+          "error": "unauthorized"
+        }
+      }
+    },
+    {
+      "name": "setup_waiting",
+      "description": "The passkey has not arrived.",
+      "setup": "approver_setup_waiting",
+      "request": {
+        "method": "GET",
+        "path": "/api/approver/setup",
+        "headers": {
+          "authorization": "Bearer {{refreshToken}}",
+          "accept": "application/json"
+        },
+        "query": {
+          "ticket": "fixture-setup-ticket"
+        }
+      },
+      "response": {
+        "status": 200,
+        "schema": "ApproverSetupStatusResponse",
+        "exact": true,
+        "body": {
+          "state": "waiting"
+        }
+      }
+    },
+    {
+      "name": "setup_ready",
+      "description": "The setup page posted the new passkey.",
+      "setup": "approver_setup_ready",
+      "request": {
+        "method": "GET",
+        "path": "/api/approver/setup",
+        "headers": {
+          "authorization": "Bearer {{refreshToken}}",
+          "accept": "application/json"
+        },
+        "query": {
+          "ticket": "fixture-setup-ticket"
+        }
+      },
+      "response": {
+        "status": 200,
+        "schema": "ApproverSetupStatusResponse",
+        "exact": true,
+        "body": {
+          "state": "ready",
+          "credential": {
+            "credentialId": "Y3JlZGVudGlhbC0x",
+            "publicKey": "BAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQ=",
+            "alg": -7,
+            "clientDataJSON": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0In0=",
+            "authenticatorData": "AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAw=="
+          }
+        }
+      }
+    },
+    {
+      "name": "setup_expired",
+      "description": "The ticket is older than 10 minutes.",
+      "setup": "approver_setup_expired",
+      "request": {
+        "method": "GET",
+        "path": "/api/approver/setup",
+        "headers": {
+          "authorization": "Bearer {{refreshToken}}",
+          "accept": "application/json"
+        },
+        "query": {
+          "ticket": "fixture-setup-ticket"
+        }
+      },
+      "response": {
+        "status": 200,
+        "schema": "ApproverSetupStatusResponse",
+        "exact": true,
+        "body": {
+          "state": "expired"
+        }
+      }
+    },
+    {
+      "name": "unknown_ticket",
+      "description": "No such ticket for this account.",
+      "setup": "session_bound_to_member",
+      "request": {
+        "method": "GET",
+        "path": "/api/approver/setup",
+        "headers": {
+          "authorization": "Bearer {{refreshToken}}",
+          "accept": "application/json"
+        },
+        "query": {
+          "ticket": "nope"
+        }
+      },
+      "response": {
+        "status": 404,
+        "schema": "ApiError",
+        "exact": true,
+        "body": {
+          "error": "unknown ticket"
+        }
+      }
+    },
+    {
+      "name": "unknown_session_get",
+      "description": "The refresh token is not a valid session.",
+      "setup": "unknown_session",
+      "request": {
+        "method": "GET",
+        "path": "/api/approver/setup",
+        "headers": {
+          "authorization": "Bearer {{refreshToken}}",
+          "accept": "application/json"
+        }
+      },
+      "response": {
+        "status": 401,
+        "schema": "ApiError",
+        "exact": true,
+        "body": {
+          "error": "unauthorized"
+        }
+      }
+    }
+  ]
+}
