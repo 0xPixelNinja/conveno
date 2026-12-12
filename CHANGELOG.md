@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- A test build of Conveno now sees newer test builds and the release, so `u` offers them.
+- `conveno daemon start` replaces a background service left on an older version.
+- The terms notice in plain output is on three short lines, like in the app.
+
 ## 0.2.6-rc.16 (2026-12-12)
 
 ### Changed
