@@ -15,9 +15,13 @@ import type { Env } from "./win-spawn.js";
 export const USAGE_URL = "https://api.conveno.dev/v1/usage";
 const TIMEOUT_MS = 2000;
 
-export const NOTICE_INTRO = "By using Conveno you agree to the Terms and Privacy Policy:";
-export const NOTICE_URLS = "https://conveno.dev/terms and https://conveno.dev/privacy";
-export const USAGE_NOTICE = `${NOTICE_INTRO} ${NOTICE_URLS}`;
+export const NOTICE_INTRO = "By using Conveno you agree to:";
+export const NOTICE_LINKS = [
+  "Terms    https://conveno.dev/terms",
+  "Privacy  https://conveno.dev/privacy",
+] as const;
+export const USAGE_NOTICE =
+  "By using Conveno you agree to the Terms and Privacy Policy: https://conveno.dev/terms and https://conveno.dev/privacy";
 
 /** Known failures. Anything else is `unknown`. */
 export const ERROR_CODES = [

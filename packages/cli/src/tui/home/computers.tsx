@@ -22,6 +22,7 @@ import {
   useDialog,
   useKeys,
   useViewport,
+  wrapRows,
   wrapWords,
 } from "../kit/index.js";
 import { strong, useKit } from "../kit/util.js";
@@ -76,6 +77,8 @@ const MAX_TIMER = 2_147_483_647;
 const PRIVACY_LINE = "We only see names and message sizes, never content.";
 const CONFLICT_LINE = "Your computers' lists don't match, so linking is paused. Press f to fix it.";
 const EXPIRED = "Time ran out. Start again on both computers.";
+const STOPPED = "Linking stopped. Start again on both computers.";
+const BOTH = "Do this on both computers at the same time. It takes about a minute.";
 
 /** A computer's name: 1 to 64 characters, no control characters. Returns the reason when wrong. */
 export function nameProblem(text: string, current: string): string | undefined {
@@ -153,6 +156,47 @@ function hereText(e: unknown, fallback?: string): string {
   return reasonOf(e, fallback);
 }
 
+/** Step one of linking: the code this computer shows, to type on the other one. */
+function CodeToType({ words }: { words: string[] }) {
+  const k = useKit();
+  const room = useRoom();
+  const code = words.join(" ");
+  return (
+    <>
+      <Text {...k.ink}>{wrapWords("1. On the other computer, type this code:", room.width)}</Text>
+      <Panel width={cellWidth(code) + 4} accent>
+        <Text {...strong(k)} {...k.ink}>
+          {code}
+        </Text>
+      </Panel>
+    </>
+  );
+}
+
+/** Over the box for the other computer's code. In a short window only the two steps show. */
+function PromptHead({ words }: { words: string[] }) {
+  const k = useKit();
+  const room = useRoom();
+  const rows = (t: string): number => wrapRows(t, room.width).length;
+  const step2 = "2. Type the code the other computer shows:";
+  // The steps, the code's box (3), the text box, a two-row error, the buttons and a blank row.
+  const least = rows("1. On the other computer, type this code:") + 3 + rows(step2) + 5;
+  const roomy = least + rows(BOTH) + 2 <= room.height;
+  return (
+    <Box flexDirection="column">
+      {roomy ? (
+        <>
+          <Quiet>{BOTH}</Quiet>
+          <Text> </Text>
+        </>
+      ) : null}
+      <CodeToType words={words} />
+      {roomy ? <Text> </Text> : null}
+      <Text {...k.ink}>{wrapWords(step2, room.width)}</Text>
+    </Box>
+  );
+}
+
 export interface ComputersProps {
   store: Store;
   deps: HomeDeps;
@@ -168,7 +212,7 @@ export function ComputersScreen({ store, deps, onBack }: ComputersProps) {
   const { actions } = store;
   const [phase, setPhase] = useState<Phase>({ k: "idle" });
   const [focus, setFocus] = useState(0);
-  const [note, setNote] = useState<{ text: string; ok: boolean } | undefined>();
+  const [note, setNote] = useState<{ text: string; ok: boolean; quiet?: boolean } | undefined>();
   const [pitchButton, setPitchButton] = useState("go");
   const [role, setRole] = useState<Role>("invite");
   const [actionButton, setActionButton] = useState("");
@@ -242,7 +286,7 @@ export function ComputersScreen({ store, deps, onBack }: ComputersProps) {
       const r = await actions.cancelPair();
       if (r === "linked") return setPhase({ k: "done" });
       setPhase({ k: "idle" });
-      setNote({ text: "Nothing got linked.", ok: true });
+      setNote({ text: STOPPED, ok: false, quiet: true });
     } catch (e) {
       cancelled.current = false;
       setNote({ text: reasonOf(e, "Couldn't stop linking. Try again."), ok: false });
@@ -254,7 +298,7 @@ export function ComputersScreen({ store, deps, onBack }: ComputersProps) {
     asking.current = true;
     dialog.push(
       <DialogPrompt
-        detail={`This computer shows: ${words.join("   ")}\nType the code the other computer shows. To stop, press esc and nothing gets linked.`}
+        head={<PromptHead words={words} />}
         placeholder="the code on the other computer"
         action="Link"
         clearOnError
@@ -626,37 +670,28 @@ export function ComputersScreen({ store, deps, onBack }: ComputersProps) {
             room.width,
           )}
         </Text>
+        {pairing ? <Quiet>{BOTH}</Quiet> : null}
         <Text> </Text>
-        {phase.k === "waiting" ? <Spinner label={phase.notice ?? "Waiting for it"} /> : null}
-        {phase.k === "confirm" ? (
-          <>
-            <Text {...k.ink}>This computer shows this code:</Text>
-            <Panel
-              width={Math.min(room.width, Math.max(30, cellWidth(phase.words.join("   ")) + 4))}
-              accent
-            >
-              <Text {...strong(k)} {...k.ink}>
-                {phase.words.join("   ")}
-              </Text>
-            </Panel>
-          </>
+        {phase.k === "waiting" ? (
+          <Spinner label={phase.notice ?? "Waiting for the other computer"} />
         ) : null}
+        {phase.k === "confirm" ? <CodeToType words={phase.words} /> : null}
         {phase.k === "finishing" ? (
           <Spinner label="Waiting for the other computer to confirm" />
         ) : null}
         {phase.k === "done" ? (
           <Text wrap="wrap" color={k.c.ok}>
-            Linked. The two computers can see each other now.
+            {wrapWords("Linked. The two computers can see each other now.", room.width)}
           </Text>
         ) : null}
         {phase.k === "failed" ? (
           <Text wrap="wrap" color={k.c.error}>
-            {phase.error}
+            {wrapWords(phase.error, room.width)}
           </Text>
         ) : null}
         {note && pairing ? (
-          <Text wrap="wrap" color={note.ok ? k.c.ok : k.c.error}>
-            {note.text}
+          <Text wrap="wrap" {...(note.quiet ? k.quiet : { color: note.ok ? k.c.ok : k.c.error })}>
+            {wrapWords(note.text, room.width)}
           </Text>
         ) : null}
       </>,
@@ -671,7 +706,7 @@ export function ComputersScreen({ store, deps, onBack }: ComputersProps) {
   const rows = machines.map((d) => ({
     id: d.deviceId,
     label: d.self ? `${d.name} (this one)` : d.name,
-    hint: `${d.online ? "online" : "offline"}${
+    hint: `${d.self && machines.length === 1 ? "not linked yet" : d.online ? "online" : "offline"}${
       d.self ? "" : ` · ${d.sessions} ${d.sessions === 1 ? "session" : "sessions"}`
     }`,
   }));
@@ -770,18 +805,18 @@ export function ComputersScreen({ store, deps, onBack }: ComputersProps) {
       </Box>
       {state.relay?.state === "upgrade_required" ? (
         <Text wrap="wrap" color={k.c.error}>
-          Update Conveno to keep using your other computers.
+          {wrapWords("Update Conveno to keep using your other computers.", room.width)}
         </Text>
       ) : null}
       {conflict ? (
         <Text wrap="wrap" color={k.c.error}>
-          {CONFLICT_LINE}
+          {wrapWords(CONFLICT_LINE, room.width)}
         </Text>
       ) : null}
       <Box flexDirection="column">
         {note ? (
-          <Text wrap="wrap" color={note.ok ? k.c.ok : k.c.error}>
-            {note.text}
+          <Text wrap="wrap" {...(note.quiet ? k.quiet : { color: note.ok ? k.c.ok : k.c.error })}>
+            {wrapWords(note.text, room.width)}
           </Text>
         ) : tight ? null : (
           <Quiet>{PRIVACY_LINE}</Quiet>
@@ -799,7 +834,6 @@ export function ComputersScreen({ store, deps, onBack }: ComputersProps) {
         : conflict
           ? [{ k: "f", label: "fix", run: fixConflict }]
           : []),
-      { k: "i", label: "list code", run: showListCode },
       back,
     ],
   );

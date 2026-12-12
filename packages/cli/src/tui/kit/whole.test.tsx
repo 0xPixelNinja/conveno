@@ -7,7 +7,7 @@ import { glyphSafeStdout } from "../run.js";
 import { Buttons } from "./buttons.js";
 import { CardFrame } from "./card.js";
 import { Choices, choiceRows } from "./choices.js";
-import { checkFrame, showsWhole } from "./fit-check.js";
+import { checkFrame, showsWhole, wrapIssues } from "./fit-check.js";
 import { Kit, renderAt } from "./harness.js";
 import { cellWidth, wrapRows } from "./text.js";
 import { WholeText } from "./whole-text.js";
@@ -23,10 +23,44 @@ describe("wrapRows", () => {
     expect(rows[0]).toBe("Go to");
   });
 
+  it("ends a sentence on more than one short word", () => {
+    const rows = wrapRows("OpenCode isn't installed. Install it now? It takes about a minute.", 58);
+    expect(rows.at(-1)).toContain("about a minute.");
+  });
+
+  it("leaves a row that ends a clause as it is", () => {
+    expect(wrapRows("3 (1 working, 1 needs you, 1 denied)", 26).at(-1)).toBe("1 denied)");
+  });
+
+  it("breaks a long path after a separator, then goes on with the words after it", () => {
+    const rows = wrapRows(`spawn ${PATH}\\codex.cmd ENOENT`, 70);
+    expect(rows[0]).toBe("spawn");
+    expect(rows[1]?.endsWith("\\")).toBe(true);
+    expect(rows.at(-1)).toContain("codex.cmd ENOENT");
+  });
+
   it("counts wide characters as two cells", () => {
     for (const r of wrapRows("日本語のテキスト".repeat(3), 7)) {
       expect(cellWidth(r)).toBeLessThanOrEqual(7);
     }
+  });
+});
+
+describe("wrapIssues", () => {
+  it("finds a sentence that ends on a lone word, and a path broken between two letters", () => {
+    const row = (t: string): string => `│ ${t.padEnd(56)} │`;
+    const frame = [
+      row("Close Conveno and open it again to use it. Your AI tools"),
+      row("running."),
+      row(""),
+      row("C:\\Users\\Alexandra.Whitfield\\Documents\\GitHub\\paymentser"),
+      row("vice\\api"),
+    ];
+    expect(wrapIssues(frame).map((i) => i.kind)).toEqual(["orphan", "split"]);
+  });
+
+  it("passes rows that do not wrap", () => {
+    expect(wrapIssues(["│ Terms    a │", "│ Privacy  b │"])).toEqual([]);
   });
 });
 

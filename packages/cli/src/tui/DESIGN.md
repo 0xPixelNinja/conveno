@@ -91,9 +91,12 @@ message moves between two of them a dot travels along the wire between them.
   never reads the selection, focus or text from its closure: it uses `useLive` or `useLiveState`
   (`kit/live.ts`), which keep the latest value in a ref, so each key applies to the result of the
   one before. Tests send a burst in one `stdin.write`.
-- Text that wraps breaks at spaces with no space at the start of a row.
-- Fit at the sizes people start with: 120x30 (Windows Terminal), 80x25 (the classic Windows
-  console) and 80x24. There everything that matters shows in full: wrap it, give it a row of its
+- Text that wraps breaks at spaces with no space at the start of a row, through `wrapWords` or
+  `wrapRows`, never Ink's own wrap: a last row of one or two short words takes a word from the row
+  above, and a path or URL longer than a row breaks after a `\`, `/` or `-` where that costs no
+  extra row.
+- Fit at the sizes people start with: 120x30 (Windows Terminal), 100x30, 80x25 (the classic
+  Windows console) and 80x24. There everything that matters shows in full: wrap it, give it a row of its
   own, use the width. A URL, a code, a command, a file path (Windows paths are long) or the
   reason something failed is never cut with `…` while wrapping fits on screen: it goes in
   `WholeText`, on a row of its own with no label in front, so it can be selected and copied.
@@ -148,7 +151,7 @@ card in the middle of the window (`kit/card.tsx`), and the home screen is untouc
               space pick · ↓ next · esc back · ctrl+c quit
 ```
 
-- The card has an entry-blue border and is `min(64, columns - 4)` wide, as tall as its content, and
+- The card has an entry-blue border and is `min(72, columns - 4)` wide, as tall as its content, and
   centred across and down. Its title is the step's question (the Welcome card has none). Inside:
   one cell of padding, a two-space indent, and a blank row under the title.
 - Above its top-left: `c● conveno`; above its top-right, quiet: `step 2 of 6`. Under it, centred,
@@ -343,7 +346,9 @@ One screen, laid out by breakpoint with the kit (see `kit/index.ts`), using the 
   need to run as helpers (what `conveno init --acp-adapters` sets).
 - Other computers: account line, your computers, add one, rename this one (`r`, a `DialogPrompt`;
   another computer is renamed on that computer), remove one (a yes/no dialog, Keep the default),
-  `i` shows this computer's list code. When the lists do not match, `f` walks through it: what
+  `i` shows this computer's list code (not in the key bar: the steps for a list that does not
+  match say to press it on the other computer). This computer alone reads "not linked yet", not
+  "offline". When the lists do not match, `f` walks through it: what
   happened, then "Use the other list" (type the list code another computer shows) or "Start over on
   this computer" (a yes/no dialog, Keep it the default); after a start over, Join with a code is
   offered first. Adding or joining one: the code this computer shows, and a `DialogPrompt` over the screen for

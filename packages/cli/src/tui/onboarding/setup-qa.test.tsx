@@ -390,7 +390,7 @@ describe("the details panel", () => {
     });
   }
 
-  it("uses the width the window has: the card is 110 wide at 120 columns, 64 without details", async () => {
+  it("uses the width the window has: the card is 110 wide at 120 columns, 72 without details", async () => {
     const wide = (await draw(120, 30)).frame.split("\n");
     const top = wide.find((l) => l.includes("╭")) ?? "";
     expect([...top.trim()].length).toBe(110);
@@ -410,7 +410,7 @@ describe("the details panel", () => {
     mounted.push(r.unmount);
     await flush();
     const narrow = (r.lastFrame() ?? "").split("\n").find((l) => l.includes("╭")) ?? "";
-    expect([...narrow.trim()].length).toBe(64);
+    expect([...narrow.trim()].length).toBe(72);
   });
 
   it("scrolls with page up, and then says there is more below", async () => {

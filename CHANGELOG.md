@@ -2,8 +2,17 @@
 
 ## Unreleased
 
+### Changed
+
+- Linking two computers now shows the steps in order: the code to type on the other computer, then where to type the code it shows.
+- The Other computers key bar no longer lists the list code. `i` still shows it.
+
 ### Fixed
 
+- Text in the app no longer breaks onto a new line in odd places at normal window sizes.
+- The terms notice at the end of setup no longer wraps.
+- Stopping a link no longer shows in the success colour. It now says to start again on both computers.
+- When no other computer is linked, this computer shows "not linked yet" instead of "offline".
 - A Grok window that has not run a turn yet is no longer woken. Its messages wait until the first prompt typed there. Before, the woken turn could fail with Grok's "Model unavailable" error.
 
 ## 0.2.6-rc.15 (2026-12-12)

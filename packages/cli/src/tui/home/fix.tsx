@@ -2,7 +2,7 @@
 import { Box, Text } from "ink";
 import { useEffect, useRef, useState } from "react";
 import type { AppActions } from "../contract.js";
-import { type StepRow, Steps, useKeys } from "../kit/index.js";
+import { type StepRow, Steps, useKeys, wrapWords } from "../kit/index.js";
 import { useKit } from "../kit/util.js";
 import { Keys, Quiet, useRoom } from "./parts.js";
 import { type Problem, reasonOf } from "./util.js";
@@ -55,9 +55,12 @@ export function FixScreen({ problems, actions, onBack }: FixProps) {
       {finished ? (
         <Box marginTop={1}>
           <Text wrap="wrap" {...(failed ? { color: k.c.warn } : { color: k.c.ok })}>
-            {failed
-              ? "Some fixes failed. Close the tool and try again."
-              : "All fixed. Restart open tools to apply it."}
+            {wrapWords(
+              failed
+                ? "Some fixes failed. Close the tool and try again."
+                : "All fixed. Restart open tools to apply it.",
+              room.width,
+            )}
           </Text>
         </Box>
       ) : null}

@@ -313,7 +313,7 @@ describe("linking, from the QA run", () => {
     );
     const m = mount(base, { pair });
     await m.press("a", () => expect(m.frame()).toContain("Both computers are waiting"));
-    expect(m.frame()).not.toContain("Waiting for it");
+    expect(m.frame()).not.toContain("Waiting for the other computer");
   });
 
   it("closes the code prompt and says so when the other computer stops", async () => {
@@ -328,10 +328,10 @@ describe("linking, from the QA run", () => {
     }));
     const cancelPair = vi.fn(async () => "stopped" as const);
     const m = mount(base, { pair, pairStatus, cancelPair });
-    await m.press("a", () => expect(m.frame()).toContain("This computer shows: 1234 5678"));
+    await m.press("a", () => expect(m.frame()).toContain("1234 5678"));
     state = "failed";
     await vi.waitFor(() => expect(m.frame()).toContain("The other computer stopped linking."));
-    expect(m.frame()).not.toContain("This computer shows: 1234 5678");
+    expect(m.frame()).not.toContain("1234 5678");
     expect(cancelPair).not.toHaveBeenCalled();
   });
 
@@ -340,8 +340,8 @@ describe("linking, from the QA run", () => {
       throw new Error("Linking is almost done, so it can't be stopped now.");
     });
     const m = mount(base, { pair: () => new Promise(() => undefined), cancelPair });
-    await m.press("a", () => expect(m.frame()).toContain("Waiting for it"));
+    await m.press("a", () => expect(m.frame()).toContain("Waiting for the other computer"));
     await m.press(ESC, () => expect(m.frame()).toContain("almost done"));
-    expect(m.frame()).not.toContain("Nothing got linked.");
+    expect(m.frame()).not.toContain("Linking stopped");
   });
 });

@@ -13,7 +13,7 @@
  *                          ●  ◆  ○  ○  ○
  *                  space pick · ↓ next · esc back
  *
- * `CardFrame` lays it out: the card is min(64, columns - 4) wide, as tall as its content, centred
+ * `CardFrame` lays it out: the card is min(72, columns - 4) wide, as tall as its content, centred
  * both ways; the key bar is the last row. When the window is short the dots row drops first, then
  * the header line, then the card takes the rows there are and clips. `useCardFocus` is the one
  * focus model every card uses (a list, then a row of buttons), and `CardButtons` draws the buttons.
@@ -33,7 +33,7 @@ import { TOO_NARROW, useViewport } from "./viewport.js";
 import { WidthContext } from "./width.js";
 
 /** The widest a card gets. */
-const CARD_MAX = 64;
+const CARD_MAX = 72;
 /** The widest a wide card gets (long lines, such as the details of a step). */
 const CARD_WIDE_MAX = 110;
 /** Border, padding and a two-space indent on the left: what the card takes from its width. */

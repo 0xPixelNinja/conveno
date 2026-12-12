@@ -4,7 +4,7 @@ import { Box, Text } from "ink";
 import { useEffect, useRef, useState } from "react";
 import { ACCESS_TEXT, WORKER_ACCESS, type WorkerAccess } from "../../helper-access.js";
 import type { AppActions, HelperBlock, WorkerModelsData } from "../contract.js";
-import { cutCells, Spinner, useKeys } from "../kit/index.js";
+import { cutCells, Spinner, useKeys, wrapWords } from "../kit/index.js";
 import { tint, useKit } from "../kit/util.js";
 import { TextBox } from "../ui.js";
 import { Keys, Lede, type ListRow, PickList, Quiet, useRoom } from "./parts.js";
@@ -191,7 +191,7 @@ export function StartHelperScreen({
       <Box flexDirection="column" width={room.width}>
         <Lede>{`Couldn't start ${tool?.name ?? "the helper"}.`}</Lede>
         <Text wrap="wrap" {...tint(k.c.error)}>
-          {error}
+          {wrapWords(error ?? "", room.width)}
         </Text>
         <Keys
           keys={[
@@ -271,7 +271,7 @@ export function StartHelperScreen({
         </Box>
         {error ? (
           <Text wrap="wrap" {...tint(k.c.error)}>
-            {error}
+            {wrapWords(error, room.width)}
           </Text>
         ) : null}
         <Keys keys={[{ k: "enter", label: "next" }, esc]} width={room.width} />

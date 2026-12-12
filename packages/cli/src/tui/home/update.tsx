@@ -3,7 +3,7 @@ import { Box, Text } from "ink";
 import { useEffect, useRef, useState } from "react";
 import { isNewer } from "../../update.js";
 import type { AppActions, AppState } from "../contract.js";
-import { cutCells, Spinner, useKeys, WholeText } from "../kit/index.js";
+import { cutCells, Spinner, useKeys, WholeText, wrapWords } from "../kit/index.js";
 import { tint, useKit } from "../kit/util.js";
 import { Keys, Lede, Quiet, useRoom } from "./parts.js";
 import { reasonOf } from "./util.js";
@@ -165,7 +165,7 @@ export function UpdateScreen({ actions, update, onBack }: UpdateScreenProps) {
     <Box flexDirection="column" width={w}>
       <Lede>{`Couldn't update Conveno to ${phase.latest}.`}</Lede>
       <Text wrap="wrap" {...tint(k.c.error)}>
-        {phase.reason}
+        {wrapWords(phase.reason, w)}
       </Text>
       {phase.command ? (
         <>

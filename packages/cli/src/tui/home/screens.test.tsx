@@ -95,6 +95,27 @@ describe("other computers", () => {
     expect(f).toContain("online · 2 sessions");
   });
 
+  it("says this computer is not linked yet when it is the only one, and keeps offline for others", () => {
+    const alone = mount(
+      (s) => <ComputersScreen store={s} deps={fakeDeps()} onBack={() => undefined} />,
+      { ...pro, devices: { devices: [device("desk", { self: true, online: false })] } as never },
+    );
+    expect(alone.frame()).toContain("not linked yet");
+    expect(alone.frame()).not.toContain("offline");
+    expect(alone.frame()).not.toContain("list code");
+    const two = mount(
+      (s) => <ComputersScreen store={s} deps={fakeDeps()} onBack={() => undefined} />,
+      {
+        ...pro,
+        devices: {
+          devices: [device("desk", { self: true }), device("laptop", { online: false })],
+        } as never,
+      },
+    );
+    expect(two.frame()).toContain("offline");
+    expect(two.frame()).not.toContain("not linked yet");
+  });
+
   it("sorts this computer first, and builds a list from the relay when devices are missing", () => {
     expect(machinesOf({ devices: pro.devices } as never).map((d) => d.name)).toEqual([
       "desk",
@@ -279,7 +300,7 @@ describe("other computers", () => {
       },
     );
     await m.press("a", () => expect(m.frame()).toContain("╭─ Add a computer"));
-    expect(m.frame()).toContain("This computer shows: 1234   5678");
+    expect(m.frame()).toContain("type this code");
     expect(m.frame()).toContain("  Link  ");
     await m.press("8", () => expect(m.frame()).toContain("› 8"));
     await type(m, "765 4321");
@@ -289,7 +310,7 @@ describe("other computers", () => {
     await m.press("\r", () => expect(m.frame()).toContain("Signed in"));
   });
 
-  it("stops pairing on esc and says nothing got linked", async () => {
+  it("stops pairing on esc and says linking stopped", async () => {
     const cancelPair = vi.fn(async () => "stopped" as const);
     const m = mount(
       (s) => <ComputersScreen store={s} deps={fakeDeps()} onBack={() => undefined} />,
@@ -300,7 +321,7 @@ describe("other computers", () => {
     );
     await m.press("a", () => expect(m.frame()).toContain("╭─ Add a computer"));
     await m.press(ESC, () => expect(cancelPair).toHaveBeenCalled());
-    await vi.waitFor(() => expect(m.frame()).toContain("Nothing got linked."));
+    await vi.waitFor(() => expect(m.frame()).toContain("Linking stopped"));
     expect(m.frame()).not.toContain("╭─ Add a computer");
   });
 
@@ -352,7 +373,7 @@ describe("other computers", () => {
       pro,
       { pair: () => new Promise(() => undefined) },
     );
-    await m2.press("a", () => expect(m2.frame()).toContain("Waiting for it"));
+    await m2.press("a", () => expect(m2.frame()).toContain("Waiting for the other computer"));
     const f = m2.frame().replace(/\s+/g, " ");
     expect(f).toContain("choose Other computers, then");
     expect(f).not.toContain("conveno devices");
@@ -395,7 +416,7 @@ describe("other computers", () => {
     );
     await m.press("j", () => expect(m.frame()).toContain("╭─ Join with a code"));
     expect(pair.mock.calls[0]?.[0]).toBe("join");
-    expect(m.frame()).toContain("This computer shows: 1234   5678");
+    expect(m.frame()).toContain("type this code");
     expect(m.frame()).toContain("Type the code the");
     await m.press("8", () => expect(m.frame()).toContain("› 8"));
     await type(m, "765 4321");
@@ -437,7 +458,7 @@ describe("other computers", () => {
     await vi.waitFor(() => expect(m.frame()).toContain("That is not the code"));
     expect(m.frame()).toContain("╭─ Join with a code");
     await m.press(ESC, () => expect(cancelPair).toHaveBeenCalled());
-    await vi.waitFor(() => expect(m.frame()).toContain("Nothing got linked."));
+    await vi.waitFor(() => expect(m.frame()).toContain("Linking stopped"));
   });
 
   it("join: says so when the code runs out", async () => {
