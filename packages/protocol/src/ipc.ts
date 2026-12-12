@@ -412,9 +412,10 @@ export const ipcMethods = {
         cwd: z.string().min(1).optional(),
         turnStart: z.boolean().default(false),
         /**
-         * Only a session that already holds `nativeId` answers; no window is moved to it and no
-         * session takes it. For a hook that only keeps a known conversation armed (OpenCode's
-         * re-arm after a restart), so a window on its home screen is never bound to an old one.
+         * Only a session that already holds `nativeId` answers, whatever process the hook runs
+         * under; no window is moved to it and no session takes it. For a hook that only keeps a
+         * known conversation armed (OpenCode's re-arm after a restart), so a window on its home
+         * screen is never bound to an old one, and for a hook agy's shared server runs for a window.
          */
         holderOnly: z.boolean().optional(),
       })
@@ -535,8 +536,10 @@ export const ipcMethods = {
   },
   /**
    * A window hands the daemon what its own wake needs (Antigravity: the conversation, agy's
-   * `agentapi` and the environment agy gave the agent's shell, which holds the language server's
-   * address and a CSRF token). The daemon keeps it in memory only, never logs or stores it, and
+   * `agentapi` and the language server's address and CSRF token, from the agent's shell, from
+   * agy's shared server, or from the hook of a window started with a token; with no address the
+   * daemon finds the port among agy's own loopback ports). The daemon keeps it in memory only,
+   * never logs or stores it, and
    * runs the wake until the window's process `hostPid` exits. A newer request for the same window
    * replaces the older one (`already: true`). `hosted: false`: this daemon has no wake host for `cli`.
    */

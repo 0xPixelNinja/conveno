@@ -27,6 +27,12 @@ export interface SpawnCliSpec {
   /** Where each flag above is documented. */
   docs: readonly string[];
   /**
+   * An environment variable a window spawn fills with a fresh random token, made inside the new
+   * terminal (`conveno spawn-run`) and never written anywhere. Antigravity takes it as its language
+   * server's security token, so Conveno can wake the window without a step in the chat.
+   */
+  windowTokenEnv?: string;
+  /**
    * The CLI's Agent Client Protocol server on stdio, when it has one. Conveno drives a helper
    * through it for every background spawn; a window spawn runs the CLI itself.
    */

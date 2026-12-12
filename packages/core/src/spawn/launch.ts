@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { updateSpawnRecord } from "./registry.js";
 
@@ -15,6 +16,8 @@ export interface LaunchSpec {
   title: string;
   /** Spawn record to stamp with this runner's pid, so the new session can be matched to it. */
   record: string;
+  /** A variable this runner fills with a fresh random token for the CLI (`windowTokenEnv`). */
+  tokenEnv?: string;
 }
 
 export const encodeLaunchSpec = (s: LaunchSpec): string => `${JSON.stringify(s)}\n`;
@@ -38,6 +41,9 @@ export function decodeLaunchSpec(text: string): LaunchSpec {
     cwd: str("cwd"),
     title: str("title"),
     record: str("record"),
+    ...(typeof o.tokenEnv === "string" && /^[A-Z][A-Z0-9_]{0,63}$/.test(o.tokenEnv)
+      ? { tokenEnv: o.tokenEnv }
+      : {}),
   };
 }
 
@@ -53,14 +59,17 @@ export async function runLaunchFile(path: string): Promise<number> {
   if (process.stdout.isTTY && /^[\w.@-]+$/.test(spec.title)) {
     process.stdout.write(`\u001b]0;${spec.title}\u0007`);
   }
+  // A window opened from inside an ACP helper is a live session, whose hooks must run.
+  const env: NodeJS.ProcessEnv = Object.fromEntries(
+    Object.entries(process.env).filter(([k]) => k !== "CONVENO_ACP_WORKER"),
+  );
+  // Made here, in the new window, so the token is never on a command line or on disk.
+  if (spec.tokenEnv) env[spec.tokenEnv] = randomBytes(32).toString("hex");
   return await new Promise<number>((resolve) => {
     const child = spawn(spec.file, spec.args, {
       cwd: spec.cwd,
       stdio: "inherit",
-      // A window opened from inside an ACP helper is a live session, whose hooks must run.
-      env: Object.fromEntries(
-        Object.entries(process.env).filter(([k]) => k !== "CONVENO_ACP_WORKER"),
-      ),
+      env,
       ...(spec.windowsVerbatimArguments ? { windowsVerbatimArguments: true } : {}),
     });
     child.once("error", (e) => {

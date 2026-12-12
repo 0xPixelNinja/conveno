@@ -228,7 +228,7 @@ function bindWithoutHost(daemon: Daemon, rows: SessionRow[], p: IpcParams<"sessi
       ...(holder.hostPids ?? []),
     ];
     const own = p.ppid !== undefined && pids.includes(p.ppid);
-    if (own || !p.turnStart || holder.status === "busy") {
+    if (own || !p.turnStart || holder.status === "busy" || p.holderOnly) {
       touchHook(daemon, holder.id);
       return { session: view(daemon, holder) };
     }
@@ -250,7 +250,9 @@ export function bind(daemon: Daemon, p: IpcParams<"session.bind">) {
   const rows = daemon.store.allSessions().filter((r) => r.status !== "offline" && r.cli === p.cli);
   if (!caller && p.hostPid === undefined) return bindWithoutHost(daemon, rows, p);
   let holder = rows.find((r) => r.nativeId === p.nativeId);
-  if (holder && !caller && p.hostPid !== undefined) {
+  // `holderOnly`: the holder answers, whatever process the hook runs under (agy's shared server
+  // runs the hooks of every window attached to it).
+  if (holder && !caller && p.hostPid !== undefined && !p.holderOnly) {
     // The same conversation resumed in a second terminal: the id names the other terminal's
     // session, and this hook's process holds a session of its own, which the id moves to.
     const pids = [

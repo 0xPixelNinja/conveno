@@ -2,8 +2,14 @@
 
 ## Unreleased
 
+### Changed
+
+- Antigravity windows Conveno opens are woken without any step in the chat.
+- In other Antigravity windows the relay step ends quietly: no "Done" reply and no extra model turn.
+
 ### Fixed
 
+- An Antigravity window attached to agy's shared server no longer shows up twice in Conveno.
 - On Windows, a fresh Grok window can be woken before anyone types in it. Before, Conveno never started its Grok listener there, so messages waited for the first typed message.
 
 ## 0.2.6-rc.12 (2026-12-12)

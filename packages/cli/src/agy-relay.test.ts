@@ -354,9 +354,31 @@ describe("runAgyRelay", () => {
     expect(detach).toHaveBeenCalledOnce();
   });
 
+  it("leaves a mark for the hook that ends the turn after the hand-over", async () => {
+    const c = await make({
+      ancestry: async () => ({
+        entries: [{ pid: 41, command: "C:/agy/agy.exe" }],
+        pids: [41],
+        hostPid: 41,
+        complete: true,
+      }),
+    });
+    const { askedMarker } = await import("@conveno/core");
+    const mark = askedMarker("agy-relay-handed", c.dataDir);
+    expect(await runAgyRelay(c, [], { handOver: async () => true })).toBe(0);
+    expect(await mark.take(CONV)).toBe(true);
+    expect(await runAgyRelay(c, [], { handOver: async () => "already" })).toBe(0);
+    expect(await mark.take(CONV)).toBe(true);
+  });
+
   it("serves the window itself in the relay process it started", async () => {
     const c = await make({
-      env: { ...agyEnv, CONVENO_AGY_RELAY_CHILD: "1", CONVENO_AGY_PID: "4242" },
+      env: {
+        ...agyEnv,
+        ANTIGRAVITY_LS_ADDRESS: "127.0.0.1:4567",
+        CONVENO_AGY_RELAY_CHILD: "1",
+        CONVENO_AGY_PID: "4242",
+      },
       ancestry: async () => expect.unreachable(),
     });
     c.connect = (async () => ({
@@ -383,7 +405,7 @@ describe("serveRelay", () => {
   const win = (over: Partial<RelayWindow> = {}): RelayWindow => ({
     conversationId: CONV,
     exe: EXE,
-    env: { ANTIGRAVITY_CSRF_TOKEN: "t" },
+    env: { ANTIGRAVITY_CSRF_TOKEN: "t", ANTIGRAVITY_LS_ADDRESS: "127.0.0.1:4567" },
     ...over,
   });
   const fakeClient = (sessions: () => unknown[]) =>
@@ -527,6 +549,49 @@ describe("serveRelay", () => {
       await client.close();
       await d.stop();
     }
+  });
+
+  it("finds the address of a window handed over with only its token, on agy's own ports", async () => {
+    const tried: string[] = [];
+    const run = vi.fn<SendRun>(async (_f, args, _t, env) => {
+      tried.push(`${args[1]} ${env?.ANTIGRAVITY_LS_ADDRESS}`);
+      return env?.ANTIGRAVITY_LS_ADDRESS === "127.0.0.1:6002"
+        ? ok("{}")
+        : { result: "failed", stdout: "connection refused" };
+    });
+    const ports = vi.fn(async () => [6001, 6002]);
+    let addressSeen: string | undefined;
+    const runWaker: RunWaker = async (o) => {
+      await o.inject("hi", [], {} as never);
+      return "aborted";
+    };
+    const sessions = () => [{ id: "01JABCDEFGHJKMNPQRSTVWXYZ0", status: "idle", nativeId: CONV }];
+    const end = await serveRelay(
+      win({ env: { ANTIGRAVITY_CSRF_TOKEN: "t" }, agyPid: 77 }),
+      deps({
+        run: async (f, args, t, env) => {
+          if (args[1] === "send-message") addressSeen = env?.ANTIGRAVITY_LS_ADDRESS;
+          return run(f, args, t, env);
+        },
+        ports,
+        runWaker,
+        connect: async () => fakeClient(sessions),
+      }),
+    );
+    expect(end).toBe("stopped");
+    expect(ports).toHaveBeenCalledWith(77, "win32");
+    expect(tried[0]).toBe("get-conversation-metadata 127.0.0.1:6001");
+    expect(addressSeen).toBe("127.0.0.1:6002");
+  });
+
+  it("ends when no port of agy answers to the token", async () => {
+    const run = vi.fn<SendRun>(async () => ({ result: "failed", stdout: "403" }));
+    const end = await serveRelay(
+      win({ env: { ANTIGRAVITY_CSRF_TOKEN: "t" }, agyPid: 77 }),
+      deps({ run, ports: async () => [6001], connect: async () => expect.unreachable() }),
+    );
+    expect(end).toBe("no_address");
+    expect(run.mock.calls.every((call) => call[1][1] === "get-conversation-metadata")).toBe(true);
   });
 
   it("ends without a send when agy does not know its conversation", async () => {
@@ -690,7 +755,14 @@ describe("serveRelay", () => {
       const lines: string[] = [];
       try {
         const host = agyRelayHost.start(
-          { nativeId: CONV, exe, env: { ANTIGRAVITY_CSRF_TOKEN: "this-window" } },
+          {
+            nativeId: CONV,
+            exe,
+            env: {
+              ANTIGRAVITY_CSRF_TOKEN: "this-window",
+              ANTIGRAVITY_LS_ADDRESS: "127.0.0.1:4567",
+            },
+          },
           { socketPath: join(dir, "none.sock"), dataDir: dir, log: (l) => lines.push(l) },
         );
         await host.done;

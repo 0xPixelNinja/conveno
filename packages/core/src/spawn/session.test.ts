@@ -231,6 +231,9 @@ describe("spawnSession", () => {
     expect(JSON.stringify(sent[0])).toContain("do it");
     const launch = JSON.parse(readFileSync(join(root, "launch", "ag.json"), "utf8"));
     expect(launch.args).toEqual([]);
+    // The window gets its own token from spawn-run: the launch file names the variable only.
+    expect(launch.tokenEnv).toBe("ANTIGRAVITY_SERVER_CSRF_TOKEN");
+    expect(Object.keys(launch)).not.toContain("env");
   });
 
   describe("guards", () => {

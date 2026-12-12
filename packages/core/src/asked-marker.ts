@@ -36,13 +36,19 @@ export const askedKey = (sessionId: string, conversationId?: string): string =>
  * "Asked once per session" for a Stop hook request: one empty file per Conveno session in
  * `<data dir>/<folder>`. Best effort both ways: a failure only means the request can repeat.
  */
-export function askedMarker(folder: string): {
+export function askedMarker(
+  folder: string,
+  /** Conveno's data dir; default: this process's. */
+  base?: string,
+): {
   wasAsked(sessionId: string): Promise<boolean>;
   markAsked(sessionId: string): Promise<void>;
+  /** True when the marker was there; it is gone afterwards. Use it for a one-time flag. */
+  take(sessionId: string): Promise<boolean>;
 } {
   const file = (sessionId: string): string =>
     join(
-      dataDir(process.platform, process.env, homedir()),
+      base ?? dataDir(process.platform, process.env, homedir()),
       folder,
       sessionId.replace(/[^A-Za-z0-9_-]/g, "_"),
     );
@@ -63,6 +69,14 @@ export function askedMarker(folder: string): {
         await pruneAsked(join(f, ".."));
       } catch {
         // ignore
+      }
+    },
+    async take(sessionId) {
+      try {
+        await rm(file(sessionId));
+        return true;
+      } catch {
+        return false;
       }
     },
   };
