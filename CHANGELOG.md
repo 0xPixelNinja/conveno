@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- A woken Grok turn runs on the model the window already uses. Before, Grok fell back to its own default model, and the turn could fail.
+- Grok on Windows is woken quietly like on Linux and macOS, without asking the model to start a watcher. The watcher stays as a fallback.
+
 ## 0.2.6-rc.11 (2026-12-12)
 
 ### Fixed

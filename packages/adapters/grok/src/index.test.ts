@@ -9,7 +9,6 @@ import { adapterContract, apply, put } from "../../claude/src/contract-kit.js";
 import grokDefault, {
   grokAdapter as grok,
   turnReport,
-  usesAgentHost,
   WATCHER_REQUEST,
   watcherRequest,
 } from "./index.js";
@@ -1189,22 +1188,21 @@ describe("the Grok 2 window listener", () => {
     expect(unknown).toContain("After you have answered the user's request");
   });
 
-  it("uses the watcher text on Windows, where the listener cannot run, even on Grok 2.0.15 and later", async () => {
-    const versioned = (platform: NodeJS.Platform) =>
-      env({
-        platform,
-        exec: async () => ({
-          code: 0,
-          stdout: "grok 2.0.15 (f5c6f2a85b5a, public 1.0.106) [unified]\n",
+  it("tells a Windows agent that Conveno wakes it, as on Linux, from Grok 2.0.15", async () => {
+    const win = at(
+      await grok.plan(
+        env({
+          platform: "win32",
+          exec: async () => ({
+            code: 0,
+            stdout: "grok 2.0.15 (f5c6f2a85b5a, public 1.0.106) [unified]\n",
+          }),
         }),
-      });
-    const win = at(await grok.plan(versioned("win32")), rulesFile()).after;
-    expect(win).toContain("After you have answered the user's request");
-    expect(win).not.toContain("Conveno wakes this session itself");
-    const linux = at(await grok.plan(versioned("linux")), rulesFile()).after;
-    expect(linux).toContain("Conveno wakes this session itself");
-    expect(usesAgentHost({ platform: "win32" }, "2.0.15")).toBe(false);
-    expect(usesAgentHost({ platform: "darwin" }, "2.0.15")).toBe(true);
+      ),
+      rulesFile(),
+    ).after;
+    expect(win).toContain("Conveno wakes this session itself");
+    expect(win).not.toContain("After you have answered the user's request");
   });
 
   const CONV = "2df3ac2e-d7ac-4352-808f-88f75d6a1d8f";
