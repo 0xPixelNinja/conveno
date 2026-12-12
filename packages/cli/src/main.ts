@@ -120,6 +120,8 @@ async function dispatch(name: string, rest: string[], ctx: Ctx): Promise<number>
       return runInit(ctx, rest);
     case "uninstall":
       return runUninstall(ctx, rest);
+    case "update":
+      return (await import("./update-run.js")).runUpdateCommand(ctx);
     case "status":
       return runStatus(ctx, rest);
     case "send":

@@ -51,25 +51,17 @@ export {
   STUCK_BUSY_MS,
 } from "./server/liveness.js";
 
-const DEFAULT_IDLE_EXIT_MS = 10 * 60_000;
 const SWEEP_INTERVAL_MS = 15_000;
 
 export interface DaemonOptions {
   dataDir: string;
   socketPath?: string;
-  /**
-   * Exit after this long with no online sessions, no app connected (a client that follows every
-   * event) and no pairing running. Default 10 minutes; `Infinity` disables.
-   */
-  idleExitMs?: number;
   now?: () => Date;
   isAlive?: (pid: number) => boolean;
   /** A monotonic clock in ms, to tell a sleep or clock step from time passing. Default `performance.now`. */
   mono?: () => number;
   /** Liveness sweep period. Default 15 s. Mostly useful in tests. */
   sweepIntervalMs?: number;
-  /** Called after the daemon shut itself down because it was idle. */
-  onIdleExit?: () => void;
   /** Called after the daemon shut down because a client sent `daemon.shutdown`. */
   onShutdown?: () => void;
   /** Close connections that have not finished the handshake after this long. Default 5 s. */
@@ -174,10 +166,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       token,
       now,
       isAlive,
-      opts.idleExitMs ?? DEFAULT_IDLE_EXIT_MS,
-      () => {
-        void close().then(() => opts.onIdleExit?.());
-      },
       () => {
         void close().then(() => opts.onShutdown?.());
       },

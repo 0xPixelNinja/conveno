@@ -121,6 +121,23 @@ describe("other computers", () => {
     expect(two.frame()).not.toContain("not linked yet");
   });
 
+  it("marks a computer whose person signed out, quietly, instead of offline", () => {
+    const m = mount(
+      (s) => <ComputersScreen store={s} deps={fakeDeps()} onBack={() => undefined} />,
+      {
+        ...pro,
+        devices: {
+          devices: [
+            device("desk", { self: true }),
+            device("laptop", { online: false, signedOut: true, sessions: 0 }),
+          ],
+        } as never,
+      },
+    );
+    expect(m.frame()).toContain("signed out");
+    expect(m.frame()).not.toContain("offline");
+  });
+
   it("sorts this computer first, and builds a list from the relay when devices are missing", () => {
     expect(machinesOf({ devices: pro.devices } as never).map((d) => d.name)).toEqual([
       "desk",

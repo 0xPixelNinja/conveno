@@ -231,6 +231,7 @@ If the tool can use an MCP server and has a way to deliver a message to a sessio
 | `conveno status` | See which sessions are running |
 | `conveno send <to> <text>` | Send a message to a session |
 | `conveno uninstall` | Remove Conveno from your AI tools |
+| `conveno update` | Update Conveno to the newest version |
 
 `conveno <command> --help` explains one command. The [docs](https://conveno.dev/docs/commands/) list them all.
 

@@ -25,6 +25,7 @@ import { adapterEnv, type Ctx } from "./ctx.js";
 import { replaceStaleDaemon } from "./daemon.js";
 import { closest, cmd, columns, fail, plainError, plural, seconds, tilde } from "./fmt.js";
 import { isWorkerAccess, saveWorkerAccess } from "./helper-access.js";
+import { enableLoginStart } from "./login-start.js";
 import { chosenTools, saveChoice } from "./tools.js";
 import { noticeShownBySetup, reportError, reportSetupDone, type SetupResult } from "./usage.js";
 import { flaggedNote, loadRules, versionBlock } from "./versions.js";
@@ -488,6 +489,7 @@ async function runInitSteps(
   }
   const code = await initSetup(ctx, argv, outcome, name);
   if (code !== 0) return code;
+  if (early?.values["dry-run"] !== true) await enableLoginStart(ctx);
   const access = early?.values["helper-access"];
   if (isWorkerAccess(access) && early?.values["dry-run"] !== true) {
     saveWorkerAccess(ctx, { access });

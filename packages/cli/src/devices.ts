@@ -137,7 +137,7 @@ function deviceTable(ctx: Ctx, list: IpcResult<"devices.list">): string {
   const head = [`  ${q("COMPUTER")}`, q("STATE"), q("SESSIONS"), q("FINGERPRINT"), q("ADDED")];
   const rows = list.devices.map((d) => [
     `${d.online ? t.status("idle") : t.status("offline")} ${t.bold(d.name)}${d.self ? q(" (this computer)") : ""}${d.via === "web" ? q(" (linked from the web)") : ""}`,
-    d.online ? "online" : "offline",
+    d.online ? "online" : d.signedOut ? "signed out" : "offline",
     d.self ? "" : String(d.sessions),
     q(d.self && !list.list ? FINGERPRINT_LATER : d.fingerprint),
     d.addedAt ? q(localStamp(d.addedAt)) : "",

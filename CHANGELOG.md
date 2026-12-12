@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- The background service no longer stops by itself after 10 minutes without a session. It keeps running, so linked computers stay reachable.
+- `conveno setup` and `conveno daemon start` now set the service to start when you log in (a systemd user unit on Linux, a LaunchAgent on macOS, a Run entry on Windows). On Linux and macOS it also starts again after a crash. `conveno daemon stop` keeps it stopped until your next login, and `conveno uninstall` removes the login start.
+- A linked computer whose person signed out now shows as signed out, quietly, in Other computers and `conveno devices`, instead of offline. It stays in the list until you remove it.
+- New command: `conveno update`. It does what `u` does in the app and prints the result.
+- If the update cannot replace files that are in use on Windows, it now says to close your AI tools and try again.
+
 ## 0.2.6 (2026-12-12)
 
 The stable release of the 0.2.6 test builds (rc.1 to rc.17, below). In short:

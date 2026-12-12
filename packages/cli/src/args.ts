@@ -104,6 +104,15 @@ export const COMMANDS: CommandSpec[] = [
     ],
   },
   {
+    name: "update",
+    usage: "conveno update",
+    summary: "Update Conveno to the newest version",
+    flags: {},
+    notes: [
+      "It stops the background service, installs the new version and starts the service again.",
+    ],
+  },
+  {
     name: "status",
     usage: "conveno status [--json]",
     summary: "See which AI sessions are running",

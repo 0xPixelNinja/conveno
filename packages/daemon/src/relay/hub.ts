@@ -41,7 +41,6 @@ import {
   LINK_TIMES,
   type Linking,
   type LinkTimes,
-  linkActive,
   linkAnswer,
   linkStart,
   linkStatus,
@@ -237,6 +236,8 @@ export class RelayHub {
   webSetup?: WebSetup;
   /** Computers linked from the web that this computer holds back from. */
   readonly holding = new Set<DeviceId>();
+  /** Linked computers whose person signed out, until they are heard from again. */
+  readonly signedOut = new Set<DeviceId>();
   /** Runs while a link, a request or a setup waits. */
   tick?: NodeJS.Timeout;
   timers: NodeJS.Timeout[] = [];
@@ -278,6 +279,7 @@ export class RelayHub {
     this.approveOrigin = o.approveOrigin ?? approveOrigin();
     this.listTimeoutMs = o.listTimeoutMs ?? 15_000;
     this.conflict = this.state.conflict();
+    for (const d of this.state.signedOut()) this.signedOut.add(d);
     loadChain(this, this.state.chain());
     restoreHolds(this);
     this.state.pruneSeen(this.ms());
@@ -412,10 +414,5 @@ export class RelayHub {
     p: IpcParams<"devices.webApproval">,
   ): Promise<IpcResult<"devices.webApproval">> {
     return webApproval(this, p);
-  }
-
-  /** A link or a request is running: the daemon must not exit for being idle meanwhile. */
-  linkActive(): boolean {
-    return linkActive(this);
   }
 }

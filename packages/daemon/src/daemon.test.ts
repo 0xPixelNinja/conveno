@@ -1383,65 +1383,6 @@ describe("liveness", () => {
   });
 });
 
-describe("idle exit", () => {
-  it("shuts down after idleExitMs with no online sessions and calls onIdleExit", async () => {
-    await h.stop();
-    let exited = 0;
-    h = await startHarness({ idleExitMs: 600_000, onIdleExit: () => exited++ });
-    const c = await h.authed();
-    const { session } = await register(c);
-    h.clock.ms += 599_000;
-    await c.call("session.heartbeat", { sessionId: session.id });
-    h.daemon.sweep();
-    expect(exited).toBe(0);
-    await c.call("session.unregister", { sessionId: session.id });
-    h.clock.ms += 30_000;
-    h.daemon.sweep();
-    expect(exited).toBe(0);
-    h.clock.ms += 600_000;
-    h.daemon.sweep();
-    await new Promise((r) => setTimeout(r, 50));
-    expect(exited).toBe(1);
-    await expect(RawClient.connect(h.socketPath)).rejects.toThrow();
-  });
-
-  it("does not exit while the app is connected, and does once it closes", async () => {
-    await h.stop();
-    let exited = 0;
-    h = await startHarness({ idleExitMs: 60_000, onIdleExit: () => exited++ });
-    // The app follows every event; a short command does not subscribe.
-    const app = await h.authed();
-    await app.call("events.subscribe", {});
-    const command = await h.authed();
-    await command.call("session.list", {});
-    for (let i = 0; i < 3; i++) {
-      h.clock.ms += 61_000;
-      h.daemon.sweep();
-    }
-    expect(exited).toBe(0);
-    app.close();
-    await new Promise((r) => setTimeout(r, 50));
-    h.clock.ms += 61_000;
-    h.daemon.sweep();
-    await new Promise((r) => setTimeout(r, 50));
-    expect(exited).toBe(1);
-  });
-
-  it("does not exit while a session is online", async () => {
-    await h.stop();
-    let exited = 0;
-    h = await startHarness({ idleExitMs: 1_000, onIdleExit: () => exited++ });
-    const c = await h.authed();
-    const { session } = await register(c);
-    for (let i = 0; i < 5; i++) {
-      h.clock.ms += 15_000;
-      await c.call("session.heartbeat", { sessionId: session.id });
-      h.daemon.sweep();
-    }
-    expect(exited).toBe(0);
-  });
-});
-
 describe("persistence", () => {
   it("keeps sessions, messages, mailbox state and device id across a restart", async () => {
     const c = await h.authed();
@@ -1649,15 +1590,13 @@ describe("daemon.shutdown", () => {
     expect(names).toEqual([a.name]);
   });
 
-  it("calls onShutdown, not onIdleExit", async () => {
+  it("calls onShutdown when a client asks for it", async () => {
     await h.stop();
-    let idle = 0;
     let down = 0;
-    h = await startHarness({ onIdleExit: () => idle++, onShutdown: () => down++ });
+    h = await startHarness({ onShutdown: () => down++ });
     const c = await h.authed();
     await c.rpc("daemon.shutdown");
     await vi.waitFor(() => expect(down).toBe(1));
-    expect(idle).toBe(0);
   });
 });
 

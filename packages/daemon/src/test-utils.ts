@@ -165,7 +165,6 @@ export async function startHarness(over: Partial<DaemonOptions> = {}): Promise<H
     now: () => new Date(clock.ms),
     isAlive: (pid) => !dead.has(pid),
     mono: () => clock.ms - clock.slept,
-    idleExitMs: Number.POSITIVE_INFINITY,
     sweepIntervalMs: 3_600_000,
     ...over,
   });

@@ -47,6 +47,7 @@ async function device(
       },
       renewToken: async () => null,
       renewIntervalMs: 50,
+      publishIntervalMs: 30,
       linkTimes: { resendMs: 25, webPollMs: 25 },
       systemNotify: () => {},
     },
@@ -663,37 +664,49 @@ describe("linking, from the QA run", () => {
     expect(told.reason).toBe("mismatch");
     expect((await B.c.call("devices.list")).devices).toHaveLength(1);
   });
+});
 
-  it("the daemon does not exit for being idle while a link runs", async () => {
+describe("a computer whose person signed out", () => {
+  const twoComputers = async () => {
     const relay = new FakeRelay();
-    await device(relay);
-    let exited = 0;
-    const h = await startHarness({
-      idleExitMs: 60_000,
-      onIdleExit: () => exited++,
-      relay: {
-        connect: relay.connect,
-        accessToken: pro,
-        linkTimes: { resendMs: 25 },
-        systemNotify: () => {},
-      },
+    let signedIn = true;
+    const A = await device(relay, async (r, did) => (signedIn ? pro(r, did) : null), {
+      name: "alpha",
     });
-    harnesses.push(h);
-    const c = await h.authed();
-    await until(
-      async () => ((await c.call("relay.status")).state === "unpaired" ? true : undefined),
-      "unpaired",
-    );
-    const p = await c.call("devices.link", {});
-    for (let i = 0; i < 3; i++) {
-      h.clock.ms += 61_000;
-      h.daemon.sweep();
-    }
-    expect(exited).toBe(0);
-    await c.call("devices.linkAnswer", { linkId: p.linkId, accept: false });
-    h.clock.ms += 61_000;
-    h.daemon.sweep();
-    await new Promise((r) => setTimeout(r, 50));
-    expect(exited).toBe(1);
+    const B = await device(relay, pro, { name: "beta" });
+    await pair(A.c, B.c);
+    const seenFromB = async () => {
+      const { devices } = await B.c.call("devices.list");
+      return devices.find((d) => d.name === "alpha");
+    };
+    await until(async () => ((await seenFromB())?.online ? true : undefined), "alpha online");
+    return {
+      seenFromB,
+      setSignedIn: (v: boolean) => {
+        signedIn = v;
+      },
+    };
+  };
+
+  it("is marked signed out on the other computer, which keeps it in the list", async () => {
+    const { seenFromB, setSignedIn } = await twoComputers();
+    expect((await seenFromB())?.signedOut).toBeUndefined();
+    setSignedIn(false);
+    const d = await until(async () => {
+      const x = await seenFromB();
+      return x?.signedOut ? x : undefined;
+    }, "alpha signed out");
+    expect(d.online).toBe(false);
+  });
+
+  it("is no longer marked once it signs in and connects again", async () => {
+    const { seenFromB, setSignedIn } = await twoComputers();
+    setSignedIn(false);
+    await until(async () => ((await seenFromB())?.signedOut ? true : undefined), "signed out");
+    setSignedIn(true);
+    await until(async () => {
+      const x = await seenFromB();
+      return x?.online && !x.signedOut ? true : undefined;
+    }, "alpha back");
   });
 });

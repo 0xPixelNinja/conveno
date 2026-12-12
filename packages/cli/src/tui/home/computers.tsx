@@ -872,7 +872,9 @@ export function ComputersScreen({ store, deps, onBack }: ComputersProps) {
             : "not linked yet"
           : d.online
             ? "online"
-            : "offline"
+            : d.signedOut
+              ? "signed out"
+              : "offline"
       }${d.self ? "" : ` · ${d.sessions} ${d.sessions === 1 ? "session" : "sessions"}`}${
         d.via === "web" ? " · linked from the web" : ""
       }`,

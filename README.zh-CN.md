@@ -1,4 +1,4 @@
-<!-- source: README.md sha256:3793375a2776ef2b9c5bb177b5159fcc29fc874749d3cb548a9abed9389a34f1 synced: 2026-12-12 -->
+<!-- source: README.md sha256:0c8a4071970d0567505dc6d4517f43e6ba58e2985ce737a30d6ff8ea96233237 synced: 2026-12-12 -->
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-poster-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-poster-narrow-light.svg">
@@ -232,6 +232,7 @@ Conveno 自己不调用任何模型，也没有 API 密钥。每个会话都在�
 | `conveno status` | 查看哪些会话正在运行 |
 | `conveno send <to> <text>` | 向某个会话发送消息 |
 | `conveno uninstall` | 从你的 AI 工具中移除 Conveno |
+| `conveno update` | 把 Conveno 更新到最新版本 |
 
 `conveno <command> --help` 会说明单个命令。完整列表见[文档](https://conveno.dev/docs/commands/)。
 

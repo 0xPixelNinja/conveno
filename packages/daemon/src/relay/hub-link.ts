@@ -9,7 +9,7 @@ import type { ConnectionEvents } from "./connection.js";
 import type { RelayHub, RelayLink } from "./hub.js";
 import { limitText } from "./hub-account.js";
 import { failPendingList, greet, isRevoked, onRelayList } from "./hub-chain.js";
-import { expireHeld, onEnvelope } from "./hub-envelopes.js";
+import { announceSignedOut, expireHeld, onEnvelope, setSignedOut } from "./hub-envelopes.js";
 import { failLink, LINK_TEXT, linkingActive, onPair, runTick } from "./hub-pairing.js";
 import { DAILY_LIMIT_TEXT, expireRemote, publishAll } from "./hub-sessions.js";
 import { onJoinRejected, releaseHolds } from "./hub-web.js";
@@ -261,6 +261,7 @@ export function saveIdentity(hub: RelayHub): void {
 }
 
 function idle(hub: RelayHub, state: RelayStateName, detail: string): void {
+  if (state === "logged_out" && hub.linkReady) announceSignedOut(hub);
   hub.connState = state;
   hub.detail = detail;
   disconnect(hub);
@@ -390,6 +391,7 @@ function onFrame(hub: RelayHub, f: RelayFrame): void {
     case "presence":
       if (f.online) {
         hub.online.add(f.deviceId);
+        setSignedOut(hub, f.deviceId, false);
         if (hub.listReceived) greet(hub, f.deviceId);
       } else {
         hub.online.delete(f.deviceId);

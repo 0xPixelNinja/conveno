@@ -411,6 +411,34 @@ describe("conveno devices and relay status", () => {
     expect(c.outText()).not.toContain(FP);
   });
 
+  it("says signed out for a computer whose person signed out", async () => {
+    const { c } = await ctxWith(flow, {
+      connect: (async () => ({
+        ...fakeClient(flow, []),
+        "devices.list": async () => ({
+          devices: [
+            { deviceId: A, name: "laptop", fingerprint: FP, self: true, online: true, sessions: 0 },
+            {
+              deviceId: B,
+              name: "desktop",
+              fingerprint: FP,
+              self: false,
+              online: false,
+              signedOut: true,
+              sessions: 0,
+            },
+          ],
+          revoked: [],
+          approvers: [],
+          list: { head: HEAD, length: 4 },
+        }),
+      })) as unknown as Ctx["connect"],
+    });
+    expect(await main(["devices"], c)).toBe(0);
+    expect(c.outText()).toContain("signed out");
+    expect(c.outText()).not.toContain("offline");
+  });
+
   it("prints the relay state", async () => {
     const { c } = await ctxWith(flow);
     expect(await main(["relay", "status"], c)).toBe(0);

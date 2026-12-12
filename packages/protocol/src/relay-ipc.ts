@@ -40,6 +40,8 @@ export const DeviceInfo = z.object({
   addedBy: DeviceId.optional(),
   /** `web`: added by an approval passkey instead of a linked computer. */
   via: z.enum(["computer", "web"]).optional(),
+  /** Its person signed out there, and it has not been heard from since. */
+  signedOut: z.boolean().optional(),
   /** This computer holds back from it for now (a web add that nobody has kept yet). */
   held: z.boolean().optional(),
 });

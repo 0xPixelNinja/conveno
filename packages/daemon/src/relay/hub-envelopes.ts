@@ -146,7 +146,23 @@ function withLegacyWaiting(json: unknown): unknown {
   };
 }
 
+/** Mark a computer signed out, or heard from again. */
+export function setSignedOut(hub: RelayHub, device: DeviceId, out: boolean): void {
+  if (hub.signedOut.has(device) === out) return;
+  if (out) hub.signedOut.add(device);
+  else hub.signedOut.delete(device);
+  hub.state.setSignedOut([...hub.signedOut]);
+}
+
+/** Tell the linked computers this one's person signed out. Queued, so one that is offline hears it later. */
+export function announceSignedOut(hub: RelayHub): void {
+  for (const id of hub.chainState?.members.keys() ?? []) {
+    if (id !== hub.identity.deviceId) sendPayload(hub, id as DeviceId, { type: "signed_out" });
+  }
+}
+
 function onPayload(hub: RelayHub, from: DeviceId, p: RelayPayload, envelopeId: string): void {
+  setSignedOut(hub, from, p.type === "signed_out");
   switch (p.type) {
     case "sessions": {
       // Envelopes can arrive out of order (a queued one after a live one): keep the newest.
@@ -167,6 +183,8 @@ function onPayload(hub: RelayHub, from: DeviceId, p: RelayPayload, envelopeId: s
     }
     case "message":
       onMessage(hub, from, p, envelopeId);
+      return;
+    case "signed_out":
       return;
     case "keep":
       onKeep(hub, from, p.deviceId);

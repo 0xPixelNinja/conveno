@@ -261,6 +261,16 @@ export class RelayState implements ReplayGuard {
     this.set("conflict", c === undefined ? undefined : JSON.stringify(c));
   }
 
+  /** Linked computers whose person signed out, until they are heard from again. */
+  signedOut(): DeviceId[] {
+    const raw = this.get("signed_out");
+    return raw === undefined ? [] : (JSON.parse(raw) as DeviceId[]);
+  }
+
+  setSignedOut(devices: DeviceId[]): void {
+    this.set("signed_out", devices.length === 0 ? undefined : JSON.stringify(devices));
+  }
+
   /* ---- link requests ---- */
 
   /** Records a refusal of a new computer and returns how many of any came in the last `windowMs`. */

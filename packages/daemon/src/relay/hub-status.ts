@@ -70,6 +70,7 @@ function deviceInfos(hub: RelayHub): DeviceInfo[] {
       addedAt: new Date(m.addedAt).toISOString(),
       addedBy: m.addedBy as DeviceId,
       via: m.via,
+      ...(hub.signedOut.has(m.deviceId as DeviceId) ? { signedOut: true } : {}),
       ...(held(hub, m.deviceId as DeviceId) ? { held: true } : {}),
     };
   });

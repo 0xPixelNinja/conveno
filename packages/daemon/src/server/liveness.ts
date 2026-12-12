@@ -232,9 +232,4 @@ export function sweep(daemon: Daemon, sweepMs = DEFAULT_SWEEP_MS): void {
   if (appOpen(daemon)) daemon.usageStats.tui = true;
   stopOrphanedHelpers(daemon);
   void sweepWindows(daemon).catch((e) => daemon.log.error("window check failed", e));
-  if (online > 0 || appOpen(daemon) || daemon.relay?.linkActive()) {
-    daemon.idleSince = nowMs;
-  } else if (nowMs - daemon.idleSince >= daemon.idleExitMs) {
-    daemon.requestIdleExit();
-  }
 }

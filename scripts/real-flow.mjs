@@ -244,6 +244,7 @@ function makeComputer(work, name, urls, account) {
   for (const d of [home, xdgRuntime, localAppData, xdgData]) mkdirSync(d, { recursive: true });
   const env = {
     ...process.env,
+    CONVENO_NO_LOGIN_START: "1",
     HOME: home,
     USERPROFILE: home,
     XDG_DATA_HOME: xdgData,

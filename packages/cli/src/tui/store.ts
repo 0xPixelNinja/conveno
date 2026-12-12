@@ -4,7 +4,6 @@
  * devices). When the daemon goes away it says so and reconnects with a growing wait.
  */
 
-import { existsSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { probeModelMenu } from "@conveno/acp";
 import {
   appUrl,
@@ -27,13 +26,12 @@ import {
 import type { EventPayload, Session, SessionId } from "@conveno/protocol";
 import { openInBrowser } from "../account.js";
 import { type Ctx, connectOpts } from "../ctx.js";
-import { stopDaemonIfRunning } from "../daemon.js";
 import { tilde } from "../fmt.js";
 import { readWorkerAccess, saveWorkerAccess } from "../helper-access.js";
-import { realInstallDeps } from "../installers.js";
 import { readLimits, saveLimits } from "../limits.js";
-import { chosenTools, settingsFile } from "../tools.js";
-import { isNewer, latestVersion, runUpdate } from "../update.js";
+import { chosenTools } from "../tools.js";
+import { isNewer, latestVersion } from "../update.js";
+import { installUpdate as installNow, updateDeps } from "../update-run.js";
 import { VERSION } from "../version.js";
 import { ACTIVITY_MAX, appendActivity, createActivityTracker } from "./activity.js";
 import {
@@ -481,48 +479,30 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
       openInBrowser(ctx.platform, billingUrl(ctx.env));
     },
     async checkUpdate() {
-      const latest = await latestVersion(updateDeps(), { force: true });
+      const latest = await latestVersion(updateDeps(ctx), { force: true });
       if (latest && isNewer(latest, VERSION)) set({ update: { current: VERSION, latest } });
       return { current: VERSION, ...(latest ? { latest } : {}) };
     },
     async installUpdate(version, onLine) {
       let stopped = false;
-      const hold = dataPaths(ctx.platform, ctx.dataDir).uninstalled;
-      let held = false;
       try {
-        const out = await runUpdate({
-          scriptPath: realScript(),
-          version,
-          install: realInstallDeps(),
-          onLine: onLine ?? (() => undefined),
-          async stopService() {
-            try {
-              if (!held && !existsSync(hold)) {
-                writeFileSync(hold, "", { mode: 0o600 });
-                held = true;
-              }
-            } catch {}
-            // This app's own connection would start the service again at once: let go of it first.
+        const out = await installNow(ctx, version, {
+          retry: "press u",
+          ...(onLine ? { onLine } : {}),
+          // This app's own connection would start the service again at once: let go of it first.
+          async release() {
             stopped = true;
             const old = client;
             client = undefined;
             offEvent?.();
             offEvent = undefined;
             await old?.close().catch(() => undefined);
-            await stopDaemonIfRunning({ ...ctx, out: () => undefined, err: () => undefined });
-          },
-          async startService(daemonEntry) {
-            const c = await ctx.connect(connectOpts({ ...ctx, daemonEntry }, true));
-            const running = c.daemonVersion;
-            await c.close().catch(() => undefined);
-            return running;
           },
         });
         const u = state.update;
         if (out.kind === "done" && u) set({ update: { ...u, installed: true } });
         return out;
       } finally {
-        if (held) rmSync(hold, { force: true });
         if (stopped) void reconnect();
       }
     },
@@ -534,22 +514,9 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
 
   /* ---------- updates ---------- */
 
-  const updateDeps = () => ({
-    settingsFile: settingsFile(ctx),
-    env: ctx.env,
-    now: () => ctx.now().getTime(),
-  });
-  const realScript = (): string | undefined => {
-    try {
-      return process.argv[1] ? realpathSync(process.argv[1]) : undefined;
-    } catch {
-      return process.argv[1];
-    }
-  };
-
   /** Once a day at most, in the background, and silent when it cannot ask. */
   async function loadUpdate(): Promise<void> {
-    const latest = await latestVersion(updateDeps());
+    const latest = await latestVersion(updateDeps(ctx));
     if (latest && isNewer(latest, VERSION) && !closed)
       set({ update: { current: VERSION, latest } });
   }

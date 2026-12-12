@@ -173,7 +173,6 @@ export class Daemon {
   readonly observedWatch = new Map<string, string>();
   /** Daemon wakes an observer may confirm, by wake id, oldest first. In memory only. */
   readonly wakeIds = new Map<string, { sessionId: SessionId; ids: MessageId[]; atMs: number }>();
-  idleSince: number;
   readonly startedMs: number;
   /** When each session last sent a message (since this daemon started). */
   readonly lastSent = new Map<string, string>();
@@ -304,8 +303,6 @@ export class Daemon {
     readonly token: string,
     readonly now: () => Date,
     readonly isAlive: (pid: number) => boolean,
-    readonly idleExitMs: number,
-    readonly requestIdleExit: () => void,
     readonly requestShutdown: () => void,
     readonly log: DaemonLog,
     readonly authTimeoutMs: number = AUTH_TIMEOUT_MS,
@@ -316,7 +313,6 @@ export class Daemon {
   ) {
     this.deviceId = store.deviceId();
     this.startedMs = now().getTime();
-    this.idleSince = this.startedMs;
     this.loadWindowState();
   }
 

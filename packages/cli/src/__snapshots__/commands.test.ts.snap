@@ -53,6 +53,7 @@ The app
 Everyday commands
   setup                        Connect Conveno to your AI tools
   uninstall                    Remove Conveno from your AI tools
+  update                       Update Conveno to the newest version
   status                       See which AI sessions are running
   send <to> <text...>          Send a message to a running session
 
@@ -80,7 +81,7 @@ conveno <version>
 
 exports[`help, version, unknown > rejects an unknown command with exit 2 and a fix 1`] = `
 "x Unknown command "frobnicate"
-  conveno <version> has: setup, uninstall, status, send.
+  conveno <version> has: setup, uninstall, update, status, send.
   fix  Run conveno --help to see usage.
 
 exit 2 · ref e_usage

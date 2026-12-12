@@ -1,4 +1,4 @@
-<!-- source: README.md sha256:3793375a2776ef2b9c5bb177b5159fcc29fc874749d3cb548a9abed9389a34f1 synced: 2026-12-12 -->
+<!-- source: README.md sha256:0c8a4071970d0567505dc6d4517f43e6ba58e2985ce737a30d6ff8ea96233237 synced: 2026-12-12 -->
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-poster-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-poster-narrow-light.svg">
@@ -232,6 +232,7 @@ Conveno 自身はモデルを呼び出さず、API キーも持ちません。�
 | `conveno status` | 実行中のセッションを確認する |
 | `conveno send <to> <text>` | セッションにメッセージを送る |
 | `conveno uninstall` | AI ツールから Conveno を取り除く |
+| `conveno update` | Conveno を最新バージョンに更新する |
 
 `conveno <command> --help` で、各コマンドの説明を表示できます。すべてのコマンドは[ドキュメント](https://conveno.dev/docs/commands/)に載っています。
 

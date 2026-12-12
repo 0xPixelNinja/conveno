@@ -163,7 +163,6 @@ export async function startTestDaemon(
     ...over,
     dataDir: ctx.dataDir,
     ...(ctx.socketPath ? { socketPath: ctx.socketPath } : {}),
-    idleExitMs: Number.POSITIVE_INFINITY,
     now: () => FIXED_NOW,
     sweepIntervalMs: 3_600_000,
   });
