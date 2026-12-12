@@ -1,6 +1,6 @@
 {
   "name": "@conveno/brand",
-  "version": "0.2.6-rc.10",
+  "version": "0.2.6-rc.11",
   "private": true,
   "description": "Conveno brand tokens and terminal theme.",
   "license": "Apache-2.0",
