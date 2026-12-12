@@ -665,7 +665,7 @@ export function ComputersScreen({ store, deps, onBack }: ComputersProps) {
         <Text wrap="wrap" {...k.ink}>
           {wrapWords(
             role === "invite"
-              ? "On the other computer, open Conveno, choose Other computers, then Join with a code. Don't choose Add a computer there."
+              ? "On the other computer, open Conveno, choose Other computers, then Join with a code.\nDon't choose Add a computer there."
               : "On the computer you are joining, open Conveno, choose Other computers, then Add a computer.",
             room.width,
           )}

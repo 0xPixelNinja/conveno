@@ -719,7 +719,7 @@ export class Store {
 
   /**
    * The newest `limit` messages from one session to another, newest first, with who got each.
-   * Never system messages, nor ones to the owner, nor the owner's own unless refused.
+   * Never system messages, nor ones to the owner.
    */
   recentMessages(limit: number): { recipient: SessionId; entry: MailboxEntry }[] {
     return this.all(
@@ -727,10 +727,7 @@ export class Store {
          b.hops, b.outcome, b.outcome_at, b.outcome_detail
        FROM mailbox b JOIN messages m ON m.id = b.message_id
        WHERE b.session_id != ? AND json_extract(m.json, '$.kind') != 'system'
-         AND (json_extract(m.json, '$.from') != ?
-           OR (b.outcome = 'refused' AND b.state NOT IN ('read', 'acked')))
        ORDER BY b.queued_at DESC, b.rowid DESC LIMIT ?`,
-      OWNER_SESSION_ID,
       OWNER_SESSION_ID,
       limit,
     ).map((r) => ({ recipient: r.session_id as SessionId, entry: toEntry(r) }));
