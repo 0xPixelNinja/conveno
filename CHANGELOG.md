@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- A message that wakes a Grok window with no turn yet now runs on the model that window would use. Before, the turn could fail with Grok's "Model unavailable" error.
+
 ## 0.2.6-rc.14 (2026-12-12)
 
 ### Changed
