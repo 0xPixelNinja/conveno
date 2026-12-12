@@ -154,12 +154,37 @@ const for_ = (lines: string[], cb: (c: string) => void): void => {
 
 describe("runUpdate", () => {
   const scriptPath = "/usr/lib/node_modules/@conveno/cli/dist/bin.js";
+  const stopService = async () => undefined;
+  it("stops the service before installing, and on Windows says to close the AI tools when files stay in use", async () => {
+    const order: string[] = [];
+    const install = proc(1, ["npm error code EPERM", "npm error syscall rmdir"]);
+    const out = await runUpdate({
+      scriptPath: "C:/Users/u/AppData/Roaming/npm/node_modules/@conveno/cli/dist/bin.js",
+      install: {
+        ...install,
+        platform: "win32",
+        spawn: (plan, env) => {
+          order.push("install");
+          return install.spawn(plan, env);
+        },
+      },
+      onLine: () => undefined,
+      stopService: async () => void order.push("stop"),
+    });
+    expect(order).toEqual(["stop", "install"]);
+    expect(out.kind).toBe("failed");
+    if (out.kind === "failed") {
+      expect(out.reason).toContain("Close your AI tools");
+      expect(out.command).toBe("npm install -g @conveno/cli@latest");
+    }
+  });
   it("installs with the matching package manager and reports progress", async () => {
     const seen: string[] = [];
     const out = await runUpdate({
       scriptPath,
       install: proc(0, ["added 1 package"]),
       onLine: (l) => seen.push(l),
+      stopService,
     });
     expect(out).toEqual({ kind: "done" });
     expect(seen).toEqual(["added 1 package"]);
@@ -169,6 +194,7 @@ describe("runUpdate", () => {
       scriptPath,
       install: proc(1, ["npm ERR! EACCES permission denied"]),
       onLine: () => undefined,
+      stopService,
     });
     expect(out.kind).toBe("failed");
     if (out.kind === "failed") {
@@ -182,6 +208,7 @@ describe("runUpdate", () => {
       scriptPath: "/work/conveno/packages/cli/dist/bin.js",
       install: { ...proc(0), spawn },
       onLine: () => undefined,
+      stopService,
     });
     expect(out).toEqual({ kind: "manual", command: MANUAL_COMMAND });
     expect(spawn).not.toHaveBeenCalled();

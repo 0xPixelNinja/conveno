@@ -61,8 +61,10 @@ export * from "./agent-host.js";
 export const WAKE_SUBCOMMAND = "grok-wake";
 
 /** `$GROK_HOME`, else `~/.grok` (`%USERPROFILE%\.grok` on Windows). */
-const grokDir = (env: AdapterEnv): string => env.env.GROK_HOME || join(env.home, ".grok");
-const configPath = (env: AdapterEnv): string => join(grokDir(env), "config.toml");
+const grokDir = (env: Pick<AdapterEnv, "home" | "env">): string =>
+  env.env.GROK_HOME || join(env.home, ".grok");
+const configPath = (env: Pick<AdapterEnv, "home" | "env">): string =>
+  join(grokDir(env), "config.toml");
 /**
  * Grok loads every `*.json` file in `$GROK_HOME/hooks`, always trusted. Conveno's hook gets a file
  * of its own: `config.toml` carries the MCP change, and one file cannot take two changes.
@@ -220,6 +222,19 @@ const specOf = (env: AdapterEnv): ServerSpec => {
   const [command = "conveno", ...args] = [...env.conveno.command, "mcp", "--cli", "grok"];
   return { command, args, ...(env.platform === "win32" ? {} : { env: SERVER_ENV }) };
 };
+
+/**
+ * True when Grok's own config starts Conveno's MCP server (`conveno setup` wrote it). Grok starts
+ * that one for every session, an ACP helper's too, next to any server the ACP client passes.
+ */
+export async function hasConvenoServer(env: Pick<AdapterEnv, "home" | "env">): Promise<boolean> {
+  const path = configPath(env);
+  try {
+    return serverOf(parseToml(path, (await readIfExists(path)) ?? "")) !== undefined;
+  } catch {
+    return false;
+  }
+}
 
 async function detect(env: AdapterEnv): Promise<Detection> {
   const configPaths = [configPath(env)];

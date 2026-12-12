@@ -16,6 +16,13 @@ import agyDefault, {
   START_RELAY_TEXT,
 } from "./index.js";
 
+/** Command lines `readCommandLine` reports, by pid. Any other pid reads as unknown. */
+const commandLines = vi.hoisted(() => new Map<number, string>());
+vi.mock("@conveno/core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@conveno/core")>()),
+  readCommandLine: async (pid: number) => commandLines.get(pid) ?? null,
+}));
+
 let home: string;
 
 const env = (over: Partial<AdapterEnv> = {}): AdapterEnv => ({
@@ -952,6 +959,24 @@ describe("hook", () => {
         );
         expect(out).toEqual({ stdout: "", exitCode: 0 });
       }
+    });
+
+    it("adds no relay request to a one-shot agy -p run, so its output stays the answer", async () => {
+      const client = clientWith({
+        "session.byHost": async () => ({
+          session: { ...me, deliveryTier: "next_turn", hostPid: 7001 },
+        }),
+        "turn.end": async () => ({ messages: [], remaining: 0 }),
+      });
+      commandLines.set(7001, 'agy -p "Reply with exactly: hello"');
+      expect(await agy.hook("Stop", stopInput, { client, hostPid: 7001 })).toEqual({
+        stdout: "",
+        exitCode: 0,
+      });
+      // The same session in a window that stays open is still asked.
+      commandLines.set(7001, "agy");
+      const ask = await agy.hook("Stop", stopInput, { client, hostPid: 7001 });
+      expect(JSON.parse(ask.stdout).reason).toBe(START_RELAY_TEXT);
     });
 
     it("asks to start the relay only once per session", async () => {

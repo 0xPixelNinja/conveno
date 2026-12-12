@@ -179,13 +179,29 @@ export interface UpdateRun {
   scriptPath: string | undefined;
   install: InstallDeps;
   onLine(line: string): void;
+  /**
+   * Stop Conveno's background service, as `conveno daemon stop` does. It keeps Conveno's files
+   * open, and on Windows the install cannot replace them then. The next use starts it again.
+   */
+  stopService(): Promise<void>;
 }
+
+/** Windows would not let the install remove a file another process has open. */
+const FILES_IN_USE = /\bE(?:PERM|BUSY)\b/;
 
 /** Install the newest Conveno with the package manager that installed this one. */
 export async function runUpdate(r: UpdateRun): Promise<UpdateOutcome> {
   const installer = detectInstaller(r.scriptPath);
   if (!installer) return { kind: "manual", command: MANUAL_COMMAND };
   const step = updateStep(installer, r.install.platform);
+  // Best effort: if it does not stop, the install says so below.
+  await r.stopService().catch(() => undefined);
   const res = await runSteps([step], r.install, r.onLine);
-  return res.ok ? { kind: "done" } : { kind: "failed", reason: res.reason, command: step.display };
+  if (res.ok) return { kind: "done" };
+  // The open AI tools' Conveno processes still hold files. Conveno leaves those tools alone.
+  const reason =
+    r.install.platform === "win32" && FILES_IN_USE.test(res.log)
+      ? "Conveno's files are in use. Close your AI tools, then press u again."
+      : res.reason;
+  return { kind: "failed", reason, command: step.display };
 }

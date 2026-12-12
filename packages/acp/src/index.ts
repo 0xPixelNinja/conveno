@@ -1,6 +1,6 @@
 import { connect } from "@conveno/client";
 import { stopRequestPath, takeAcpLaunchFile } from "@conveno/core";
-import { runAcpHost } from "./host.js";
+import { type HostDeps, runAcpHost } from "./host.js";
 import { startAgentProcess } from "./process.js";
 
 export { answer } from "./permission.js";
@@ -14,7 +14,12 @@ export { stopRequestPath };
  */
 export async function runAcpHostFromFile(
   path: string,
-  opts: { daemonEntry?: string; dataDir?: string; socketPath?: string } = {},
+  opts: {
+    daemonEntry?: string;
+    dataDir?: string;
+    socketPath?: string;
+    mcpInConfig?: HostDeps["mcpInConfig"];
+  } = {},
 ): Promise<number> {
   const spec = takeAcpLaunchFile(path);
   const client = await connect({
@@ -27,6 +32,7 @@ export async function runAcpHostFromFile(
   try {
     return await runAcpHost(spec, {
       client,
+      ...(opts.mcpInConfig ? { mcpInConfig: opts.mcpInConfig } : {}),
       startAgent: (s) =>
         startAgentProcess({
           file: s.file,
