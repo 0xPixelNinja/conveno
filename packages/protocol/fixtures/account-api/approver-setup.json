@@ -80,10 +80,8 @@
         "path": "/api/approver/setup",
         "headers": {
           "authorization": "Bearer {{refreshToken}}",
-          "accept": "application/json"
-        },
-        "query": {
-          "ticket": "fixture-setup-ticket"
+          "accept": "application/json",
+          "x-setup-ticket": "fixture-setup-ticket"
         }
       },
       "response": {
@@ -104,10 +102,8 @@
         "path": "/api/approver/setup",
         "headers": {
           "authorization": "Bearer {{refreshToken}}",
-          "accept": "application/json"
-        },
-        "query": {
-          "ticket": "fixture-setup-ticket"
+          "accept": "application/json",
+          "x-setup-ticket": "fixture-setup-ticket"
         }
       },
       "response": {
@@ -135,10 +131,8 @@
         "path": "/api/approver/setup",
         "headers": {
           "authorization": "Bearer {{refreshToken}}",
-          "accept": "application/json"
-        },
-        "query": {
-          "ticket": "fixture-setup-ticket"
+          "accept": "application/json",
+          "x-setup-ticket": "fixture-setup-ticket"
         }
       },
       "response": {
@@ -159,10 +153,8 @@
         "path": "/api/approver/setup",
         "headers": {
           "authorization": "Bearer {{refreshToken}}",
-          "accept": "application/json"
-        },
-        "query": {
-          "ticket": "nope"
+          "accept": "application/json",
+          "x-setup-ticket": "nope"
         }
       },
       "response": {

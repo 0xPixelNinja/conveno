@@ -4,6 +4,7 @@ import {
   appendAdd,
   appendApprover,
   appendOps,
+  appendRename,
   appendRevoke,
   type ChainEntry,
   chainHead,
@@ -14,6 +15,7 @@ import {
   isExtension,
   MAX_ADDS,
   MAX_APPROVERS,
+  MAX_RENAMES,
   verifyChain,
   type WebAddRequest,
   webAddChallenge,
@@ -362,3 +364,50 @@ function webEntryAs(e: ChainEntry, web: NonNullable<ChainEntry["web"]>): ChainEn
   const { sig: _sig, ...rest } = e;
   return { ...rest, web };
 }
+
+describe("rename", () => {
+  const pair = () => {
+    const a = device("a");
+    const b = device("b");
+    return { a, b, chain: appendAdd(createChain(a.id, a.pub, TS), a.id, b.pub, TS + 1) };
+  };
+
+  it("a computer's new name shows in the member and stays through a revoke", () => {
+    const { a, b, chain } = pair();
+    const named = appendRename(chain, b.id, "Desk 2", TS + 2);
+    expect(verifyChain(named).members.get(b.pub.deviceId)?.name).toBe("Desk 2");
+    const gone = appendRevoke(named, a.id, b.pub.deviceId, TS + 3);
+    expect(verifyChain(gone).revoked.get(b.pub.deviceId)?.device.name).toBe("Desk 2");
+  });
+
+  it("refuses a rename of another computer, a name that is not clean, or a non-member", () => {
+    const { a, b, chain } = pair();
+    expect(() =>
+      appendOps(chain, a.id, [{ op: "rename", target: b.pub.deviceId, name: "Mine" }], TS + 2),
+    ).toThrow(/other than its signer/);
+    for (const name of ["<b>x</b>", " pad", "x\ny", "a".repeat(65)]) {
+      expect(() => appendRename(chain, a.id, name, TS + 2), name).toThrow();
+    }
+    const gone = appendRevoke(chain, a.id, b.pub.deviceId, TS + 2);
+    expect(() => appendRename(gone, b.id, "Late", TS + 3)).toThrow(/not an active member/);
+  });
+
+  it("the signature covers the name", () => {
+    const { b, chain } = pair();
+    const named = appendRename(chain, b.id, "Desk 2", TS + 2);
+    const forged = [...named.slice(0, -1), { ...(named.at(-1) as ChainEntry), name: "Desk 3" }];
+    expect(() => verifyChain(forged)).toThrow(/invalid signature/);
+  });
+
+  it("counts against its own cap, so renames cannot crowd out revokes", { timeout: 60_000 }, () => {
+    const { a, b, chain } = pair();
+    const ops = Array.from({ length: MAX_RENAMES }, (_, i) => ({
+      op: "rename" as const,
+      target: b.pub.deviceId,
+      name: `n${i}`,
+    }));
+    const full = appendOps(chain, b.id, ops, TS + 2);
+    expect(() => appendRename(full, b.id, "one more", TS + 3)).toThrow(/renames more than/);
+    expect(verifyChain(appendRevoke(full, a.id, b.pub.deviceId, TS + 3)).members.size).toBe(1);
+  });
+});

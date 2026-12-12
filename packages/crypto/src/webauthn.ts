@@ -3,8 +3,8 @@
  * add) and its registration (setup). The relay and every device run the same code, so a list means
  * the same to all of them.
  *
- * Not checked, on purpose: the sign counter (synced passkeys report 0), attestation (the setup
- * asks for none) and that a registration's public key is the one inside its attestation data.
+ * Not checked, on purpose: the sign counter (synced passkeys report 0) and attestation (the setup
+ * asks for none).
  */
 import { ApproverAlg, DeviceId, type WebAssertion } from "@conveno/protocol";
 import { p256 } from "@noble/curves/nist.js";
@@ -141,7 +141,7 @@ export function verifyAssertion(
   try {
     ok =
       approver.alg === -7
-        ? p256.verify(sig, signed, key, { format: "der", lowS: false })
+        ? p256.verify(sig, signed, key, { format: "der", lowS: true })
         : verify(key, signed, sig);
   } catch {}
   if (!ok) bad("The assertion signature is not valid.");
@@ -161,12 +161,53 @@ export interface ApproverRegistration {
   credentialId: string;
   clientDataJSON: string;
   authenticatorData: string;
+  publicKey: string;
+  alg: Approver["alg"];
+}
+
+/** `SHA-256("conveno/1 web-approve-code", challenge)`: six digits both screens show, "123 456". */
+export function webApproveCode(challenge: Uint8Array): string {
+  const h = sha256Bytes(encodeFields("conveno/1 web-approve-code", challenge));
+  const n = new DataView(h.buffer, h.byteOffset, 4).getUint32(0) % 1_000_000;
+  const d = String(n).padStart(6, "0");
+  return `${d.slice(0, 3)} ${d.slice(3)}`;
+}
+
+/** The COSE key at `at` in the attested data: small integers and byte strings only. */
+function coseKey(auth: Uint8Array, at: number): Map<number, number | Uint8Array> {
+  let i = at;
+  const head = (): [number, number] => {
+    const b = auth[i++];
+    if (b === undefined) bad("The credential key is cut off.");
+    const info = b & 31;
+    if (info < 24) return [b >> 5, info];
+    if (info === 24 && i < auth.length) return [b >> 5, auth[i++] as number];
+    return bad("The credential key is not a plain COSE key.");
+  };
+  const [major, count] = head();
+  if (major !== 5) bad("The credential key is not a COSE key.");
+  const out = new Map<number, number | Uint8Array>();
+  for (let n = 0; n < count; n++) {
+    const [km, kv] = head();
+    if (km > 1) bad("The credential key is not a plain COSE key.");
+    const key = km === 0 ? kv : -1 - kv;
+    const [vm, vv] = head();
+    if (vm === 2) {
+      if (i + vv > auth.length) bad("The credential key is cut off.");
+      out.set(key, auth.subarray(i, i + vv));
+      i += vv;
+    } else if (vm <= 1) {
+      out.set(key, vm === 0 ? vv : -1 - vv);
+    } else bad("The credential key is not a plain COSE key.");
+  }
+  return out;
 }
 
 /**
  * Check what the setup page returns for `ticket`: `webauthn.create` client data with the ticket's
- * challenge and the expected origin, the relying party id hash, user present and verified, and
- * the credential id inside the attestation data being the one reported. Throws `bad_webauthn`.
+ * challenge and the expected origin, the relying party id hash, user present and verified, the
+ * credential id inside the attestation data being the one reported, and the credential's public
+ * key and algorithm there being the reported ones. Throws `bad_webauthn`.
  */
 export function verifyRegistration(
   o: { ticket: string; rpId: string; origin: string },
@@ -174,9 +215,11 @@ export function verifyRegistration(
 ): void {
   let auth: Uint8Array;
   let json: Uint8Array;
+  let key: Uint8Array;
   try {
     auth = fromBase64(r.authenticatorData);
     json = fromBase64(r.clientDataJSON);
+    key = fromBase64(r.publicKey);
   } catch {
     bad("The registration is not base64.");
   }
@@ -189,4 +232,19 @@ export function verifyRegistration(
   if (id.length !== len || b64url(id) !== r.credentialId) {
     bad("The credential id differs from the registration data.");
   }
+  const cose = coseKey(auth, 55 + len);
+  const x = cose.get(-2);
+  const y = cose.get(-3);
+  const want = (kty: number, alg: number, crv: number) =>
+    cose.get(1) === kty && cose.get(3) === alg && cose.get(-1) === crv && r.alg === alg;
+  const same =
+    r.alg === -7
+      ? want(2, -7, 1) &&
+        x instanceof Uint8Array &&
+        y instanceof Uint8Array &&
+        x.length === 32 &&
+        y.length === 32 &&
+        bytesEqual(key, concatBytes(Uint8Array.of(4), x, y))
+      : want(1, -8, 6) && x instanceof Uint8Array && x.length === 32 && bytesEqual(key, x);
+  if (!same) bad("The credential key differs from the registration data.");
 }

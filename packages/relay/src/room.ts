@@ -929,8 +929,7 @@ export class AccountRoom implements DurableObject {
       .toArray()
       .filter(
         (r) =>
-          !this.isRevoked(r.device_id) &&
-          (r.device_id === deviceId || r.last_seen >= now - LIMITS.deviceIdleMs),
+          !this.isRevoked(r.device_id) && (r.device_id === deviceId || this.takesPlace(r, now)),
       );
     if (rows.length <= max) return false;
     rows.sort(
@@ -942,14 +941,20 @@ export class AccountRoom implements DurableObject {
     return !rows.slice(0, max).some((r) => r.device_id === deviceId);
   }
 
+  /** A listed device takes a place while seen within `deviceIdleMs`; an unlisted one for a day. */
+  private takesPlace(r: { device_id: string; last_seen: number }, now: number): boolean {
+    const idle = this.isMember(r.device_id) ? LIMITS.deviceIdleMs : LIMITS.unlinkedIdleMs;
+    return r.last_seen >= now - idle;
+  }
+
   private activeDeviceCount(now: number): number {
     const rows = this.sql
-      .exec<{ device_id: string }>(
-        "SELECT device_id FROM devices WHERE last_seen >= ?",
+      .exec<{ device_id: string; last_seen: number }>(
+        "SELECT device_id, last_seen FROM devices WHERE last_seen >= ?",
         now - LIMITS.deviceIdleMs,
       )
       .toArray();
-    return rows.filter((r) => !this.isRevoked(r.device_id)).length;
+    return rows.filter((r) => !this.isRevoked(r.device_id) && this.takesPlace(r, now)).length;
   }
 
   /**

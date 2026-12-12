@@ -30,6 +30,8 @@ export interface SoftApprover {
     credentialId: string;
     clientDataJSON: string;
     authenticatorData: string;
+    publicKey: string;
+    alg: -7 | -8;
   };
 }
 
@@ -42,6 +44,15 @@ function authData(rpId: string, flags: number, tail: Uint8Array = new Uint8Array
 export function softApprover(alg: -7 | -8, name = "Phone"): SoftApprover {
   const secret = alg === -7 ? p256.keygen().secretKey : ed25519.keygen().secretKey;
   const publicKey = alg === -7 ? p256.getPublicKey(secret, false) : ed25519.getPublicKey(secret);
+  const cose =
+    alg === -7
+      ? concatBytes(
+          Uint8Array.of(0xa5, 1, 2, 3, 0x26, 0x20, 1, 0x21, 0x58, 32),
+          publicKey.subarray(1, 33),
+          Uint8Array.of(0x22, 0x58, 32),
+          publicKey.subarray(33),
+        )
+      : concatBytes(Uint8Array.of(0xa4, 1, 1, 3, 0x27, 0x20, 6, 0x21, 0x58, 32), publicKey);
   const credId = crypto.getRandomValues(new Uint8Array(16));
   const approver: Approver = {
     approverId: newDeviceId(),
@@ -67,7 +78,7 @@ export function softApprover(alg: -7 | -8, name = "Phone"): SoftApprover {
       const signed = concatBytes(auth, sha256Bytes(json));
       const sig =
         alg === -7
-          ? p256.sign(signed, secret, { format: "der", lowS: false })
+          ? p256.sign(signed, secret, { format: "der", lowS: true })
           : ed25519.sign(signed, secret);
       return {
         authenticatorData: toBase64(auth),
@@ -84,7 +95,7 @@ export function softApprover(alg: -7 | -8, name = "Phone"): SoftApprover {
         new Uint8Array(16),
         Uint8Array.of(idBytes.length >> 8, idBytes.length & 255),
         idBytes,
-        publicKey,
+        cose,
       );
       const auth = authData(o.rpId ?? RP_ID, o.flags ?? 0x45, attested);
       const json = utf8(
@@ -98,6 +109,8 @@ export function softApprover(alg: -7 | -8, name = "Phone"): SoftApprover {
         credentialId: approver.credentialId,
         clientDataJSON: toBase64(json),
         authenticatorData: toBase64(auth),
+        publicKey: approver.publicKey,
+        alg,
       };
     },
   };

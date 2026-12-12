@@ -90,6 +90,17 @@ describe("a new computer asks to link", () => {
     expect(m.frame()).toContain("Dev-PC");
   });
 
+  it("adds one line when several computers were refused lately", async () => {
+    const answerRequest = vi.fn(async () =>
+      request({ state: "failed", reason: "declined", warning: true }),
+    );
+    const m = mount({ requests: [request()] }, { answerRequest });
+    await m.ready();
+    await m.press("\r");
+    await m.settle();
+    expect(m.frame()).toContain("sign out everywhere on conveno.dev");
+  });
+
   it("checks it only when the person moves to Yes, check it", async () => {
     const answerRequest = vi.fn(async () => request({ state: "checking" }));
     const m = mount({ requests: [request()] }, { answerRequest });

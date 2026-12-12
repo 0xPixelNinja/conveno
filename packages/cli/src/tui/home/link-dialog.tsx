@@ -223,6 +223,7 @@ export function LinkDialog({ store, requestId }: { store: Store; requestId: stri
     return (
       <Box flexDirection="column" width={w}>
         {para(requestEnd(r, mine.current), bad ? "error" : "ink")}
+        {r.warning ? para(LINK_TEXT.keepsAsking, "ink") : null}
         <Box marginTop={1}>
           <Buttons
             items={[{ id: "ok", label: "OK" }]}

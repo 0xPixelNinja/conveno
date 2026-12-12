@@ -250,7 +250,9 @@ export const ApproverSetupResponse = z.object({
 });
 export type ApproverSetupResponse = z.infer<typeof ApproverSetupResponse>;
 
-export const ApproverSetupQuery = z.object({ ticket: z.string().min(1).max(200) });
+/** `GET /api/approver/setup` carries the ticket in this header, never in the URL. */
+export const APPROVER_SETUP_TICKET_HEADER = "x-setup-ticket";
+export const ApproverSetupTicket = z.string().min(1).max(200);
 
 /** What the setup page sends back (and the member reads), base64; `publicKey` is the raw key. */
 export const ApproverCredential = z.object({
@@ -339,7 +341,6 @@ export const accountApiRequestSchemas = {
 /** What a fixture's query parameters must satisfy, by endpoint path. */
 export const accountApiQuerySchemas = {
   "/api/auth/token": AuthTokenQuery,
-  "/api/approver/setup": ApproverSetupQuery,
 } as const;
 
 /**

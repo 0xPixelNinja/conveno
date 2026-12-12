@@ -17,8 +17,8 @@ export const RELAY_MAX_DEVICES = 64;
  * `RELAY_MAX_DEVICES` for `pro`.
  */
 export const FREE_MAX_DEVICES = 2;
-/** Most entries a device list may have (256 adds, each revoked at most once). */
-export const RELAY_MAX_LIST_ENTRIES = 512;
+/** Most entries a device list may have (256 adds, each revoked at most once, 256 renames). */
+export const RELAY_MAX_LIST_ENTRIES = 768;
 
 const v = z.literal(RELAY_FRAME_VERSION);
 /** Unix epoch milliseconds. */

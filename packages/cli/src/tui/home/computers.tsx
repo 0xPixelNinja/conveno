@@ -33,6 +33,7 @@ import {
   linkedText,
   linkStartText,
   waitingPeerText,
+  webText,
 } from "../pair.js";
 import { canStartTrial, planText, proEnded, useAccountRefresh } from "./account.js";
 import type { HomeDeps } from "./deps.js";
@@ -415,22 +416,20 @@ export function ComputersScreen({ store, deps, onBack }: ComputersProps) {
   const renameThis = (): void => {
     const d = machines[at];
     if (!d) return;
-    // The name is part of the signed list, which has no rename: once linked it is fixed, on
-    // every computer in the list.
     if (!d.self) {
       setNote({
-        text: `${d.name} is linked, so its name can't change. To rename it, remove it here, start over on it, rename it there, then link it again.`,
+        text: `${d.name} renames itself. Open Conveno on it and press r.`,
         ok: false,
       });
       return;
     }
-    if (inList) {
-      setNote({ text: NAME_LOCKED_NOTE, ok: false });
-      return;
-    }
     dialog.push(
       <DialogPrompt
-        detail="Your other computers see this name once you link them. It can't change after that."
+        detail={
+          inList
+            ? "Your other computers will show the new name."
+            : "Your other computers see this name once you link them."
+        }
         placeholder="a name for this computer"
         initial={d.name}
         action="Rename"
@@ -830,7 +829,7 @@ export function ComputersScreen({ store, deps, onBack }: ComputersProps) {
           <>
             {text(LINK_TEXT.none)}
             {gap}
-            {text(s?.web ? LINK_TEXT.web : LINK_TEXT.reachNone)}
+            {text(s?.web ? webText(s.webCode) : LINK_TEXT.reachNone)}
           </>
         ) : (
           <>
@@ -838,7 +837,7 @@ export function ComputersScreen({ store, deps, onBack }: ComputersProps) {
             {s?.web ? (
               <>
                 {gap}
-                {text(LINK_TEXT.web, true)}
+                {text(webText(s.webCode), true)}
               </>
             ) : null}
           </>

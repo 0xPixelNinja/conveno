@@ -349,7 +349,10 @@ export function scenes(): Scene[] {
   add(
     "6-link-waiting-web",
     "6. Link this computer (web approval is set up)",
-    play(asking, { type: "linkView", view: linkView({ state: "waiting", online: 2, web: true }) }),
+    play(asking, {
+      type: "linkView",
+      view: linkView({ state: "waiting", online: 2, web: true, webCode: "123 456" }),
+    }),
     2,
   );
   add(

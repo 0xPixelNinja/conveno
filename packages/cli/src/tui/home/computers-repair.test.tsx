@@ -119,12 +119,12 @@ describe("rename a computer", () => {
     expect(renameDevice).not.toHaveBeenCalled();
   });
 
-  it("says a linked computer's name can't change", async () => {
+  it("says another computer renames itself", async () => {
     const renameDevice = vi.fn(async (n: string) => n);
     const m = mount(base, { renameDevice });
     m.r.stdin.write(DOWN);
     await flush();
-    await m.press("r", () => expect(m.frame()).toContain("laptop is linked, so"));
+    await m.press("r", () => expect(m.frame()).toContain("laptop renames itself"));
     expect(m.frame()).not.toContain("Rename this computer");
   });
 
@@ -308,12 +308,41 @@ describe("linking, from the QA run", () => {
     await m.press("\r", () => expect(m.frame()).toContain("That list was cleared."));
   });
 
-  it("a linked computer explains why its name can't change", async () => {
+  it("a linked computer renames itself", async () => {
     const renameDevice = vi.fn(async (n: string) => n);
     const m = mount(linkedState, { renameDevice });
-    await m.press("r", () => expect(m.frame()).toContain("Its name can't change"));
-    expect(m.frame()).not.toContain("Rename this computer");
-    expect(renameDevice).not.toHaveBeenCalled();
+    await m.press("r", () => expect(m.frame()).toContain("Rename this computer"));
+    await type(m, "x");
+    m.r.stdin.write("\r");
+    await vi.waitFor(() => expect(renameDevice).toHaveBeenCalled());
+  });
+
+  it("shows the web code beside the web line", async () => {
+    const startLink = vi.fn(async (onView: (v: LinkView) => void) => {
+      onView({
+        status: { linkId: "l1", state: "waiting", online: 1, web: true, webCode: "123 456" },
+        sawNumber: false,
+      });
+    });
+    const m = mount(base, { startLink });
+    await m.press("l", () => expect(m.frame()).toContain("Check it shows 123 456."));
+  });
+
+  it("says choose on the number screen's key bar", async () => {
+    const startLink = vi.fn(async (onView: (v: LinkView) => void) => {
+      onView({
+        status: {
+          linkId: "l1",
+          state: "confirm",
+          sas: "4821 0937",
+          peer: { deviceId: "x" as never, name: "laptop" },
+        },
+        sawNumber: true,
+      });
+    });
+    const m = mount(base, { startLink });
+    await m.press("l", () => expect(m.frame()).toContain("4821 0937"));
+    expect(m.frame()).toContain("enter choose");
   });
 
   it("shows the daemon's hint while waiting, such as the relay being out of reach", async () => {

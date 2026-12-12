@@ -1,5 +1,11 @@
 import { ConvenoError } from "@conveno/core";
-import { chainHead, deviceFingerprint } from "@conveno/crypto";
+import {
+  appendRename,
+  type ChainEntry,
+  CryptoError,
+  chainHead,
+  deviceFingerprint,
+} from "@conveno/crypto";
 import {
   type DeviceId,
   type DeviceInfo,
@@ -8,6 +14,7 @@ import {
   RpcErrorCode,
 } from "@conveno/protocol";
 import type { RelayHub } from "./hub.js";
+import { publishList } from "./hub-chain.js";
 import { linkActive } from "./hub-pairing.js";
 import { held } from "./hub-web.js";
 
@@ -88,18 +95,34 @@ export function devices(hub: RelayHub): IpcResult<"devices.list"> {
 }
 
 /**
- * Rename this device, only while it is in no device list. Once it is, its name is part of the
- * signed list the other devices check, and the list has no rename entry (only add and revoke, and
- * the relay and every released version accept nothing else), so a later name would show only
- * here. To change it then: remove the device on another one, start over here, rename, pair again.
+ * Rename this device. In a device list the name is a signed `rename` entry the relay and every
+ * computer check, so it counts once the relay took it; before that it is kept here for the
+ * `add` entry.
  */
-export function rename(hub: RelayHub, p: IpcParams<"devices.rename">): IpcResult<"devices.rename"> {
+export async function rename(
+  hub: RelayHub,
+  p: IpcParams<"devices.rename">,
+): Promise<IpcResult<"devices.rename">> {
+  const name = sanitizeName(p.name);
   if (hub.chainState?.members.has(hub.identity.deviceId)) {
-    throw new ConvenoError(
-      RpcErrorCode.Conflict,
-      "This device is already paired, so its name is part of the signed device list and can't change. To rename it, revoke it on another device, reset it here, rename it and link it again.",
-      "name_locked",
-    );
+    if (hub.conflict) {
+      throw new ConvenoError(
+        RpcErrorCode.Conflict,
+        'The device list has a conflict. Run "conveno devices" to resolve it first.',
+        "list_conflict",
+      );
+    }
+    if (hub.deviceName() === name) return { name };
+    try {
+      await publishList(hub, appendRename(hub.chain as ChainEntry[], hub.identity, name, hub.ms()));
+    } catch (e) {
+      throw new ConvenoError(
+        e instanceof CryptoError ? RpcErrorCode.InvalidParams : RpcErrorCode.Conflict,
+        `The relay did not accept the new name: ${(e as Error).message} Nothing was changed.`,
+      );
+    }
+    hub.state.setDeviceName(name);
+    return { name };
   }
   if (linkActive(hub)) {
     throw new ConvenoError(
@@ -107,7 +130,6 @@ export function rename(hub: RelayHub, p: IpcParams<"devices.rename">): IpcResult
       "A link is running. Finish or stop it, then rename this device.",
     );
   }
-  const name = sanitizeName(p.name);
   hub.state.setDeviceName(name);
   return { name };
 }
@@ -116,4 +138,5 @@ export const sanitizeName = (n: string) =>
   n
     .replace(/[^\p{L}\p{N}._ -]/gu, "")
     .trim()
-    .slice(0, 64) || "device";
+    .slice(0, 64)
+    .trim() || "device";

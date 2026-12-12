@@ -582,16 +582,13 @@ describe("linking, from the QA run", () => {
     // Joining as it is cannot work, and says why with a stable reason.
     const join = await B.c.rpc("devices.link", {});
     expect(join.error?.data).toMatchObject({ reason: "device_removed" });
-    // Its name is in the signed list, so it cannot be renamed while it is in one.
-    const rn = await B.c.rpc("devices.rename", { name: "desk2" });
-    expect(rn.error?.data).toMatchObject({ reason: "name_locked" });
     // Start over: a new id, since the old one stays revoked for good.
     const reset = await B.c.call("devices.reset", {});
     expect(reset).toEqual({ reset: true, newIdentity: true });
     const fresh = await B.c.call("relay.status");
     expect(fresh.device.deviceId).not.toBe(oldId);
     expect(fresh.state).not.toBe("revoked");
-    // Now it is a new computer, so it may take a new name before it links.
+    // Now it is a new computer, so it takes a new name before it links.
     await B.c.call("devices.rename", { name: "desk2" });
     await pair(A.c, B.c);
     const list = await A.c.call("devices.list");
@@ -618,15 +615,17 @@ describe("linking, from the QA run", () => {
     expect(r.error?.data).toMatchObject({ reason: "device_removed" });
   });
 
-  it("a linked computer cannot be renamed: the other computers would never see it", async () => {
+  it("a linked computer renames itself and the other computers see the new name", async () => {
     const relay = new FakeRelay();
     const A = await device(relay);
     const B = await device(relay, pro, { name: "desktop" });
     await pair(A.c, B.c);
-    const r = await B.c.rpc("devices.rename", { name: "desk2" });
-    expect(r.error?.data).toMatchObject({ reason: "name_locked" });
-    expect((await A.c.call("devices.list")).devices.map((d) => d.name)).toContain("desktop");
-    expect((await B.c.call("relay.status")).device.name).toBe("desktop");
+    expect(await B.c.call("devices.rename", { name: "desk2" })).toEqual({ name: "desk2" });
+    await until(async () => {
+      const names = (await A.c.call("devices.list")).devices.map((d) => d.name);
+      return names.includes("desk2") ? true : undefined;
+    }, "A shows the new name");
+    expect((await B.c.call("relay.status")).device.name).toBe("desk2");
   });
 
   it("stopping works while waiting, and the new computer hears when the old one says no", async () => {

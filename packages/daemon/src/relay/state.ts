@@ -60,7 +60,7 @@ export const RELAY_MIGRATIONS: Migration[] = [
   {
     name: "002_linking",
     sql: `
-      -- Each Not me or No on a new computer, so a refused one stays muted and a third in a day warns.
+      -- Each Not me or No on a new computer, so a refused one stays muted and a few in an hour mute every new one.
       CREATE TABLE link_refusal (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         device_id TEXT NOT NULL,
@@ -263,14 +263,23 @@ export class RelayState implements ReplayGuard {
 
   /* ---- link requests ---- */
 
-  /** Records a refusal of this new computer and returns how many came in the last `windowMs`. */
+  /** Records a refusal of a new computer and returns how many of any came in the last `windowMs`. */
   refuse(device: DeviceId, now: number, windowMs: number): number {
     this.db.prepare("INSERT INTO link_refusal (device_id, at) VALUES (?, ?)").run(device, now);
     this.db.prepare("DELETE FROM link_refusal WHERE at < ?").run(now - windowMs);
     const r = this.db
-      .prepare("SELECT COUNT(*) AS n FROM link_refusal WHERE device_id = ? AND at >= ?")
-      .get(device, now - windowMs) as { n: number };
+      .prepare("SELECT COUNT(*) AS n FROM link_refusal WHERE at >= ?")
+      .get(now - windowMs) as { n: number };
     return r.n;
+  }
+
+  /** Every new computer is ignored until this time (Unix ms), or 0. */
+  mutedAllUntil(): number {
+    return Number(this.get("link_mute_all") ?? 0);
+  }
+
+  muteAll(until: number): void {
+    this.set("link_mute_all", String(until));
   }
 
   /** Was this new computer refused within the last `muteMs`. */

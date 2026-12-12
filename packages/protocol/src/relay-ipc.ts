@@ -134,6 +134,11 @@ export const LinkStatus = z.object({
   online: z.number().int().min(0).optional(),
   /** While `waiting`: the account has web approval set up, so the dashboard can approve too. */
   web: z.boolean().optional(),
+  /** While `waiting` with `web`: the six digits the approve page shows too, as `123 456`. */
+  webCode: z
+    .string()
+    .regex(/^\d{3} \d{3}$/)
+    .optional(),
   /** With `done`: how this computer got into the list. */
   via: z.enum(["computer", "web"]).optional(),
   error: z.string().max(500).optional(),
@@ -167,6 +172,8 @@ export const LinkRequest = z.object({
   sas: z.string().optional(),
   error: z.string().max(500).optional(),
   reason: z.enum([...LINK_ABORT_REASONS, "device_limit"]).optional(),
+  /** Several computers were refused lately: the person may want to sign out everywhere. */
+  warning: z.boolean().optional(),
 });
 export type LinkRequest = z.infer<typeof LinkRequest>;
 
@@ -286,9 +293,8 @@ export const relayIpcMethods = {
   },
   "devices.rename": {
     /**
-     * This device's display name, as the other devices will see it. Only before this device is in
-     * a device list: the name is part of the signed list, which has no rename entry, so a name
-     * changed later would show nowhere else (reason `name_locked`).
+     * This device's display name, as the other devices will see it. In a device list it is a
+     * signed `rename` entry the relay has to accept first.
      */
     params: z.object({ name: DeviceName }),
     result: z.object({ name: DeviceName }),

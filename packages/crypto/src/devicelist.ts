@@ -8,6 +8,7 @@
  * - `add` adds a new device (an id never seen before in the chain, with keys never seen before).
  * - `revoke` removes an active device or approver for good; a revoked id cannot come back. The
  *   last active device cannot be revoked.
+ * - `rename` changes the signer's own name (a computer renames only itself).
  * - `approver` registers an approval passkey (at most 4 active). An approver is not a device: it
  *   holds no keys for envelopes, does not count as a member, and can sign only a web `add`, whose
  *   `by` is the approver id and whose `web` assertion replaces `sig`. The assertion is over a
@@ -18,9 +19,9 @@
  * (`isExtension`), so a relay that replays an old chain cannot roll back a revocation, and every
  * envelope carries the sender's head so two devices shown different lists notice (`headMatches`).
  *
- * Only `add` and `approver` entries count against a cap (MAX_ADDS), so a stolen device cannot fill
- * the list to stop the owner from revoking it: there is always room for as many revocations as
- * adds.
+ * Only `add` and `approver` entries count against a cap (MAX_ADDS), and `rename` against its own
+ * (MAX_RENAMES), so a stolen device cannot fill the list to stop the owner from revoking it: there
+ * is always room for as many revocations as adds.
  */
 import { DeviceId, WebAssertion } from "@conveno/protocol";
 import { z } from "zod";
@@ -40,18 +41,26 @@ export const MAX_APPROVERS = 4;
 
 /** Most `add` entries a list may hold (genesis included). */
 export const MAX_ADDS = 256;
+/** Most `rename` entries a list may hold. */
+export const MAX_RENAMES = 256;
 /** A list has at most one revocation per add, so this bounds its length. */
-export const MAX_CHAIN_LENGTH = 2 * MAX_ADDS;
+export const MAX_CHAIN_LENGTH = 2 * MAX_ADDS + MAX_RENAMES;
+
+/** A device name as the list holds it: letters, digits and `._ -`, trimmed, 1 to 64 characters. */
+export const isDeviceName = (n: string): boolean =>
+  /^[\p{L}\p{N}._ -]{1,64}$/u.test(n) && n === n.trim();
 
 export const ChainEntry = z.object({
   seq: z.number().int().min(0).max(MAX_CHAIN_LENGTH),
   /** Hex SHA-256 of the previous entry; empty for the genesis entry. */
   prev: z.string().regex(/^(?:[0-9a-f]{64})?$/),
-  op: z.enum(["add", "revoke", "approver"]),
+  op: z.enum(["add", "revoke", "approver", "rename"]),
   /** For `add`: the device added. */
   device: DevicePublic.optional(),
-  /** For `revoke`: the device or approver removed. */
+  /** For `revoke`: the device or approver removed. For `rename`: the device renamed (`by`). */
   target: DeviceId.optional(),
+  /** For `rename`: the new name. */
+  name: z.string().min(1).max(64).optional(),
   /** For `approver`: the passkey registered. */
   approver: Approver.optional(),
   /** The signing device; for a web add, the approver. */
@@ -115,7 +124,9 @@ function payloadBytes(e: Unsigned, web: boolean): Uint8Array {
       ? encodeDevice(e.device)
       : e.op === "approver" && e.approver
         ? encodeApprover(e.approver)
-        : encodeFields("target", e.target ?? "");
+        : e.op === "rename"
+          ? encodeFields("rename", e.target ?? "", e.name ?? "")
+          : encodeFields("target", e.target ?? "");
   return encodeFields(
     "conveno/1 device-chain",
     e.seq,
@@ -181,6 +192,7 @@ export function verifyChain(input: unknown, o: VerifyOptions = {}): ChainState {
   const revokedApprovers: ChainState["revokedApprovers"] = new Map();
   const seenKeys = new Set<string>();
   let adds = 0;
+  let renames = 0;
   let head = "";
   const idTaken = (id: string) =>
     members.has(id) || revoked.has(id) || approvers.has(id) || revokedApprovers.has(id);
@@ -210,7 +222,7 @@ export function verifyChain(input: unknown, o: VerifyOptions = {}): ChainState {
     }
     if (e.op === "add") {
       const d = e.device;
-      if (!d || e.target !== undefined || e.approver !== undefined) {
+      if (!d || e.target !== undefined || e.approver !== undefined || e.name !== undefined) {
         fail(`Entry ${i} is an add without exactly one device.`);
       }
       if (++adds > MAX_ADDS) fail(`Entry ${i} adds more than ${MAX_ADDS} devices.`);
@@ -243,7 +255,7 @@ export function verifyChain(input: unknown, o: VerifyOptions = {}): ChainState {
       });
     } else if (e.op === "approver") {
       const a = e.approver;
-      if (!a || e.device !== undefined || e.target !== undefined) {
+      if (!a || e.device !== undefined || e.target !== undefined || e.name !== undefined) {
         fail(`Entry ${i} is an approver without exactly one approver.`);
       }
       if (++adds > MAX_ADDS) fail(`Entry ${i} adds more than ${MAX_ADDS} devices.`);
@@ -264,9 +276,18 @@ export function verifyChain(input: unknown, o: VerifyOptions = {}): ChainState {
       seenKeys.add(a.credentialId);
       seenKeys.add(a.publicKey);
       approvers.set(a.approverId, { ...a, addedAt: e.ts, addedBy: e.by });
+    } else if (e.op === "rename") {
+      const m = members.get(e.by);
+      if (e.device !== undefined || e.approver !== undefined || !m || !e.name) {
+        fail(`Entry ${i} is a rename without a name.`);
+      }
+      if (e.target !== e.by) fail(`Entry ${i} renames a device other than its signer.`);
+      if (!isDeviceName(e.name)) fail(`Entry ${i} has a name that is not allowed.`);
+      if (++renames > MAX_RENAMES) fail(`Entry ${i} renames more than ${MAX_RENAMES} times.`);
+      members.set(e.by, { ...m, name: e.name });
     } else {
       const t = e.target;
-      if (!t || e.device !== undefined || e.approver !== undefined) {
+      if (!t || e.device !== undefined || e.approver !== undefined || e.name !== undefined) {
         fail(`Entry ${i} is a revoke without exactly one target.`);
       }
       const m = members.get(t);
@@ -302,7 +323,8 @@ export function createChain(self: DeviceIdentity, record: DevicePublic, ts: numb
 export type ChainOp =
   | { op: "add"; device: DevicePublic }
   | { op: "revoke"; target: DeviceId }
-  | { op: "approver"; approver: Approver };
+  | { op: "approver"; approver: Approver }
+  | { op: "rename"; target: DeviceId; name: string };
 
 /**
  * Append several operations signed by `self`, which must be an active member. The chain is
@@ -345,6 +367,16 @@ export function appendApprover(
   ts: number,
 ): ChainEntry[] {
   return appendOps(chain, self, [{ op: "approver", approver }], ts);
+}
+
+/** Rename `self`, which must be an active member. */
+export function appendRename(
+  chain: ChainEntry[],
+  self: DeviceIdentity,
+  name: string,
+  ts: number,
+): ChainEntry[] {
+  return appendOps(chain, self, [{ op: "rename", target: self.deviceId, name }], ts);
 }
 
 /** Revoke a device or an approver. */

@@ -12,6 +12,8 @@ import {
   ACCOUNT_FIXTURE_FILES,
   AccessTokenClaims,
   AccountFixtureFile,
+  APPROVER_SETUP_TICKET_HEADER,
+  ApproverSetupTicket,
   accountApiQuerySchemas,
   accountApiRequestSchemas,
   accountApiSchemas,
@@ -67,6 +69,9 @@ describe("account API fixtures", () => {
             )[c.request.path];
             expect(querySchema?.safeParse(c.request.query).success).toBe(true);
           }
+          const ticket = c.request.headers?.[APPROVER_SETUP_TICKET_HEADER];
+          if (ticket !== undefined)
+            expect(ApproverSetupTicket.safeParse(ticket).success).toBe(true);
           const parsed = accountApiSchemas[c.response.schema].safeParse(c.response.body);
           expect(parsed.success).toBe(true);
           // An error status carries an error schema; a 200 never does.

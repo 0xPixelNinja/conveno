@@ -17,6 +17,9 @@ import { ensureTick, LINK_TEXT, sendPair } from "./hub-pairing.js";
 import { publishTo } from "./hub-sessions.js";
 import { sanitizeName } from "./hub-status.js";
 
+/** A commit can make a computer renew its token at most this often. */
+const RENEW_EVERY_MS = 60_000;
+
 /** What an old computer tells the person about a request. Plain, and says "computer". */
 const REQUEST_TEXT = {
   stopped: (name: string) => `${name} stopped linking.`,
@@ -24,12 +27,10 @@ const REQUEST_TEXT = {
   mismatch: (name: string) => `${name} said the numbers don't match. Nothing got linked.`,
   refused: (name: string) =>
     `Nothing got linked. This computer won't ask about ${name} for an hour.`,
-  keepsTrying:
-    "Someone keeps trying to link a computer. If it isn't you, sign out everywhere on conveno.dev, Security.",
   taken: (name: string) => `${name} is being checked on another computer.`,
 } as const;
 
-/** Refusals of one new computer within the window that raise the warning. */
+/** Refusals of any new computers within the window that mute them all and raise the warning. */
 const WARN_AFTER_REFUSALS = 3;
 
 export interface Request {
@@ -42,6 +43,7 @@ export interface Request {
   lastCommitAt: number;
   state: LinkRequest["state"];
   error?: string;
+  warning?: true;
   reason?: LinkRequest["reason"];
   offer?: PairMessage;
   welcome?: PairMessage;
@@ -74,6 +76,7 @@ function view(r: Request): LinkRequest {
     if (sas !== undefined) out.sas = sas;
   }
   if (r.error !== undefined) out.error = r.error;
+  if (r.warning) out.warning = true;
   if (r.reason) out.reason = r.reason;
   return out;
 }
@@ -100,10 +103,14 @@ async function roomText(hub: RelayHub): Promise<string | undefined> {
   const members = () => hub.chainState?.members.size ?? 1;
   let limit = planLimit(await hub.accessToken(false, hub.identity.deviceId));
   if (limit === undefined || members() < limit) return undefined;
-  try {
-    limit = planLimit(await hub.renewToken()) ?? limit;
-  } catch {
-    // The account server is unreachable: go by what is stored.
+  const now = hub.ms();
+  if (now - hub.roomRenewAt >= RENEW_EVERY_MS) {
+    hub.roomRenewAt = now;
+    try {
+      limit = planLimit(await hub.renewToken()) ?? limit;
+    } catch {
+      // The account server is unreachable: go by what is stored.
+    }
   }
   return members() >= limit ? limitText(limit) : undefined;
 }
@@ -128,13 +135,15 @@ function failRequest(
   end(hub, r, "failed");
 }
 
-/** A Not me or No: refuse the new computer, mute it, and warn on the third refusal. */
+/** A Not me or No: refuse the new computer, mute it, and on the third refusal mute them all. */
 function refuse(hub: RelayHub, r: Request, send: LinkAbortReason): void {
-  const n = hub.state.refuse(r.deviceId, hub.ms(), hub.times.refusalWindowMs);
-  const text = REQUEST_TEXT.refused(r.name);
-  failRequest(hub, r, n >= WARN_AFTER_REFUSALS ? `${text} ${REQUEST_TEXT.keepsTrying}` : text, {
-    send,
-  });
+  const now = hub.ms();
+  const n = hub.state.refuse(r.deviceId, now, hub.times.refusalWindowMs);
+  if (n >= WARN_AFTER_REFUSALS) {
+    hub.state.muteAll(now + hub.times.muteMs);
+    r.warning = true;
+  }
+  failRequest(hub, r, REQUEST_TEXT.refused(r.name), { send });
 }
 
 /** A message for an old computer: a new computer's commit, or a step of a request. */
@@ -176,7 +185,7 @@ function onCommit(
     else if (known.state === "checking" && known.offer) sendPair(hub, known.offer, from);
     return;
   }
-  if (hub.state.muted(from, now, hub.times.muteMs)) return;
+  if (hub.state.muted(from, now, hub.times.muteMs) || now < hub.state.mutedAllUntil()) return;
   const flow = new OldComputerPairing(hub.identity, hub.record());
   flow.onCommit(m);
   // A new attempt of the same computer replaces its unanswered one.
@@ -225,6 +234,9 @@ function onStep(hub: RelayHub, r: Request, m: PairMessage): void {
     }
   } else if (m.type === "reveal") {
     if (r.state !== "checking") return;
+    if (m.device.deviceId !== r.deviceId) {
+      throw new CryptoError("bad_pairing", "The reveal is from another computer.");
+    }
     r.flow.onReveal(m);
     r.state = "confirm";
     r.numberAt = hub.ms();

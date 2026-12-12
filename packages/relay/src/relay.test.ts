@@ -12,6 +12,7 @@ import { fileURLToPath } from "node:url";
 import {
   appendAdd,
   appendApprover,
+  appendRename,
   appendRevoke,
   type ChainEntry,
   chainHead,
@@ -737,6 +738,22 @@ describe("account room", () => {
     await cc.c.close();
   });
 
+  it("takes a computer's rename of itself, and refuses a changed name", async () => {
+    const a = device();
+    const b = device();
+    const { conns, chain } = await account("user-rename", a, b);
+    const [ca, cb] = conns as { c: Client }[];
+    if (!ca || !cb) throw new Error("not connected");
+    const named = appendRename(chain, b, "desk2", Date.now());
+    const forged = [...named.slice(0, -1), { ...(named.at(-1) as ChainEntry), name: "desk3" }];
+    ca.c.send({ t: "list", v: 1, chain: forged });
+    expect((await ca.c.next("error")).code).toBe("list_rejected");
+    const stored = await publish(cb.c, named);
+    expect(stored.chain).toEqual(named);
+    await ca.c.close();
+    await cb.c.close();
+  });
+
   it("sends the list to its members only; any other device gets its head and length", async () => {
     const a = device();
     const b = device();
@@ -1405,6 +1422,60 @@ describe("the device limit of the plan", () => {
     const two = await connectAs(b, "user-one", { plan: "pro", mdv: 1 });
     expect((await two.next("error")).code).toBe("device_limit");
     await one.close();
+  });
+
+  it("an unlinked device not seen for a day gives up its place", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "conveno-relay-persist-"));
+    const saved = base;
+    let mf2 = startRelay(dir);
+    try {
+      base = await mf2.ready;
+      const sub = "user-unlinked-idle";
+      const [a, b, c] = [device(), device(), device()] as [
+        DeviceIdentity,
+        DeviceIdentity,
+        DeviceIdentity,
+      ];
+      for (const id of [a, b]) {
+        const x = await connectAs(id, sub, { plan: "free" });
+        await x.next("ready");
+        await x.close();
+      }
+      const full = await connectAs(c, sub, { plan: "free" });
+      expect((await full.next("error")).code).toBe("device_limit");
+      await closeLeftovers();
+      await mf2.dispose();
+      const files = readdirSync(dir, { recursive: true, encoding: "utf8" }).filter(
+        (f) => f.endsWith(".sqlite") && !f.includes("metadata"),
+      );
+      let aged = 0;
+      for (const f of files) {
+        const db = new DatabaseSync(join(dir, f));
+        try {
+          aged += Number(
+            db
+              .prepare("UPDATE devices SET last_seen = last_seen - ? WHERE device_id = ?")
+              .run(25 * 3_600_000, b.deviceId).changes,
+          );
+        } catch {
+          // Not the room's database.
+        } finally {
+          db.close();
+        }
+      }
+      expect(aged).toBe(1);
+      mf2 = startRelay(dir);
+      base = await mf2.ready;
+      const room = await connectAs(c, sub, { plan: "free" });
+      const got = await Promise.race([room.next("ready"), room.next("error")]);
+      expect(got.t).toBe("ready");
+      await room.close();
+    } finally {
+      base = saved;
+      await closeLeftovers();
+      await mf2.dispose();
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("the daemon's client reports device_limit and stops retrying fast", async () => {

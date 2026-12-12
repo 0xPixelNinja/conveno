@@ -1,5 +1,6 @@
+import { p256 } from "@noble/curves/nist.js";
 import { describe, expect, it } from "vitest";
-import { sha256Bytes } from "./bytes.js";
+import { encodeFields, fromBase64, sha256Bytes, toBase64 } from "./bytes.js";
 import { ORIGIN, RP_ID, softApprover } from "./test-webauthn.js";
 import {
   approverSetupChallenge,
@@ -7,6 +8,7 @@ import {
   verifyAssertion,
   verifyRegistration,
   webApproveChallenge,
+  webApproveCode,
 } from "./webauthn.js";
 
 const challenge = webApproveChallenge(new TextEncoder().encode("payload"));
@@ -18,6 +20,15 @@ describe("assertions", () => {
       expect(() => verifyAssertion(k.approver, challenge, k.assert(challenge))).not.toThrow();
     });
   }
+
+  it("refuse a P-256 signature with its S flipped to the high half", () => {
+    const k = softApprover(-7);
+    const ok = k.assert(challenge);
+    const sig = p256.Signature.fromBytes(fromBase64(ok.signature), "der");
+    const flipped = new p256.Signature(sig.r, p256.Point.CURVE().n - sig.s);
+    const high = { ...ok, signature: toBase64(flipped.toBytes("der")) };
+    expect(() => verifyAssertion(k.approver, challenge, high)).toThrow(/signature/);
+  });
 
   it("refuse each broken part", () => {
     const k = softApprover(-7);
@@ -112,9 +123,52 @@ describe("registration", () => {
     for (const [what, r, why] of cases) expect(() => verifyRegistration(o, r), what).toThrow(why);
   });
 
+  it("refuses a public key that is not the credential's own", () => {
+    for (const alg of [-7, -8] as const) {
+      const k = softApprover(alg);
+      const other = softApprover(alg);
+      const r = k.register("t-1");
+      expect(() => verifyRegistration(o, { ...r, publicKey: other.approver.publicKey })).toThrow(
+        /key/,
+      );
+    }
+  });
+
+  it("refuses an algorithm that is not the credential's own", () => {
+    const k = softApprover(-8);
+    expect(() => verifyRegistration(o, { ...k.register("t-1"), alg: -7 })).toThrow(/key/);
+  });
+
   it("uses a challenge that differs from a web approval's", () => {
     expect(approverSetupChallenge("x")).not.toEqual(
       webApproveChallenge(new TextEncoder().encode("x")),
     );
+  });
+});
+
+describe("web approval code", () => {
+  it("is six digits in two groups, the same for the same challenge", () => {
+    const a = webApproveCode(challenge);
+    expect(a).toMatch(/^\d{3} \d{3}$/);
+    expect(webApproveCode(challenge)).toBe(a);
+  });
+
+  it("follows the challenge", () => {
+    const codes = new Set<string>();
+    for (let i = 0; i < 20; i++) codes.add(webApproveCode(Uint8Array.of(i)));
+    expect(codes.size).toBeGreaterThan(15);
+  });
+
+  it("is the first four hash bytes, big endian, modulo a million", () => {
+    const c = Uint8Array.of(1, 2, 3);
+    const h = sha256Bytes(encodeFields("conveno/1 web-approve-code", c));
+    const n =
+      ((h[0] as number) * 2 ** 24 +
+        (h[1] as number) * 2 ** 16 +
+        (h[2] as number) * 256 +
+        (h[3] as number)) %
+      1_000_000;
+    const d = String(n).padStart(6, "0");
+    expect(webApproveCode(c)).toBe(`${d.slice(0, 3)} ${d.slice(3)}`);
   });
 });

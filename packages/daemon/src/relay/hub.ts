@@ -1,5 +1,5 @@
 import { hostname } from "node:os";
-import { dataPaths, devicePlatform, relayUrl } from "@conveno/core";
+import { approveOrigin, dataPaths, devicePlatform, relayUrl } from "@conveno/core";
 import {
   type ChainEntry,
   type ChainState,
@@ -123,6 +123,8 @@ export interface RelayHubOptions {
   changeDebounceMs?: number;
   /** Time limits of linking and web approval, and how often they are checked. */
   linkTimes?: Partial<LinkTimes>;
+  /** The origin passkeys are bound to. Default: `CONVENO_APPROVE_ORIGIN`, else the hosted page. */
+  approveOrigin?: string;
   /** The account service calls linking makes. Default: the login in `account.json`. */
   account?: AccountCalls;
   /** Shows a system notification. Default: `notify`. */
@@ -164,6 +166,8 @@ export class RelayHub {
   readonly renewMs: number;
   /** When the plan was last looked up on the account server after a device limit refusal. */
   lastRenewAt = Number.NEGATIVE_INFINITY;
+  /** When a new computer's request last made this computer renew its token. */
+  roomRenewAt = Number.NEGATIVE_INFINITY;
   evaluating?: Promise<void>;
   evaluateAgain = false;
   readonly connectImpl: (o: ConnectionOptions) => RelayLink;
@@ -173,6 +177,8 @@ export class RelayHub {
   /** The last list sent to any peer, to skip publishes when nothing changed. */
   lastPublished?: string;
   readonly times: LinkTimes;
+  /** The page web approval passkeys are bound to. Never taken from a server's answer. */
+  readonly approveOrigin: string;
   readonly account: AccountCalls;
   readonly systemNotify: (n: NotifyInput) => void;
   readonly listTimeoutMs: number;
@@ -269,6 +275,7 @@ export class RelayHub {
     this.keepAliveMs = o.keepAliveIntervalMs ?? 600_000;
     this.changeDebounceMs = o.changeDebounceMs ?? 1_500;
     this.times = { ...LINK_TIMES, ...o.linkTimes };
+    this.approveOrigin = o.approveOrigin ?? approveOrigin();
     this.listTimeoutMs = o.listTimeoutMs ?? 15_000;
     this.conflict = this.state.conflict();
     loadChain(this, this.state.chain());
@@ -281,7 +288,11 @@ export class RelayHub {
   }
 
   deviceName(): string {
-    return this.state.deviceName() ?? sanitizeName(hostname());
+    return (
+      this.chainState?.members.get(this.identity.deviceId)?.name ??
+      this.state.deviceName() ??
+      sanitizeName(hostname())
+    );
   }
 
   record(): DevicePublic {
@@ -348,7 +359,7 @@ export class RelayHub {
     return accept(this, p);
   }
 
-  rename(p: IpcParams<"devices.rename">): IpcResult<"devices.rename"> {
+  async rename(p: IpcParams<"devices.rename">): Promise<IpcResult<"devices.rename">> {
     return rename(this, p);
   }
 

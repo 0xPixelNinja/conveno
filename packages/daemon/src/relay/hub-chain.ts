@@ -22,7 +22,7 @@ import type { RelayHub } from "./hub.js";
 import { disconnect, evaluate } from "./hub-link.js";
 import { linkingActive } from "./hub-pairing.js";
 import { publishTo } from "./hub-sessions.js";
-import { noteWebAdds, onWebJoined } from "./hub-web.js";
+import { heldChange, noteWebAdds, onWebJoined } from "./hub-web.js";
 import { saveNewIdentity } from "./state.js";
 
 export interface PendingList {
@@ -136,7 +136,9 @@ export function onRelayList(
           : "The relay holds no device list, but this device has one.",
       );
     } else if (relay.length > hub.chain.length) {
-      setChain(hub, relay);
+      const held = heldChange(hub, relay);
+      if (held) setConflict(hub, "not_prefix", held);
+      else setChain(hub, relay);
     }
   }
   if (isRevoked(hub)) {

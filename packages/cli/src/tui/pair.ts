@@ -129,10 +129,15 @@ export const LINK_TEXT = {
   none: "None of your other computers is on right now. Turn one on and open Conveno there.",
   web: "You can also approve it on conveno.dev.",
   quiet: "Nothing yet. Open Conveno on a computer you already use.",
+  keepsAsking: "Someone keeps asking to link. If it isn't you, sign out everywhere on conveno.dev.",
   waiting: "Waiting for a yes",
   webLinked: "Linked from the web. Your other computers wait an hour before they share with it.",
   reachNone: "Can't reach any of them? You can start again on conveno.dev.",
 } as const;
+
+/** The web line of the asking screen, with the code the approve page shows. */
+export const webText = (code?: string): string =>
+  code ? `${LINK_TEXT.web} Check it shows ${code}.` : LINK_TEXT.web;
 
 const SYSTEM = { macos: "macOS", linux: "Linux", windows: "Windows" } as const;
 

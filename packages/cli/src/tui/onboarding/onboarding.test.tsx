@@ -721,6 +721,21 @@ describe("linking this computer after sign in", () => {
     expect(squash(t.frame())).toContain(LINK_TEXT.web);
   });
 
+  it("shows the web code next to the web line", async () => {
+    const t = await toLink();
+    t.deps.link.push(view({ online: 1, web: true, webCode: "123 456" }));
+    await t.look("123 456");
+    expect(squash(t.frame())).toContain(`${LINK_TEXT.web} Check it shows 123 456.`);
+  });
+
+  it("says choose, not no, on the number screen's key bar", async () => {
+    const t = await toLink();
+    t.deps.link.push(view({ state: "confirm", sas: "4821 0937", peer }, true));
+    await t.look("4821 0937");
+    expect(keybar(t)).toContain("enter choose");
+    expect(keybar(t)).not.toContain("enter no");
+  });
+
   it("shows the number with No in front, and answers yes only when moved to it", async () => {
     const t = await toLink();
     t.deps.link.push(view({ state: "confirm", sas: "4821 0937", peer }, true));

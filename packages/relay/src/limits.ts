@@ -20,6 +20,8 @@ export const LIMITS = {
    * queue is dropped. Its binding (device id to key) is kept, so nobody can take the id over.
    */
   deviceIdleMs: 30 * 24 * 3_600_000,
+  /** A bound device that is not in the signed list takes a place only while seen within this. */
+  unlinkedIdleMs: 24 * 3_600_000,
   /** Bound devices, not revoked and seen within `deviceIdleMs`, per account. */
   maxDevices: RELAY_MAX_DEVICES,
   /** Non-ephemeral envelopes an account may send per UTC day, by plan. */

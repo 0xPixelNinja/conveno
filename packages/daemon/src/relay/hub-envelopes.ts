@@ -169,7 +169,7 @@ function onPayload(hub: RelayHub, from: DeviceId, p: RelayPayload, envelopeId: s
       onMessage(hub, from, p, envelopeId);
       return;
     case "keep":
-      onKeep(hub, p.deviceId);
+      onKeep(hub, from, p.deviceId);
       return;
     case "bounce": {
       // Only for a message this device sent to that device and session; the text is ours.

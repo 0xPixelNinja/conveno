@@ -67,7 +67,7 @@ describe("RelayFrame", () => {
 
   it("has no unbind frame, and bounds the list and the envelope's list head", () => {
     expect(parseRelayFrame({ t: "unbind", v: 1, deviceId: newDeviceId() }).ok).toBe(false);
-    expect(parseRelayFrame({ t: "list", v: 1, chain: new Array(513).fill({}) }).ok).toBe(false);
+    expect(parseRelayFrame({ t: "list", v: 1, chain: new Array(769).fill({}) }).ok).toBe(false);
     expect(parseRelayFrame({ ...envelope(), head: "AB".repeat(32) }).ok).toBe(false);
     expect(parseRelayFrame({ ...envelope(), len: 0 }).ok).toBe(false);
     const { head: _h, ...noHead } = envelope();

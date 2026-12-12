@@ -202,7 +202,7 @@ export async function webApproval(
     if (s?.state !== "confirm" || !s.credential || s.ticket !== p.ticket) {
       throw new ConvenoError(RpcErrorCode.Conflict, "No passkey is waiting to be added.");
     }
-    const u = new URL(s.url);
+    const u = new URL(hub.approveOrigin);
     const approver: Approver = {
       approverId: newDeviceId(),
       name: `Passkey ${state.approvers.size + state.revokedApprovers.size + 1}`,
@@ -250,7 +250,7 @@ export function webSetupTick(hub: RelayHub): void {
       if (res.state === "expired") {
         hub.webSetup = undefined;
       } else if (res.state === "ready" && res.credential) {
-        const u = new URL(s.url);
+        const u = new URL(hub.approveOrigin);
         try {
           verifyRegistration(
             { ticket: s.ticket, rpId: u.hostname, origin: u.origin },
@@ -274,15 +274,18 @@ export function webSetupTick(hub: RelayHub): void {
 
 /* ---- a computer linked from the web: notice, hold, Keep it ---- */
 
-/** Is this computer holding back from `id`: linked from the web, not kept, and within the hour. */
+/**
+ * Is this computer holding back from `id`: linked from the web, or by a computer that was held
+ * then (it keeps that computer's remaining hour), not kept, and within the hour.
+ */
 export function held(hub: RelayHub, id: DeviceId): boolean {
   const w = hub.state.webAdd(id);
   return !!w && !w.kept && hub.ms() - w.seenAt < hub.times.holdMs;
 }
 
 export function restoreHolds(hub: RelayHub): void {
-  for (const [id, m] of hub.chainState?.members ?? []) {
-    if (m.via === "web" && held(hub, id as DeviceId)) hub.holding.add(id as DeviceId);
+  for (const id of hub.chainState?.members.keys() ?? []) {
+    if (held(hub, id as DeviceId)) hub.holding.add(id as DeviceId);
   }
 }
 
@@ -295,13 +298,15 @@ export function releaseHolds(hub: RelayHub): void {
   }
 }
 
-/** Called when this computer adopts a list: a web add it has not seen before starts a hold. */
+/** Called when this computer adopts a list: a computer from the web, or one a held computer added, starts a hold. */
 export function noteWebAdds(hub: RelayHub, before: ChainState | undefined): void {
   const self = hub.identity.deviceId;
   if (!before?.members.has(self)) return;
   for (const [id, m] of hub.chainState?.members ?? []) {
-    if (m.via !== "web" || id === self || before.members.has(id)) continue;
-    if (!hub.state.noteWebAdd(id as DeviceId, hub.ms())) continue;
+    if (id === self || before.members.has(id)) continue;
+    const parent = m.via === "web" ? undefined : hub.state.webAdd(m.addedBy as DeviceId);
+    if (m.via !== "web" && !(parent && held(hub, m.addedBy as DeviceId))) continue;
+    if (!hub.state.noteWebAdd(id as DeviceId, parent?.seenAt ?? hub.ms())) continue;
     hub.holding.add(id as DeviceId);
     if (!hub.o.host.hasSubscriber?.()) {
       hub.systemNotify({
@@ -313,21 +318,42 @@ export function noteWebAdds(hub: RelayHub, before: ChainState | undefined): void
   }
 }
 
+/**
+ * Why this computer refuses the relay's longer list, or undefined. New entries signed by a held
+ * computer must not revoke a computer or add or revoke a passkey; the person decides then.
+ */
+export function heldChange(hub: RelayHub, relay: ChainEntry[]): string | undefined {
+  const heldNow = new Set<string>();
+  for (const id of hub.chainState?.members.keys() ?? [])
+    if (held(hub, id as DeviceId)) heldNow.add(id);
+  for (const e of relay.slice(hub.chain?.length ?? 0)) {
+    if (e.op === "add" && e.device && (e.web || heldNow.has(e.by))) heldNow.add(e.device.deviceId);
+    else if ((e.op === "revoke" || e.op === "approver") && heldNow.has(e.by)) {
+      return "A computer that was just linked changed which computers or passkeys are allowed. Check it was you before you accept.";
+    }
+  }
+  return undefined;
+}
+
 function keepLocal(hub: RelayHub, id: DeviceId): void {
   hub.state.noteWebAdd(id, hub.ms());
   hub.state.keepWebAdd(id);
   releaseHolds(hub);
 }
 
-/** A linked computer says Keep it: from a member, about a computer linked from the web. */
-export function onKeep(hub: RelayHub, id: DeviceId): void {
-  if (hub.chainState?.members.get(id)?.via === "web") keepLocal(hub, id);
+/**
+ * A linked computer says Keep it about a held computer. It counts only from a member that is not
+ * held and is not that computer itself.
+ */
+export function onKeep(hub: RelayHub, from: DeviceId, id: DeviceId): void {
+  if (from === id || held(hub, from) || !hub.state.webAdd(id)) return;
+  keepLocal(hub, id);
 }
 
 export function keep(hub: RelayHub, p: IpcParams<"devices.keep">): IpcResult<"devices.keep"> {
   memberChain(hub);
   const members = hub.chainState?.members ?? new Map();
-  if (members.get(p.device)?.via !== "web") {
+  if (!members.has(p.device) || !hub.state.webAdd(p.device)) {
     throw new ConvenoError(RpcErrorCode.NotFound, "That computer was not linked from the web.");
   }
   keepLocal(hub, p.device);

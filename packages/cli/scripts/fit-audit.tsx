@@ -772,7 +772,11 @@ const cases: Case[] = [
   },
   {
     id: "link-wait-web",
-    node: screen("computers", free, linkAs(view({ state: "waiting", online: 2, web: true }))),
+    node: screen(
+      "computers",
+      free,
+      linkAs(view({ state: "waiting", online: 2, web: true, webCode: "123 456" })),
+    ),
     keys: ["l"],
   },
   {
@@ -782,7 +786,11 @@ const cases: Case[] = [
   },
   {
     id: "link-none-online-web",
-    node: screen("computers", free, linkAs(view({ state: "waiting", online: 0, web: true }))),
+    node: screen(
+      "computers",
+      free,
+      linkAs(view({ state: "waiting", online: 0, web: true, webCode: "123 456" })),
+    ),
     keys: ["l"],
   },
   {
@@ -892,6 +900,15 @@ const cases: Case[] = [
     state: withRequests([asking({ state: "failed", reason: "cancelled" })]),
   },
   { id: "request-taken", state: withRequests([asking({ state: "taken" })]) },
+  {
+    id: "request-refused-warning",
+    state: withRequests([asking()]),
+    actions: {
+      answerRequest: async () => asking({ state: "failed", reason: "declined", warning: true }),
+    },
+    keys: [...Array(8).fill("WAIT"), "\r", "WAIT"],
+    must: ["sign out everywhere"],
+  },
   { id: "request-over-screen", state: { ...withRequests([asking()]), ...team(5) } },
   { id: "web-notice", state: held },
   { id: "rename-computer", node: screen("computers", linked), keys: ["r"] },

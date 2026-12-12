@@ -37,6 +37,7 @@ import {
   linkedText,
   linkStartText,
   waitingPeerText,
+  webText,
 } from "../pair.js";
 import { plain, ScrollView, useTheme } from "../ui.js";
 import {
@@ -92,12 +93,12 @@ interface ButtonDef {
 function buttonKeys(
   focus: CardFocus,
   items: ButtonDef[],
-  o: { list?: boolean; back?: boolean; extra?: KeyHint[] } = {},
+  o: { list?: boolean; back?: boolean; choose?: boolean; extra?: KeyHint[] } = {},
 ): KeyHint[] {
-  const label = items.find((b) => b.id === focus.button)?.label ?? "ok";
+  const label = o.choose ? "choose" : (items.find((b) => b.id === focus.button)?.label ?? "ok");
   const keys: KeyHint[] = [hint("enter", label.charAt(0).toLowerCase() + label.slice(1), ENTER, 4)];
   if (o.list) keys.push(hint("↑", "list", UP, 3));
-  else if (items.length > 1) keys.push(hint("←→", "choose", undefined, 3));
+  else if (items.length > 1) keys.push(hint("←→", o.choose ? "move" : "choose", undefined, 3));
   keys.push(...(o.extra ?? []));
   if (o.back) keys.push(hint("esc", "back", ESC, 1));
   return keys;
@@ -723,7 +724,7 @@ function LinkAsking({
   const none = st?.online === 0;
   const web = st?.web === true;
   const first = none ? LINK_TEXT.none : LINK_TEXT.asking;
-  const second = web ? LINK_TEXT.web : none ? LINK_TEXT.reachNone : undefined;
+  const second = web ? webText(st?.webCode) : none ? LINK_TEXT.reachNone : undefined;
   const label = st?.notice ?? (link.quiet ? LINK_TEXT.quiet : LINK_TEXT.waiting);
   return (
     <Page
@@ -774,7 +775,7 @@ function LinkCompare({
     <Page
       s={s}
       title="Check the number"
-      keys={[...buttonKeys(focus, items), hint("esc", "no", ESC, 1)]}
+      keys={[...buttonKeys(focus, items, { choose: true }), hint("esc", "no", ESC, 1)]}
       need={count(line) + 1 + 3 + 1 + 1}
     >
       <Para>{line}</Para>
@@ -852,7 +853,10 @@ function LinkFailed({
     <Page
       s={s}
       title="Link this computer"
-      keys={[...buttonKeys(focus, items), hint("esc", "not now", ESC, 1)]}
+      keys={[
+        ...buttonKeys(focus, items, { choose: items.length > 1 }),
+        hint("esc", "not now", ESC, 1),
+      ]}
       need={count(text) + 3}
     >
       <Para tone="error">{text}</Para>

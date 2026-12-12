@@ -2,7 +2,18 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { webAddChallenge } from "@conveno/crypto";
+import {
+  createChain,
+  decodePairMessage,
+  encodePairMessage,
+  generateIdentity,
+  NewComputerPairing,
+  OldComputerPairing,
+  type PairMessage,
+  publicRecord,
+  webAddChallenge,
+  webApproveCode,
+} from "@conveno/crypto";
 import {
   type ApproverSetupStatusResponse,
   type DeviceId,
@@ -16,12 +27,13 @@ import {
   type Session,
 } from "@conveno/protocol";
 import { afterEach, describe, expect, it } from "vitest";
-import { softApprover } from "../../../crypto/src/test-webauthn.js";
+import { ORIGIN, RP_ID, softApprover } from "../../../crypto/src/test-webauthn.js";
 import type { NotifyInput } from "../notify.js";
 import { type RelayHost, RelayHub } from "./hub.js";
 import type { AccountCalls } from "./hub-account.js";
 import { sendPayload } from "./hub-envelopes.js";
 import { LINK_TEXT, type LinkTimes } from "./hub-pairing.js";
+import { publishAll } from "./hub-sessions.js";
 import { FakeRelay, testToken } from "./test-relay.js";
 
 async function until<T>(
@@ -81,6 +93,8 @@ interface Dev {
   clock: { t: number };
   /** Whether the app is connected, so no system notification is needed. */
   app: { open: boolean };
+  /** How often this computer asked the account service for a fresh token. */
+  renews: { n: number };
 }
 
 interface DevOptions {
@@ -96,6 +110,7 @@ function dev(relay: FakeRelay, o: DevOptions = {}): Dev {
   const notices: Dev["notices"] = [];
   const clock = { t: 0 };
   const app = { open: false };
+  const renews = { n: 0 };
   const account = fakeAccount();
   const host: RelayHost = {
     log: { path: "", error: () => {}, note: () => {} },
@@ -112,7 +127,11 @@ function dev(relay: FakeRelay, o: DevOptions = {}): Dev {
     now: () => new Date(Date.now() + clock.t),
     accessToken: async (_refresh, did) =>
       testToken({ sub: "u", plan: o.plan ?? "pro", exp: 4e9, did }),
-    renewToken: async () => null,
+    renewToken: async () => {
+      renews.n++;
+      return null;
+    },
+    approveOrigin: ORIGIN,
     connect: relay.connect,
     publishIntervalMs: 20,
     changeDebounceMs: 20,
@@ -125,7 +144,7 @@ function dev(relay: FakeRelay, o: DevOptions = {}): Dev {
     rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
   hub.start();
-  return { hub, id: hub.identity.deviceId, account, events, notified, notices, clock, app };
+  return { hub, id: hub.identity.deviceId, account, events, notified, notices, clock, app, renews };
 }
 
 const isMember = (d: Dev) => d.hub.chainState?.members.has(d.id) ?? false;
@@ -342,24 +361,44 @@ describe("saying no", () => {
     await requestFrom(A, B, "new");
   });
 
-  it("warns on the third refusal of the same new computer within a day", async () => {
+  it("mutes every new computer for an hour after three refusals, and warns on the third", async () => {
     const relay = new FakeRelay();
     const A = await firstComputer(relay);
-    const B = dev(relay);
-    const refuse = async () => {
-      A.clock.t += 3_600_001;
+    const refuse = async (B: Dev) => {
       await B.hub.linkStart();
-      const req = await until(
-        () => A.hub.requests().requests.find((r) => r.state === "new"),
-        "a new request",
-      );
-      const out = await A.hub.requestAnswer({ requestId: req.requestId, answer: "notme" });
-      A.hub.inbox.delete(req.requestId);
-      return out;
+      const req = await requestFrom(A, B, "new");
+      return A.hub.requestAnswer({ requestId: req.requestId, answer: "notme" });
     };
-    expect((await refuse()).error).not.toMatch(/sign out everywhere/);
-    expect((await refuse()).error).not.toMatch(/sign out everywhere/);
-    expect((await refuse()).error).toMatch(/sign out everywhere/);
+    const first = await refuse(dev(relay));
+    const second = await refuse(dev(relay));
+    expect(first.warning).toBeUndefined();
+    expect(second.warning).toBeUndefined();
+    const third = await refuse(dev(relay));
+    expect(third.warning).toBe(true);
+    expect(third.error).not.toMatch(/sign out/);
+    const late = dev(relay);
+    await late.hub.linkStart();
+    await settle();
+    expect(A.hub.requests().requests.some((r) => r.deviceId === late.id)).toBe(false);
+    expect(A.notified.filter((n) => n.key.startsWith("link:"))).toHaveLength(3);
+    A.clock.t += 3_600_001;
+    await late.hub.linkStart();
+    await requestFrom(A, late, "new");
+  });
+
+  it("counts refusals within the hour only", async () => {
+    const relay = new FakeRelay();
+    const A = await firstComputer(relay);
+    const refuse = async () => {
+      const B = dev(relay);
+      await B.hub.linkStart();
+      const req = await requestFrom(A, B, "new");
+      return A.hub.requestAnswer({ requestId: req.requestId, answer: "notme" });
+    };
+    await refuse();
+    await refuse();
+    A.clock.t += 3_600_001;
+    expect((await refuse()).warning).toBeUndefined();
   });
 });
 
@@ -499,6 +538,29 @@ describe("the plan", () => {
     await until(() => C.hub.deviceLimit, "the relay's refusal");
     const s = await C.hub.linkStart();
     expect(s).toMatchObject({ state: "failed", reason: "device_limit" });
+  });
+});
+
+describe("asking the account service about the plan", () => {
+  it("renews the token at most once a minute, however many computers ask", async () => {
+    const relay = new FakeRelay();
+    const A = await firstComputer(relay, { plan: "free" });
+    const B = dev(relay, { plan: "free" });
+    await link(A, B);
+    const before = A.renews.n;
+    for (let i = 0; i < 3; i++) {
+      const C = dev(relay, { plan: "pro" });
+      await C.hub.linkStart();
+      await requestFrom(A, C);
+    }
+    await settle();
+    expect(A.renews.n - before).toBe(1);
+    A.clock.t += 60_001;
+    const D = dev(relay, { plan: "pro" });
+    await D.hub.linkStart();
+    await requestFrom(A, D);
+    await settle();
+    expect(A.renews.n - before).toBe(2);
   });
 });
 
@@ -704,5 +766,276 @@ describe("linking from the web", () => {
     });
     sendPayload(C.hub, A.id, { type: "message", toSession: to, message });
     await until(() => C.notices.find((n) => n.event === "message.bounced"), "the bounce");
+  });
+
+  const heldOn = (d: Dev, id: DeviceId) =>
+    d.hub.devices().devices.find((x) => x.deviceId === id)?.held;
+  const sess = () => {
+    const at = new Date().toISOString();
+    return {
+      id: newSessionId(),
+      name: "api",
+      cli: "claude",
+      cwd: "/tmp",
+      status: "idle",
+      deliveryTier: "inbox",
+      spawned: false,
+      spawnDepth: 0,
+      startedAt: at,
+      lastSeenAt: at,
+    } as Session;
+  };
+
+  /** A, a passkey, and X linked from the web, held on A. */
+  async function webAdded(relay: FakeRelay) {
+    const A = await firstComputer(relay, { sessions: [sess()] });
+    const passkey = await withApprover(A);
+    const X = dev(relay);
+    await approveOnWeb(passkey, X);
+    await until(() => heldOn(A, X.id), "A holds X");
+    await until(() => X.hub.chainState?.members.has(A.id), "X holds the list");
+    return { A, X, passkey };
+  }
+
+  it("holds a computer that a held computer links, for the rest of the same hour", async () => {
+    const relay = new FakeRelay();
+    const { A, X } = await webAdded(relay);
+    const Y = dev(relay);
+    await link(X, Y);
+    await until(() => A.hub.devices().devices.some((d) => d.deviceId === Y.id), "A adopts Y");
+    expect(heldOn(A, Y.id)).toBe(true);
+    expect(A.notified.some((n) => n.key === `web:${Y.id}`)).toBe(true);
+    publishAll(A.hub);
+    await settle();
+    expect(Y.hub.remoteSessions()).toHaveLength(0);
+    A.clock.t += 3_600_001;
+    expect(heldOn(A, Y.id)).toBeUndefined();
+  });
+
+  it("keeps its own list when a held computer revokes a computer, and says so", async () => {
+    const relay = new FakeRelay();
+    const { A, X } = await webAdded(relay);
+    const B = dev(relay);
+    await link(A, B);
+    await until(() => X.hub.chainState?.members.has(B.id), "X sees B");
+    await X.hub.revoke({ device: B.id });
+    await until(() => A.hub.conflict, "A notices");
+    expect(A.hub.devices().conflict?.kind).toBe("not_prefix");
+    expect(A.hub.devices().devices.some((d) => d.deviceId === B.id)).toBe(true);
+  });
+
+  it("keeps its own list when a held computer removes a passkey", async () => {
+    const relay = new FakeRelay();
+    const { A, X, passkey } = await webAdded(relay);
+    await X.hub.webApproval({ action: "remove", approverId: passkey.approverId });
+    await until(() => A.hub.conflict, "A notices");
+    expect(A.hub.devices().approvers).toHaveLength(1);
+  });
+
+  it("takes a held computer's new name as it is", async () => {
+    const relay = new FakeRelay();
+    const { A, X } = await webAdded(relay);
+    await X.hub.rename({ name: "Phone" });
+    await until(
+      () => A.hub.devices().devices.find((d) => d.deviceId === X.id)?.name === "Phone",
+      "A shows the new name",
+    );
+    expect(A.hub.conflict).toBeUndefined();
+  });
+
+  it("ignores Keep it from the held computer, or from another held one", async () => {
+    const relay = new FakeRelay();
+    const A = await firstComputer(relay, { sessions: [sess()] });
+    const B = dev(relay);
+    await link(A, B);
+    const passkey = await withApprover(A);
+    const X = dev(relay);
+    await approveOnWeb(passkey, X);
+    await until(() => heldOn(B, X.id), "B holds X");
+    await until(() => X.hub.online.has(A.id), "X sees A");
+    const Y = dev(relay);
+    await link(X, Y);
+    await until(() => heldOn(A, Y.id), "A holds Y");
+    await until(() => Y.hub.online.has(A.id), "Y sees A");
+    sendPayload(X.hub, A.id, { type: "keep", deviceId: X.id });
+    sendPayload(Y.hub, A.id, { type: "keep", deviceId: X.id });
+    await settle();
+    expect(heldOn(A, X.id)).toBe(true);
+    expect(X.hub.remoteSessions()).toHaveLength(0);
+    B.hub.keep({ device: X.id });
+    await until(() => heldOn(A, X.id) === undefined, "a computer that is not held says Keep it");
+    await until(() => X.hub.remoteSessions().length >= 1, "X gets A's sessions");
+  });
+
+  it("binds a passkey to the hosted page, whatever page the account service names", async () => {
+    const relay = new FakeRelay();
+    const A = await firstComputer(relay);
+    A.account.calls.startApproverSetup = async () => ({
+      ticket: "t1",
+      url: "https://elsewhere.example/setup#t1",
+    });
+    const soft = softApprover(-7);
+    A.account.setup = { state: "ready", credential: soft.register("t1") };
+    await A.hub.webApproval({ action: "start" });
+    await until(
+      async () => (await A.hub.webApproval({ action: "status" })).state === "confirm",
+      "the passkey",
+    );
+    await A.hub.webApproval({ action: "add", ticket: "t1" });
+    const [a] = [...(A.hub.chainState?.approvers.values() ?? [])];
+    expect(a).toMatchObject({ rpId: RP_ID, origin: ORIGIN });
+  });
+
+  it("drops a passkey made for another page", async () => {
+    const relay = new FakeRelay();
+    const A = await firstComputer(relay);
+    const soft = softApprover(-7);
+    A.account.setup = {
+      state: "ready",
+      credential: soft.register("t1", {
+        origin: "https://elsewhere.example",
+        rpId: "elsewhere.example",
+      }),
+    };
+    await A.hub.webApproval({ action: "start" });
+    await settle();
+    expect((await A.hub.webApproval({ action: "status" })).state).toBe("off");
+  });
+
+  it("drops a passkey whose key is not the one it registered", async () => {
+    const relay = new FakeRelay();
+    const A = await firstComputer(relay);
+    const soft = softApprover(-7);
+    const other = softApprover(-7);
+    A.account.setup = {
+      state: "ready",
+      credential: { ...soft.register("t1"), publicKey: other.approver.publicKey },
+    };
+    await A.hub.webApproval({ action: "start" });
+    await settle();
+    expect((await A.hub.webApproval({ action: "status" })).state).toBe("off");
+  });
+
+  it("shows the code the approve page shows, from the challenge", async () => {
+    const relay = new FakeRelay();
+    const A = await firstComputer(relay);
+    await withApprover(A);
+    const C = dev(relay);
+    C.account.web = true;
+    const st = await C.hub.linkStart();
+    const body = (await until(
+      () => C.account.posted.find((b) => (b as { seq?: number } | undefined)?.seq !== undefined),
+      "the link request",
+    )) as Parameters<typeof webAddChallenge>[0];
+    const shown = await until(() => C.hub.linkStatus({ linkId: st.linkId }).webCode, "the code");
+    expect(shown).toBe(webApproveCode(webAddChallenge(body)));
+  });
+
+  it("shows no code when web approval is off", async () => {
+    const relay = new FakeRelay();
+    await firstComputer(relay);
+    const C = dev(relay);
+    const st = await C.hub.linkStart();
+    await settle();
+    expect(C.hub.linkStatus({ linkId: st.linkId }).webCode).toBeUndefined();
+  });
+});
+
+describe("who a record is from", () => {
+  const url = "wss://relay.test";
+  const rawLink = (relay: FakeRelay, id: ReturnType<typeof generateIdentity>) => {
+    const got: PairMessage[] = [];
+    const link = relay.connect({
+      url,
+      identity: id,
+      token: testToken({ sub: "u", plan: "pro", exp: 4e9, did: id.deviceId }),
+      events: {
+        ready: () => {},
+        down: () => {},
+        frame: (f) => {
+          if (f.t !== "pair") return;
+          try {
+            got.push(decodePairMessage(f.data));
+          } catch {}
+        },
+      },
+    });
+    link.start();
+    cleanup.push(() => link.stop());
+    const send = (m: PairMessage, to?: DeviceId) =>
+      link.send({
+        t: "pair",
+        v: 1,
+        fromDevice: id.deviceId,
+        ...(to ? { toDevice: to } : {}),
+        data: encodePairMessage(m),
+      });
+    return { got, send, link };
+  };
+
+  it("refuses a reveal whose record is another computer's than the one asking", async () => {
+    const relay = new FakeRelay();
+    const A = await firstComputer(relay);
+    const asker = generateIdentity(newDeviceId());
+    const claimed = generateIdentity(newDeviceId());
+    const raw = rawLink(relay, asker);
+    const flow = new NewComputerPairing(claimed, publicRecord(claimed, "desk"), "linux");
+    await until(() => relay.links.has(asker.deviceId), "the asker connected");
+    raw.send(flow.commit());
+    const req = await requestFrom(A, { id: asker.deviceId } as Dev, "new");
+    await A.hub.requestAnswer({ requestId: req.requestId, answer: "check" });
+    const offer = await until(() => raw.got.find((m) => m.type === "offer"), "the offer");
+    raw.send(flow.onOffer(offer), A.id);
+    await until(
+      () =>
+        A.hub.requests().requests.find((r) => r.requestId === req.requestId)?.state === "failed",
+      "the request failed",
+    );
+    expect(relay.members()).toEqual(new Set([A.id]));
+  });
+
+  it("refuses an offer whose record is another computer's than the one sending", async () => {
+    const relay = new FakeRelay();
+    const sender = generateIdentity(newDeviceId());
+    const claimed = generateIdentity(newDeviceId());
+    const raw = rawLink(relay, sender);
+    await until(() => relay.links.has(sender.deviceId), "the sender connected");
+    const chain = createChain(sender, publicRecord(sender, "desk"), Date.now());
+    raw.link.send({ t: "list", v: 1, chain });
+    await until(() => relay.list, "its list");
+    const B = dev(relay);
+    const st = await B.hub.linkStart();
+    const commit = await until(() => raw.got.find((m) => m.type === "commit"), "the commit");
+    const flow = new OldComputerPairing(claimed, publicRecord(claimed, "desk"));
+    flow.onCommit(commit);
+    raw.send(flow.offer(chain), B.id);
+    const s = await linkState(B, st, "failed");
+    expect(s.state).toBe("failed");
+  });
+});
+
+describe("a linked computer's name", () => {
+  it("is a signed entry that the other computers show", async () => {
+    const relay = new FakeRelay();
+    const A = await firstComputer(relay);
+    const B = dev(relay);
+    await link(A, B);
+    const out = await B.hub.rename({ name: "  Desk <2> " });
+    expect(out.name).toBe("Desk 2");
+    await until(
+      () => A.hub.devices().devices.find((d) => d.deviceId === B.id)?.name === "Desk 2",
+      "A shows the name",
+    );
+    expect(B.hub.deviceName()).toBe("Desk 2");
+    expect(B.hub.record().name).toBe("Desk 2");
+    expect((await B.hub.status()).device.name).toBe("Desk 2");
+  });
+
+  it("changes only locally while the computer is in no list", async () => {
+    const relay = new FakeRelay();
+    await firstComputer(relay);
+    const B = dev(relay);
+    expect((await B.hub.rename({ name: "Spare" })).name).toBe("Spare");
+    expect(B.hub.record().name).toBe("Spare");
   });
 });

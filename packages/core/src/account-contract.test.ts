@@ -4,6 +4,7 @@ import { join } from "node:path";
 import {
   type ACCOUNT_FIXTURE_FILES,
   AccountFixtureFile,
+  APPROVER_SETUP_TICKET_HEADER,
   type AccountFixtureCase as FixtureCase,
 } from "@conveno/protocol";
 import accountMe from "@conveno/protocol/fixtures/account-api/account-me.json" with {
@@ -363,7 +364,11 @@ const behaviour: Record<string, Behaviour> = {
     await signedIn();
     const c = byName("approver-setup", "unknown_ticket");
     await rejectsWith(
-      getApproverSetup(file, c.request.query?.ticket ?? "", io(serve(c).fetch)),
+      getApproverSetup(
+        file,
+        c.request.headers?.[APPROVER_SETUP_TICKET_HEADER] ?? "",
+        io(serve(c).fetch),
+      ),
       "server",
     );
   },
@@ -411,9 +416,13 @@ async function linkStatus(name: string) {
 async function setupStatus(name: string) {
   await signedIn();
   const c = byName("approver-setup", name);
-  expect(await getApproverSetup(file, c.request.query?.ticket ?? "", io(serve(c).fetch))).toEqual(
-    c.response.body,
-  );
+  expect(
+    await getApproverSetup(
+      file,
+      c.request.headers?.[APPROVER_SETUP_TICKET_HEADER] ?? "",
+      io(serve(c).fetch),
+    ),
+  ).toEqual(c.response.body);
 }
 
 /**

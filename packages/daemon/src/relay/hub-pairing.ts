@@ -9,6 +9,8 @@ import {
   NewComputerPairing,
   type PairMessage,
   verifyChain,
+  webAddChallenge,
+  webApproveCode,
 } from "@conveno/crypto";
 import {
   type DeviceId,
@@ -41,7 +43,7 @@ export interface LinkTimes {
   doneKeepMs: number;
   /** An old computer ignores a new computer it refused for this long. */
   muteMs: number;
-  /** A third refusal within this long raises a warning. */
+  /** Three refusals within this long mute every new computer, and raise a warning. */
   refusalWindowMs: number;
   /** How often the account service is asked about a web approval or a setup. */
   webPollMs: number;
@@ -57,7 +59,7 @@ export const LINK_TIMES: LinkTimes = {
   requestMs: 10_000,
   doneKeepMs: 60_000,
   muteMs: 3_600_000,
-  refusalWindowMs: 24 * 3_600_000,
+  refusalWindowMs: 3_600_000,
   webPollMs: 3_000,
   holdMs: 3_600_000,
 };
@@ -300,6 +302,8 @@ function onLinkMessage(hub: RelayHub, l: Linking, from: DeviceId, m: PairMessage
       }
       return;
     }
+    if (m.device.deviceId !== from)
+      throw new CryptoError("bad_pairing", "The offer is from another computer.");
     const reveal = l.flow.onOffer(m);
     l.peer = from;
     l.state = "confirm";
@@ -350,7 +354,12 @@ export function linkStatus(hub: RelayHub, q: IpcParams<"devices.linkStatus">): L
   if (peer && l.state !== "failed") out.peer = { deviceId: peer.deviceId, name: peer.name };
   if (l.state === "waiting") {
     if (hub.relayOnline !== undefined) out.online = hub.relayOnline;
-    if (l.web?.enabled) out.web = true;
+    if (l.web?.enabled) {
+      out.web = true;
+      if (l.web.request) {
+        out.webCode = webApproveCode(webAddChallenge({ ...l.web.request, device: hub.record() }));
+      }
+    }
     const notice = waitNotice(hub, l);
     if (notice) out.notice = notice;
   }
