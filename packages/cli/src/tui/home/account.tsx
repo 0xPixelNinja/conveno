@@ -2,7 +2,7 @@
 import { Box, Text } from "ink";
 import { useEffect, useState } from "react";
 import type { AppState, Store } from "../contract.js";
-import { Buttons, DialogConfirm, useDialog, useKeys } from "../kit/index.js";
+import { Buttons, DialogConfirm, useDialog, useKeys, wrapWords } from "../kit/index.js";
 import { useKit } from "../kit/util.js";
 import type { HomeDeps } from "./deps.js";
 import { useStoreState } from "./hooks.js";
@@ -189,7 +189,7 @@ export function AccountScreen({ store, deps, onBack }: AccountProps) {
       {note ? (
         <Box marginTop={1}>
           <Text wrap="wrap" color={note.ok ? k.c.ok : k.c.error}>
-            {note.text}
+            {wrapWords(note.text, room.width)}
           </Text>
         </Box>
       ) : phase === "signing-out" ? (

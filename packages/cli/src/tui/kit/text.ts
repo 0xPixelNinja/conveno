@@ -41,45 +41,93 @@ export function padCells(
 
 /**
  * Word-wrap to rows of at most `width` cells, breaking at spaces, with no space left at the start
- * of a row (Ink's own `wrap` keeps one when a word ends right at the edge). A word longer than the
- * row is left for Ink to break.
+ * of a row (Ink's own `wrap` keeps one when a word ends right at the edge). A last row of one or
+ * two short words takes words from the row above, unless that row ends a clause, so a sentence
+ * never ends on a lone word. A word
+ * longer than the row is broken like `wrapRows` does.
  */
-export function wrapWords(text: string, width: number): string {
-  return text
-    .split("\n")
-    .map((line) => {
-      const rows: string[] = [];
-      let row = "";
-      for (const [, gap = "", word = ""] of line.matchAll(/( *)([^ ]+)/g)) {
-        if (row && stringWidth(row + gap + word) > width) {
-          rows.push(row);
-          row = word;
-        } else row += gap + word;
+export const wrapWords = (text: string, width: number): string => wrapRows(text, width).join("\n");
+
+function wordRows(text: string, width: number): string[] {
+  return text.split("\n").flatMap((line) => {
+    const rows: string[] = [];
+    let row = "";
+    for (const [, gap = "", word = ""] of line.matchAll(/( *)([^ ]+)/g)) {
+      if (row && stringWidth(row + gap + word) > width) {
+        rows.push(row);
+        row = "";
       }
-      return [...rows, row].join("\n");
-    })
-    .join("\n");
+      if (!row && stringWidth(word) > width) {
+        const parts = breakWord(word, width);
+        rows.push(...parts.slice(0, -1));
+        row = parts.at(-1) ?? "";
+      } else row += (row || rows.length === 0 ? gap : "") + word;
+    }
+    rows.push(row);
+    balanceLast(rows, width);
+    return rows;
+  });
+}
+
+function balanceLast(rows: string[], width: number): void {
+  const n = rows.length;
+  if (n < 2) return;
+  const words = (r: string): string[] => r.split(" ").filter(Boolean);
+  for (;;) {
+    const last = rows[n - 1] ?? "";
+    const prev = rows[n - 2] ?? "";
+    if (words(last).length > 2 || stringWidth(last) >= Math.max(8, Math.floor(width / 2))) return;
+    const cut = prev.lastIndexOf(" ");
+    const rest = prev.slice(0, cut).trimEnd();
+    if (cut <= 0 || / {2}/.test(prev) || /[,;:.]$/.test(prev)) return;
+    if (words(rest).length < 3 && stringWidth(rest) < width / 2) return;
+    const moved = `${prev.slice(cut + 1)} ${last}`;
+    if (stringWidth(moved) > width) return;
+    rows[n - 2] = rest;
+    rows[n - 1] = moved;
+  }
+}
+
+/** Where a word too long for a row may break: just after a separator in a path, URL or command. */
+const BREAK_AFTER = /[\\/\-.?&=:,;]/;
+
+/**
+ * A word longer than a row, in rows: broken after a separator near the end of each row when that
+ * takes no more rows than breaking it anywhere.
+ */
+function breakWord(word: string, width: number): string[] {
+  const neat = breakAt(word, width, true);
+  return neat.length <= Math.ceil(stringWidth(word) / width) ? neat : breakAt(word, width, false);
+}
+
+function breakAt(word: string, width: number, neat: boolean): string[] {
+  const out: string[] = [];
+  let cur: string[] = [];
+  let used = 0;
+  for (const { segment } of graphemes.segment(word)) {
+    const sw = stringWidth(segment);
+    if (cur.length > 0 && used + sw > width) {
+      let at = cur.length;
+      for (let i = cur.length - 1; neat && i >= Math.ceil(cur.length / 2); i--) {
+        if (BREAK_AFTER.test(cur[i] ?? "")) {
+          at = i + 1;
+          break;
+        }
+      }
+      out.push(cur.slice(0, at).join(""));
+      cur = cur.slice(at);
+      used = stringWidth(cur.join(""));
+    }
+    cur.push(segment);
+    used += sw;
+  }
+  return [...out, cur.join("")];
 }
 
 /**
  * The rows `text` takes in `width` cells: word-wrapped like `wrapWords`, and a word longer than a
- * row (a URL, a path, a command) broken across rows instead of cut. Nothing is ever left out, so
- * the number of rows is exact for layout.
+ * row (a URL, a path, a command) broken across rows instead of cut, after a separator such as `\`
+ * or `/` when there is one. Nothing is ever left out, so the number of rows is exact for layout.
  */
-export function wrapRows(text: string, width: number): string[] {
-  const w = Math.max(1, width);
-  return wrapWords(text, w)
-    .split("\n")
-    .flatMap((row) => {
-      if (stringWidth(row) <= w) return [row];
-      const out: string[] = [];
-      let cur = "";
-      for (const { segment } of graphemes.segment(row)) {
-        if (cur && stringWidth(cur + segment) > w) {
-          out.push(cur);
-          cur = segment === " " ? "" : segment;
-        } else cur += segment;
-      }
-      return cur ? [...out, cur] : out;
-    });
-}
+export const wrapRows = (text: string, width: number): string[] =>
+  wordRows(text, Math.max(1, width));

@@ -4,7 +4,7 @@
  */
 import { Box, Text } from "ink";
 import { useEffect, useRef, useState } from "react";
-import { type StepRow, Steps, useKeys } from "../kit/index.js";
+import { type StepRow, Steps, useKeys, wrapWords } from "../kit/index.js";
 import { useKit } from "../kit/util.js";
 import type { HomeDeps } from "./deps.js";
 import { Keys, Lede, useRoom } from "./parts.js";
@@ -88,14 +88,14 @@ export function UninstallScreen({ deps, beforeRun, onFinish }: UninstallProps) {
       {phase === "failed" ? (
         <Box marginTop={1}>
           <Text wrap="wrap" color={k.c.error}>
-            {failure}
+            {wrapWords(failure ?? "", room.width)}
           </Text>
         </Box>
       ) : null}
       {phase === "done" ? (
         <Box marginTop={1}>
           <Text wrap="wrap" {...k.ink}>
-            {GOODBYE}
+            {wrapWords(GOODBYE, room.width)}
           </Text>
         </Box>
       ) : null}

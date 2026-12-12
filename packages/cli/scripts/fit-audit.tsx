@@ -7,14 +7,16 @@
  *   pnpm --filter @conveno/cli fit-audit -- --out DIR       also write each frame to DIR/*.txt
  *   pnpm --filter @conveno/cli fit-audit -- --only signin   cases whose id starts with that
  *   pnpm --filter @conveno/cli fit-audit -- --size 80x25    one size
- *   pnpm --filter @conveno/cli fit-audit -- --strict        exit 1 if a frame at 120x30, 80x25 or
- *                                                           80x24 has an issue (the smaller sizes
- *                                                           are reported but do not fail)
+ *   pnpm --filter @conveno/cli fit-audit -- --strict        exit 1 if a frame at 120x30, 100x30,
+ *                                                           80x25 or 80x24 has an issue (the
+ *                                                           smaller sizes are reported but do not
+ *                                                           fail)
  *
  * Sizes: 120x30 (Windows Terminal), 80x25 (the classic Windows console), 80x24, 160x40, 100x30, 60x20
  * and 40x15 (the smallest the app draws for). A case lists the strings that must show whole
  * (URLs, codes, commands, paths, reasons): the check joins wrapped rows, so wrapping is fine and
- * cutting is not.
+ * cutting is not. It also reports a sentence that wraps onto one or two short words ("orphan") and
+ * a path or URL broken between two letters ("split").
  */
 
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -46,7 +48,7 @@ const only = value("--only");
 const ascii = argv.includes("--ascii");
 const strict = argv.includes("--strict");
 // The sizes people really start with. --strict fails only on these.
-const DEFAULT_SIZES = new Set(["120x30", "80x25", "80x24"]);
+const DEFAULT_SIZES = new Set(["120x30", "100x30", "80x25", "80x24"]);
 const SIZES: [number, number][] = value("--size")
   ? [value("--size")?.split("x").map(Number) as [number, number]]
   : [
@@ -89,6 +91,11 @@ const ALLOW: AllowRule[] = [
       /^│ [› ] \S {1,2}\S/.test(row) &&
       (row.match(/waiting for p[a-z]*…/)?.[0] ?? "waiting for permission…") ===
         "waiting for permission…",
+  },
+  {
+    why: "a session table row beside a dialog's bottom edge: the full value is in peek",
+    screens: /^(?!onboarding)/,
+    row: (row) => /╰─+╯ [^│]*…/.test(row),
   },
   {
     why: "Activity rows on home: the full text is in the entry itself (a)",
@@ -627,6 +634,12 @@ const cases: Case[] = [
     keys: ["f", "WAIT"],
     must: ["C:\\Users\\Alexandra.Whitfield\\.codex\\config.toml"],
   },
+  {
+    id: "fix-done",
+    state: team(5),
+    actions: { applyFix: async () => undefined },
+    keys: ["f", "WAIT"],
+  },
   { id: "downloads", state: helperTeam(), keys: [...menu("helper settings"), DOWN, DOWN, "\r"] },
   { id: "models", state: helperTeam(), keys: [...menu("helper settings"), DOWN, "\r"] },
   { id: "workers", state: helperTeam(), keys: [...menu("helper settings"), "\r"] },
@@ -645,6 +658,7 @@ const cases: Case[] = [
     must: ["Waits until you answer"],
   },
   { id: "uninstall", state: team(5), keys: menu("uninstall") },
+  { id: "uninstall-done", state: team(5), keys: [...menu("uninstall"), "y", "WAIT"] },
   {
     id: "update-dialog",
     state: { ...team(5), update: { current: "0.2.1", latest: "0.2.2" } },
@@ -691,6 +705,7 @@ const cases: Case[] = [
     must: ["https://api.conveno.dev", "ECONNREFUSED"],
   },
   { id: "account-free", node: screen("account", free) },
+  { id: "signout", node: screen("account", linked), keys: ["\x1b[C", "\r"] },
   { id: "account-trial", node: screen("account", alone) },
   { id: "account-pro", node: screen("account", linked) },
   // Other computers
@@ -711,7 +726,55 @@ const cases: Case[] = [
     keys: ["a"],
     must: ["1234", "5678"],
   },
+  {
+    id: "add-typing",
+    node: screen("computers", linked, { pair: async () => words }),
+    keys: ["a", "WAIT", ..."1234 56"],
+  },
+  {
+    id: "add-done",
+    node: screen("computers", linked, {
+      pair: async () => words,
+      confirmPair: async () => undefined,
+      pairStatus: async () => ({ state: "done" }),
+    }),
+    keys: ["a", "WAIT", ..."1234 5678", "\r", "WAIT", "WAIT", "WAIT", "WAIT", "WAIT"],
+  },
+  {
+    id: "add-stopped",
+    node: screen("computers", linked, {
+      pair: async () => words,
+      cancelPair: async () => "stopped" as const,
+    }),
+    keys: ["a", "WAIT", "\x1b", "WAIT"],
+  },
+  {
+    id: "add-expired",
+    node: screen("computers", linked, {
+      pair: async () => ({ ...words, expiresAt: "2000-01-01T00:00:00Z" }),
+    }),
+    keys: ["a", "WAIT", "WAIT"],
+  },
+  {
+    id: "add-wrong",
+    node: screen("computers", linked, {
+      pair: async () => words,
+      confirmPair: async () => {
+        throw new Error("That is not the code the other computer shows.");
+      },
+    }),
+    keys: ["a", "WAIT", ..."1111", "\r", "WAIT"],
+  },
+  { id: "join-wait", node: screen("computers", alone, { pair: neverDone }), keys: ["j"] },
   { id: "join-code", node: screen("computers", alone, { pair: async () => words }), keys: ["j"] },
+  {
+    id: "join-stopped",
+    node: screen("computers", alone, {
+      pair: async () => words,
+      cancelPair: async () => "stopped" as const,
+    }),
+    keys: ["j", "WAIT", "\x1b", "WAIT"],
+  },
   {
     id: "join-wrong",
     node: screen("computers", alone, {
@@ -766,7 +829,7 @@ async function draw(
   await turns();
   const frame = stripVTControlCharacters(r.lastFrame() ?? "");
   r.unmount();
-  const issues = checkFrame(frame, { columns, rows, must }).filter(
+  const issues = checkFrame(frame, { columns, rows, must, wraps: true }).filter(
     (i) =>
       i.kind !== "ellipsis" ||
       !ALLOW.some((a) => {

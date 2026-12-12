@@ -1,14 +1,15 @@
 /**
  * Checks a drawn frame (colour codes stripped) for the ways text goes wrong in a small window:
  * a row wider than the window, more rows than the window, a box border broken by text running
- * through it, text cut with an ellipsis, and strings that must show whole but don't. Used by the
+ * through it, text cut with an ellipsis, strings that must show whole but don't, a sentence that
+ * wraps onto a row of one or two short words, and a path or URL broken in the middle of a name. Used by the
  * tests and by `scripts/fit-audit.tsx`. Not exported from the kit.
  */
 
 import stringWidth from "string-width";
 
 export interface FrameIssue {
-  kind: "overflow" | "rows" | "border" | "ellipsis" | "missing";
+  kind: "overflow" | "rows" | "border" | "ellipsis" | "missing" | "orphan" | "split";
   detail: string;
 }
 
@@ -84,9 +85,69 @@ export function showsWhole(frame: string, text: string): boolean {
   });
 }
 
+const BORDERS = new Set(["│", "╭", "╮", "╰", "╯", "├", "┤"]);
+
+/** The stretches of a row between box borders, by the cells they start and end at. */
+function stretches(row: string[]): Map<string, string> {
+  const out = new Map<string, string>();
+  let start = 0;
+  for (let i = 0; i <= row.length; i++) {
+    const ch = row[i];
+    if (ch === undefined || BORDERS.has(ch)) {
+      if (i > start) out.set(`${start}:${i}`, row.slice(start, i).join(""));
+      start = i + 1;
+    }
+  }
+  return out;
+}
+
+const lead = (s: string): number => s.length - s.trimStart().length;
+const trail = (s: string): number => s.length - s.trimEnd().length;
+
+/**
+ * Rows where wrapped text reads badly: a sentence whose last one or two short words sit alone on
+ * the next row ("orphan"), and a long path or URL broken between two letters rather than after a
+ * separator ("split"). A row counts as wrapped when the next row's first word would not have fit
+ * in the space left at its end.
+ */
+export function wrapIssues(lines: string[]): FrameIssue[] {
+  const issues: FrameIssue[] = [];
+  const grid = lines.map(cells);
+  for (let r = 0; r + 1 < grid.length; r++) {
+    const above = stretches(grid[r] ?? []);
+    const below = stretches(grid[r + 2] ?? []);
+    for (const [at, t2] of stretches(grid[r + 1] ?? [])) {
+      const t1 = above.get(at);
+      if (t1 === undefined) continue;
+      const c1 = t1.trim();
+      const c2 = t2.trim();
+      if (!c1 || !c2 || /─/.test(c1 + c2) || lead(t1) !== lead(t2)) continue;
+      const w2 = c2.split(/\s+/);
+      if (trail(t1) > (w2[0]?.length ?? 0) + 3) continue;
+      const last = c1.split(/\s+/).at(-1) ?? "";
+      if (last.length >= 16 && /[\\/:.]/.test(last) && trail(t1) <= 3) {
+        if (/[A-Za-z0-9]$/.test(c1) && /^[A-Za-z0-9]/.test(c2)) {
+          issues.push({
+            kind: "split",
+            detail: `row ${r + 2}: ${c1.slice(-24)} | ${c2.slice(0, 24)}`,
+          });
+        }
+        continue;
+      }
+      if (/[.:?!)\]…]$/.test(c1) || /…/.test(c2) || w2.length > 2 || c2.length > 20) continue;
+      if (c1.split(/\s+/).length < 3 || /^[›✓✗●○◉•·\-[(]/.test(c2) || / {2}/.test(c1.trim()))
+        continue;
+      const next = below.get(at) ?? "";
+      if (next.trim() && lead(next) === lead(t2)) continue;
+      issues.push({ kind: "orphan", detail: `row ${r + 2}: ${c1.slice(-24)} | ${c2}` });
+    }
+  }
+  return issues;
+}
+
 export function checkFrame(
   frame: string,
-  opts: { columns: number; rows: number; must?: string[] },
+  opts: { columns: number; rows: number; must?: string[]; wraps?: boolean },
 ): FrameIssue[] {
   const issues: FrameIssue[] = [];
   const lines = frame.split("\n");
@@ -130,6 +191,7 @@ export function checkFrame(
       issues.push({ kind: "ellipsis", detail: `row ${i + 1}: ${l.trim()}` });
     }
   });
+  if (opts.wraps) issues.push(...wrapIssues(lines));
   for (const m of opts.must ?? []) {
     if (!showsWhole(frame, m)) issues.push({ kind: "missing", detail: m });
   }

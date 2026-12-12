@@ -1489,10 +1489,10 @@ describe("layout", () => {
         for (const l of lines) expect(cellWidth(l)).toBeLessThanOrEqual(size.columns);
         // The key bar is the last row, centred.
         expect(lines.at(-1)).toMatch(/\S/);
-        // One card, min(64, columns - 4) wide, centred across the window.
+        // One card, min(72, columns - 4) wide, centred across the window.
         const top = lines.findIndex((l) => l.includes("╭"));
         expect(top).toBeGreaterThanOrEqual(0);
-        const width = Math.min(scene.state.showDetails ? 110 : 64, size.columns - 4);
+        const width = Math.min(scene.state.showDetails ? 110 : 72, size.columns - 4);
         const left = (lines[top] ?? "").indexOf("╭");
         expect(Math.abs(left - (size.columns - width) / 2)).toBeLessThanOrEqual(1);
         expect(cellWidth((lines[top] ?? "").trim())).toBe(width);

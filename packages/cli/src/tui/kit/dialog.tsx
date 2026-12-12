@@ -54,7 +54,7 @@ export type DialogSize = "small" | "medium" | "large";
 /** Widest a dialog of each size gets (never more than the window less 2). */
 const DIALOG_WIDTH: Readonly<Record<DialogSize, number>> = {
   small: 48,
-  medium: 64,
+  medium: 72,
   large: 110,
 };
 
@@ -166,10 +166,10 @@ export function dialogBox(
   const full = !atLeast(breakpointOf(columns), "medium");
   if (full) return { top: 0, left: 0, width: columns, maxHeight: rows, full };
   // The page's boxes span the window less a column each side. A dialog a few cells short of that
-  // would sit one or two columns off their edge, so it takes the whole span instead.
+  // would leave a sliver of the page beside it, so it takes the whole span instead.
   const span = columns - 2;
   const wanted = Math.min(DIALOG_WIDTH[size], span);
-  const width = span - wanted <= 4 ? span : wanted;
+  const width = span - wanted <= 8 ? span : wanted;
   // A large dialog holds a screen's worth (Your tools, Other computers): it starts higher, so a
   // 24-row window has room for its whole list.
   const top = Math.max(1, Math.floor(rows / (size === "large" ? 8 : 4)));
@@ -594,6 +594,8 @@ export function DialogConfirm({
 }
 
 export interface DialogPromptProps {
+  /** Drawn first, over the detail and the box. */
+  head?: ReactNode;
   /** A quiet line over the box. */
   detail?: string;
   placeholder?: string;
@@ -622,6 +624,7 @@ export interface DialogPromptProps {
  * the shell not to quit then). While a submit runs it cannot be cancelled, and Ctrl+C quits.
  */
 export function DialogPrompt({
+  head,
   detail,
   placeholder,
   initial = "",
@@ -717,6 +720,7 @@ export function DialogPrompt({
 
   return (
     <Box flexDirection="column" width={room.width}>
+      {head}
       {detail ? (
         <Text wrap="wrap" {...k.quiet}>
           {wrapWords(detail, room.width)}
