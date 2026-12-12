@@ -1448,13 +1448,11 @@ describe("conversations and permission prompts", () => {
 
 describe("quiet wake and the quiet relay", () => {
   const CONV = "ec33ebf9-0cba-4100-8142-c61503f6c5aa";
-  const TOKEN = "a".repeat(64);
   const keys = [
     "XDG_DATA_HOME",
     "LOCALAPPDATA",
     "HOME",
     "USERPROFILE",
-    "ANTIGRAVITY_SERVER_CSRF_TOKEN",
     "AGY_ENABLE_SHARED_SERVER",
   ] as const;
   const saved = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
@@ -1507,8 +1505,7 @@ describe("quiet wake and the quiet relay", () => {
     );
   };
 
-  it("hands a window started with a token to the daemon instead of asking for the relay", async () => {
-    process.env.ANTIGRAVITY_SERVER_CSRF_TOKEN = TOKEN;
+  it("hands the window to the daemon, which holds its token, instead of asking for the relay", async () => {
     commandLines.set(8100, "/opt/agy/agy");
     const { client, host } = make();
     const out = await agy.hook("Stop", stopOf(), { client, hostPid: 8100 });
@@ -1517,14 +1514,12 @@ describe("quiet wake and the quiet relay", () => {
       cli: "antigravity",
       nativeId: CONV,
       exe: "/opt/agy/agy",
-      env: expect.objectContaining({ ANTIGRAVITY_CSRF_TOKEN: TOKEN }),
+      env: { ANTIGRAVITY_APP_DATA_DIR: join(home, ".gemini", "antigravity-cli") },
       hostPid: 8100,
     });
-    expect(host.mock.calls[0]?.[0].env).not.toHaveProperty("ANTIGRAVITY_LS_ADDRESS");
   });
 
   it("asks for the relay on the next turn end when that wake did not take", async () => {
-    process.env.ANTIGRAVITY_SERVER_CSRF_TOKEN = TOKEN;
     commandLines.set(8100, "/opt/agy/agy");
     const { client, host } = make();
     await agy.hook("Stop", stopOf(), { client, hostPid: 8100 });
@@ -1533,20 +1528,11 @@ describe("quiet wake and the quiet relay", () => {
     expect(host).toHaveBeenCalledTimes(1);
   });
 
-  it("asks for the relay at once when the daemon cannot host the wake", async () => {
-    process.env.ANTIGRAVITY_SERVER_CSRF_TOKEN = TOKEN;
+  it("asks for the relay at once when the daemon has no token for the window", async () => {
     commandLines.set(8100, "/opt/agy/agy");
     const { client } = make(() => ({ hosted: false }));
     const out = await agy.hook("Stop", stopOf(), { client, hostPid: 8100 });
     expect(JSON.parse(out.stdout).reason).toBe(START_RELAY_TEXT);
-  });
-
-  it("asks for the relay in a window that has no token", async () => {
-    commandLines.set(8100, "/opt/agy/agy");
-    const { client, host } = make();
-    const out = await agy.hook("Stop", stopOf(), { client, hostPid: 8100 });
-    expect(JSON.parse(out.stdout).reason).toBe(START_RELAY_TEXT);
-    expect(host).not.toHaveBeenCalled();
   });
 
   it("wakes a window attached to agy's shared server with the address and token it published", async () => {
@@ -1582,7 +1568,6 @@ describe("quiet wake and the quiet relay", () => {
   });
 
   it("never tells a turn the daemon woke quietly to run the relay", async () => {
-    process.env.ANTIGRAVITY_SERVER_CSRF_TOKEN = TOKEN;
     commandLines.set(8100, "/opt/agy/agy");
     await apply(await agy.plan(env()));
     const rule = await read(rulesPath());

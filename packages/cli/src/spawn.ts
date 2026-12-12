@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import {
   cleanModelName,
+  type GiveToken,
   parseWorkerAccess,
   realSpawnDeps,
   runLaunchFile,
@@ -232,6 +233,23 @@ export async function runSpawn(ctx: Ctx, argv: string[]): Promise<number> {
   }
 }
 
+/**
+ * Hands the window's token to the daemon over the same-user socket, and keeps the connection open
+ * while the CLI runs: the daemon forgets the token when it closes.
+ */
+const giveToken =
+  (ctx: Ctx): GiveToken =>
+  async (hostPid, token) => {
+    const c = await ctx.connect(connectOpts(ctx, false));
+    try {
+      await c["wake.token"]({ hostPid, token });
+    } catch (e) {
+      await c.close().catch(() => undefined);
+      throw e;
+    }
+    return () => c.close();
+  };
+
 /** `conveno spawn-run <launch file>`: what a spawned terminal runs. Not for people. */
 export async function runSpawnRun(ctx: Ctx, argv: string[]): Promise<number> {
   const [file] = argv;
@@ -245,7 +263,7 @@ export async function runSpawnRun(ctx: Ctx, argv: string[]): Promise<number> {
     });
   }
   try {
-    return await runLaunchFile(file);
+    return await runLaunchFile(file, giveToken(ctx));
   } catch (e) {
     return fail(ctx, {
       what: "Could not read the launch file",

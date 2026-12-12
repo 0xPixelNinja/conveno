@@ -77,10 +77,9 @@ describe("turn.end", () => {
     expect(r.remaining).toBe(1);
   });
 
-  it("never wakes a session with its own messages or record-only ones", async () => {
+  it("never wakes a session with record-only messages", async () => {
     const a = (await register(c, { name: "a" })).session;
     const b = (await register(c, { name: "b" })).session;
-    await send(a.id, "a", "note to self");
     await c.call("message.send", {
       sessionId: b.id,
       to: "a",
@@ -91,7 +90,7 @@ describe("turn.end", () => {
     await c.call("turn.end", { sessionId: a.id });
     const r = await c.call("turn.end", { sessionId: a.id });
     expect(r.messages).toEqual([]);
-    expect(r.remaining).toBe(2);
+    expect(r.remaining).toBe(1);
   });
 
   it("stops at the rate limit, keeps the messages, and recovers when the window passes", async () => {

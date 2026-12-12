@@ -869,14 +869,6 @@ const relayEnded = askedMarker("agy-relay-ended");
 /** The quiet wake was handed to the daemon once for this conversation, window and daemon. */
 const quietTried = askedMarker("agy-quiet-tried");
 
-/**
- * The variable Conveno sets on an agy window it starts (`conveno spawn --window`): agy takes it as
- * its language server's CSRF token (agy 1.5.28+, binary strings; spanreed#140). agy's hooks inherit
- * it, so the `Stop` hook can hand it to the daemon, which then wakes the window with
- * `agentapi send-message` and no step in the chat.
- */
-export const SERVER_TOKEN_ENV = "ANTIGRAVITY_SERVER_CSRF_TOKEN";
-
 /** What `agy server` publishes (`<home>/.gemini/antigravity-cli/daemon/cli-server.json`, agy 1.5.29). */
 interface SharedServer {
   pid: number;
@@ -912,7 +904,7 @@ async function sharedServer(): Promise<SharedServer | undefined> {
   }
 }
 
-/** A CSRF token as agy makes them, or as `conveno spawn-run` does: no spaces, bounded. */
+/** A CSRF token as agy makes them: no spaces, bounded. */
 const TOKEN = /^[A-Za-z0-9._~+/=-]{16,256}$/;
 
 /**
@@ -945,11 +937,12 @@ function agyExe(command: string | null): string | undefined {
 }
 
 /**
- * How Conveno can wake this window without the relay step: the window's address or token, and
- * agy. A window attached to agy's shared server (`AGY_ENABLE_SHARED_SERVER=1 agy --server`) is
- * reached through the server, with the address and token it publishes. A window started with
- * `ANTIGRAVITY_SERVER_CSRF_TOKEN` (every agy window `conveno spawn` opens) gives its token; the
- * daemon finds the port. Undefined for any other window: it gets the relay.
+ * How Conveno can wake this window without the relay step: agy, and the window's address and
+ * token when the hook can find them. A window attached to agy's shared server
+ * (`AGY_ENABLE_SHARED_SERVER=1 agy --server`) is reached through the server, with the address and
+ * token it publishes. For any other window the daemon uses the token `conveno spawn-run` gave it
+ * for this agy process (`wake.token`) and reads the port from agy's log; with none, it does not take the window,
+ * which then gets the relay.
  */
 async function quietRoute(
   command: string | null,
@@ -972,12 +965,8 @@ async function quietRoute(
       },
     };
   }
-  const token = process.env[SERVER_TOKEN_ENV];
-  if (token === undefined || !TOKEN.test(token)) return undefined;
   const exe = agyExe(command);
-  return exe === undefined
-    ? undefined
-    : { exe, env: { ...appData, ANTIGRAVITY_CSRF_TOKEN: token } };
+  return exe === undefined ? undefined : { exe, env: appData };
 }
 
 /** Hands the window to the daemon's wake host (`wake.host`). False when it cannot take it. */

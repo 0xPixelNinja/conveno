@@ -167,6 +167,12 @@ function deliverFrom(
     }
     return sendToRemote(daemon, make(p.to), remote, sender.hops);
   }
+  if (target.id === sender.id) {
+    throw new ConvenoError(
+      RpcErrorCode.InvalidParams,
+      "A session cannot send a message to itself.",
+    );
+  }
   const targetRow = rows.find((r) => r.id === target.id) as SessionRow;
   if (daemon.store.unreadCount(targetRow.id) >= MAX_UNREAD_PER_SESSION) {
     throw new ConvenoError(

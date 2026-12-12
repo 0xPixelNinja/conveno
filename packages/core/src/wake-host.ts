@@ -13,6 +13,11 @@ export interface HostedWakeRequest {
   env: Readonly<Record<string, string>>;
   /** The window's process: the wake ends when it exits. */
   hostPid?: number;
+  /**
+   * The token the program that started the window gave its CLI (`wake.token`), when it handed one
+   * over for `hostPid`. A secret like `env`.
+   */
+  token?: string;
 }
 
 /** How a hosted wake reaches the daemon it runs in. */
@@ -37,5 +42,6 @@ export interface DaemonWakeHost {
    * The daemon runs no other program for a window: any client of it can send `wake.host`.
    */
   exeNames: readonly string[];
-  start(req: HostedWakeRequest, io: HostedWakeIo): HostedWake;
+  /** Undefined when the request cannot reach the window (no token). */
+  start(req: HostedWakeRequest, io: HostedWakeIo): HostedWake | undefined;
 }

@@ -1,3 +1,6 @@
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { connect } from "@conveno/client";
 import type { ConvenoClient, HostedWakeRequest } from "@conveno/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -551,47 +554,48 @@ describe("serveRelay", () => {
     }
   });
 
-  it("finds the address of a window handed over with only its token, on agy's own ports", async () => {
-    const tried: string[] = [];
-    const run = vi.fn<SendRun>(async (_f, args, _t, env) => {
-      tried.push(`${args[1]} ${env?.ANTIGRAVITY_LS_ADDRESS}`);
-      return env?.ANTIGRAVITY_LS_ADDRESS === "127.0.0.1:6002"
-        ? ok("{}")
-        : { result: "failed", stdout: "connection refused" };
-    });
-    const ports = vi.fn(async () => [6001, 6002]);
-    let addressSeen: string | undefined;
-    const runWaker: RunWaker = async (o) => {
-      await o.inject("hi", [], {} as never);
-      return "aborted";
-    };
-    const sessions = () => [{ id: "01JABCDEFGHJKMNPQRSTVWXYZ0", status: "idle", nativeId: CONV }];
-    const end = await serveRelay(
-      win({ env: { ANTIGRAVITY_CSRF_TOKEN: "t" }, agyPid: 77 }),
-      deps({
-        run: async (f, args, t, env) => {
-          if (args[1] === "send-message") addressSeen = env?.ANTIGRAVITY_LS_ADDRESS;
-          return run(f, args, t, env);
-        },
-        ports,
-        runWaker,
-        connect: async () => fakeClient(sessions),
-      }),
-    );
-    expect(end).toBe("stopped");
-    expect(ports).toHaveBeenCalledWith(77, "win32");
-    expect(tried[0]).toBe("get-conversation-metadata 127.0.0.1:6001");
-    expect(addressSeen).toBe("127.0.0.1:6002");
-  });
-
-  it("ends when no port of agy answers to the token", async () => {
-    const run = vi.fn<SendRun>(async () => ({ result: "failed", stdout: "403" }));
-    const end = await serveRelay(
-      win({ env: { ANTIGRAVITY_CSRF_TOKEN: "t" }, agyPid: 77 }),
-      deps({ run, ports: async () => [6001], connect: async () => expect.unreachable() }),
-    );
-    expect(end).toBe("no_address");
-    expect(run.mock.calls.every((call) => call[1][1] === "get-conversation-metadata")).toBe(true);
+  it("finds the window's address in agy's log and never sends to its TLS port", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "agy-log-"));
+    try {
+      await mkdir(join(dir, "log"));
+      const head = (pid: number, tls: number, http: number) =>
+        [
+          `I1212 04:39:42.197344     114 server.go:3345] Starting language server process with pid ${pid}`,
+          `I1212 04:39:42.209541     114 server.go:1565] Language server listening on random port at ${tls} for HTTPS (gRPC)`,
+          `I1212 04:39:42.209918     114 server.go:1573] Language server listening on random port at ${http} for HTTP`,
+          "",
+        ].join("\r\n");
+      await writeFile(join(dir, "log", "cli-20261212_043942.log"), head(77, 6001, 6002));
+      await writeFile(join(dir, "log", "cli-20261212_044500.log"), head(78, 7001, 7002));
+      const tried: string[] = [];
+      const run = vi.fn<SendRun>(async (_f, _args, _t, env) => {
+        tried.push(env?.ANTIGRAVITY_LS_ADDRESS ?? "");
+        return ok("{}");
+      });
+      const runWaker: RunWaker = async (o) => {
+        await o.inject("hi", [], {} as never);
+        return "aborted";
+      };
+      const sessions = () => [{ id: "01JABCDEFGHJKMNPQRSTVWXYZ0", status: "idle", nativeId: CONV }];
+      const end = await serveRelay(
+        win({ env: { ANTIGRAVITY_CSRF_TOKEN: "t" }, agyPid: 77, appDataDir: dir }),
+        deps({
+          run,
+          runWaker,
+          watch: async () => undefined,
+          connect: async () => fakeClient(sessions),
+        }),
+      );
+      expect(end).toBe("stopped");
+      expect(new Set(tried)).toEqual(new Set(["127.0.0.1:6002"]));
+      const none = await serveRelay(
+        win({ env: { ANTIGRAVITY_CSRF_TOKEN: "t" }, agyPid: 79, appDataDir: dir }),
+        deps({ run, connect: async () => expect.unreachable() }),
+      );
+      expect(none).toBe("no_address");
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 
   it("ends without a send when agy does not know its conversation", async () => {
@@ -627,34 +631,61 @@ describe("serveRelay", () => {
     expect(tries).toBe(3);
   });
 
-  it("follows its window to the new conversation after /clear, with the same relay", async () => {
+  it("a wake after /clear goes to the new conversation", async () => {
     const NEXT = "0b9c5f3e-1d2a-4c3b-9e8f-7a6b5c4d3e2f";
     const SID = "01JABCDEFGHJKMNPQRSTVWXYZ0";
-    let native = CONV;
-    const served: string[] = [];
-    const stop = new AbortController();
+    const relay = async (w: RelayWindow) => {
+      let native = CONV;
+      const served: string[] = [];
+      const stop = new AbortController();
+      const runWaker: RunWaker = async (o) => {
+        served.push(o.nativeId as string);
+        if (served.length === 1) {
+          // /clear: the window's session moves to a new conversation, so this one is superseded.
+          native = NEXT;
+          return "superseded";
+        }
+        stop.abort();
+        return "aborted";
+      };
+      const end = await serveRelay(
+        w,
+        deps({
+          connect: async () =>
+            fakeClient(() => [{ id: SID, status: "idle", nativeId: native, hostPid: 777 }]),
+          runWaker,
+          signal: stop.signal,
+          pollMs: 1,
+        }),
+      );
+      return { served, end };
+    };
+    // Handed over by the hook, with no conversation in its variables: it follows the window.
+    expect(await relay(win({ agyPid: 777 }))).toEqual({ served: [CONV, NEXT], end: "stopped" });
+    // Handed over from the agent's shell, whose variables name the old conversation: agy would run
+    // the turn there, so it ends and the new conversation is asked for the relay.
+    const fromShell = win({ agyPid: 777 });
+    fromShell.env = { ...fromShell.env, ANTIGRAVITY_CONVERSATION_ID: CONV };
+    expect(await relay(fromShell)).toEqual({ served: [CONV], end: "superseded" });
+  });
+
+  it("a message sent right after /clear waits for the next turn instead of waking the old conversation", async () => {
+    const run = vi.fn<SendRun>(async () => ok(sentTo(CONV)));
+    const shown = vi.fn(async () => false);
+    let injected: boolean | undefined;
     const runWaker: RunWaker = async (o) => {
-      served.push(o.nativeId as string);
-      if (served.length === 1) {
-        // /clear: the window's session moves to a new conversation, so this one is superseded.
-        native = NEXT;
-        return "superseded";
-      }
-      stop.abort();
+      injected = await o.inject("hi", [], {} as never);
       return "aborted";
     };
+    const sessions = () => [{ id: "01JABCDEFGHJKMNPQRSTVWXYZ0", status: "idle", nativeId: CONV }];
     const end = await serveRelay(
-      win({ agyPid: 777 }),
-      deps({
-        connect: async () =>
-          fakeClient(() => [{ id: SID, status: "idle", nativeId: native, hostPid: 777 }]),
-        runWaker,
-        signal: stop.signal,
-        pollMs: 1,
-      }),
+      win(),
+      deps({ run, shown, runWaker, connect: async () => fakeClient(sessions) }),
     );
-    expect(served).toEqual([CONV, NEXT]);
     expect(end).toBe("stopped");
+    expect(shown).toHaveBeenCalledWith(CONV);
+    expect(injected).toBe(false);
+    expect(run.mock.calls.some((call) => call[1][1] === "send-message")).toBe(false);
   });
 
   it("stops when another window takes its conversation over", async () => {
@@ -765,7 +796,7 @@ describe("serveRelay", () => {
           },
           { socketPath: join(dir, "none.sock"), dataDir: dir, log: (l) => lines.push(l) },
         );
-        await host.done;
+        await host?.done;
         const env = await readFile(join(dir, "env.txt"), "utf8");
         expect(env).toContain("ANTIGRAVITY_CSRF_TOKEN=this-window");
         expect(env).not.toContain("another-window");

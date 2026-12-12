@@ -48,6 +48,7 @@ describe("method table", () => {
         "turn.end",
         "turn.wake",
         "wake.host",
+        "wake.token",
         "daemon.shutdown",
         "message.deliver",
         "permission.ask",
