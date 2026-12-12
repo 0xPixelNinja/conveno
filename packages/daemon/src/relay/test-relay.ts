@@ -113,8 +113,10 @@ export class FakeRelay {
   listFrame(to: DeviceId): RelayFrame {
     const chain = this.listFor ? this.listFor(to) : this.list;
     if (!chain?.length) return { t: "list", v: 1, chain: [] };
-    if (this.verify(chain).members.has(to)) return { t: "list", v: 1, chain };
-    return { t: "list", v: 1, chain: [], ...chainHead(chain) };
+    const members = this.verify(chain).members;
+    if (members.has(to)) return { t: "list", v: 1, chain };
+    const online = [...this.links.keys()].filter((d) => members.has(d)).length;
+    return { t: "list", v: 1, chain: [], ...chainHead(chain), online };
   }
 
   /** The owner's "reset devices": the list and the queues are gone. */
@@ -124,8 +126,15 @@ export class FakeRelay {
     for (const d of this.links.keys()) this.deliver(d, this.listFrame(d));
   }
 
-  private error(to: DeviceId, code: string, message: string): void {
-    this.deliver(to, { t: "error", code, message } as RelayFrame);
+  private error(to: DeviceId, code: string, message: string, reason?: string): void {
+    this.deliver(to, { t: "error", code, message, ...(reason ? { reason } : {}) } as RelayFrame);
+  }
+
+  /** The head and online count of a list change for devices outside the list. */
+  tellOutsiders(): void {
+    for (const d of this.links.keys()) {
+      if (!this.members().has(d) && this.list) this.deliver(d, this.listFrame(d));
+    }
   }
 
   private publish(from: DeviceId, chain: unknown[]): void {
@@ -150,9 +159,50 @@ export class FakeRelay {
     } else if (!next.members.has(from)) {
       return void this.error(from, "list_rejected", "The first list must include its publisher.");
     }
+    this.store(chain as ChainEntry[], next, stored);
+  }
+
+  /** A new device asks to be added with an entry a web approval signed. */
+  private join(from: FakeLink, entry: Record<string, unknown>): void {
+    const stored = this.state();
+    const e = entry as unknown as ChainEntry;
+    if (
+      !this.list ||
+      !stored ||
+      stored.members.has(from.deviceId) ||
+      this.isRevoked(from.deviceId)
+    ) {
+      return void this.error(from.deviceId, "list_rejected", "Not allowed to join.", "not_allowed");
+    }
+    if (e.seq !== this.list.length || e.prev !== chainHead(this.list).head) {
+      return void this.error(from.deviceId, "list_rejected", "The list moved on.", "stale");
+    }
+    if (e.device?.deviceId !== from.deviceId) {
+      return void this.error(from.deviceId, "list_rejected", "Not allowed to join.", "not_allowed");
+    }
+    const chain = [...this.list, e];
+    let next: ReturnType<typeof verifyChain>;
+    try {
+      next = verifyChain(chain);
+    } catch {
+      return void this.error(
+        from.deviceId,
+        "list_rejected",
+        "The entry does not verify.",
+        "invalid",
+      );
+    }
+    this.store(chain, next, stored);
+  }
+
+  private store(
+    chain: ChainEntry[],
+    next: ReturnType<typeof verifyChain>,
+    stored: ReturnType<typeof verifyChain> | undefined,
+  ): void {
     const before = new Set(stored?.revoked.keys() ?? []);
     const wereMembers = stored ? new Set(stored.members.keys()) : undefined;
-    this.list = chain as ChainEntry[];
+    this.list = chain;
     for (const id of next.revoked.keys()) {
       if (before.has(id)) continue;
       const d = id as DeviceId;
@@ -212,6 +262,8 @@ export class FakeRelay {
       );
     } else if (g.t === "list") {
       this.publish(from.deviceId, g.chain);
+    } else if (g.t === "join") {
+      this.join(from, g.entry);
     } else if (g.t === "pair") {
       if (g.toDevice) return void this.deliver(g.toDevice, g);
       // A broadcast is a pairing candidate looking for an inviter: from a device outside the
@@ -219,7 +271,11 @@ export class FakeRelay {
       const members = this.members();
       if (members.size && members.has(from.deviceId)) return;
       for (const d of this.links.keys()) {
-        if (d !== from.deviceId && (!members.size || members.has(d))) this.deliver(d, g);
+        if (d === from.deviceId || (members.size && !members.has(d))) continue;
+        this.deliver(d, g);
+        // Like the relay: a device that asks to link learns which linked computers are connected.
+        if (members.has(d))
+          this.deliver(from.deviceId, { t: "presence", v: 1, deviceId: d, online: true });
       }
     } else {
       this.error(from.deviceId, "bad_frame", "Unknown frame.");
@@ -291,6 +347,7 @@ class FakeLink implements RelayLink {
         this.relay.deliver(d, { t: "presence", v: 1, deviceId: this.deviceId, online: true });
       }
       this.relay.deliver(this.deviceId, this.relay.listFrame(this.deviceId));
+      this.relay.tellOutsiders();
       for (const f of this.relay.queue.get(this.deviceId) ?? [])
         this.relay.deliver(this.deviceId, f);
     });
@@ -306,6 +363,7 @@ class FakeLink implements RelayLink {
       if (!this.relay.seesAccount(d)) continue;
       this.relay.deliver(d, { t: "presence", v: 1, deviceId: this.deviceId, online: false });
     }
+    this.relay.tellOutsiders();
   }
 
   send(frame: RelayFrame): boolean {

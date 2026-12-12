@@ -4,8 +4,10 @@ import { RELAY_CIPHERTEXT_MAX_CHARS, RELAY_MAX_DEVICES } from "@conveno/protocol
 export const LIMITS = {
   /** Queued envelopes expire after 7 days. Devices accept envelopes up to 7 days and 1 hour old. */
   queueTtlMs: 7 * 24 * 3_600_000,
-  /** Retry delay for revocation reports to the account service. */
+  /** Retry delay for reports to the account service. */
   accountRetryMs: 60_000,
+  /** A device outside the list sees members' presence this long after its last pairing broadcast. */
+  commitWindowMs: 10_000,
   /** Per recipient device. */
   queueMaxEnvelopes: 1_000,
   /** Per recipient device, counted in frame characters. */

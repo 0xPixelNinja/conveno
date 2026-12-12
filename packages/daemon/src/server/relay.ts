@@ -1,6 +1,7 @@
 import { ConvenoError } from "@conveno/core";
 import {
   type BounceReason,
+  type LinkRequest,
   type Message,
   newMessageId,
   type ParsedIpcRequest,
@@ -11,7 +12,7 @@ import {
 import { RelayHub, type RelayHubOptions } from "../relay/hub.js";
 import type { DaemonOptions } from "../server.js";
 import { DAEMON_SENDER_ID, DAEMON_VERSION, type Daemon } from "./context.js";
-import { emitMessage } from "./events.js";
+import { emit, emitMessage } from "./events.js";
 import { MAX_UNREAD_PER_SESSION } from "./messaging.js";
 import { isSharedMcpRow, view } from "./sessions.js";
 
@@ -25,12 +26,20 @@ export function relayCall(daemon: Daemon, req: ParsedIpcRequest): unknown {
       return relay.status();
     case "devices.list":
       return relay.devices();
-    case "devices.pair":
-      return relay.pairStart(req.params);
-    case "devices.pairStatus":
-      return relay.pairStatus(req.params);
-    case "devices.pairConfirm":
-      return relay.pairConfirm(req.params);
+    case "devices.link":
+      return relay.linkStart();
+    case "devices.linkStatus":
+      return relay.linkStatus(req.params);
+    case "devices.linkAnswer":
+      return relay.linkAnswer(req.params);
+    case "devices.requests":
+      return relay.requests();
+    case "devices.requestAnswer":
+      return relay.requestAnswer(req.params);
+    case "devices.keep":
+      return relay.keep(req.params);
+    case "devices.webApproval":
+      return relay.webApproval(req.params);
     case "devices.revoke":
       return relay.revoke(req.params);
     case "devices.rename":
@@ -78,6 +87,12 @@ export function relayHost(daemon: Daemon) {
       emitMessage(daemon, m, row.id);
       return undefined;
     },
+    requestChanged: (request: LinkRequest): void =>
+      emit(daemon, { event: "devices.request", data: { request } }),
+    hasSubscriber: (): boolean =>
+      [...daemon.conns].some(
+        (c) => c.sub?.sessionId === undefined && c.sub?.topics.has("devices.request"),
+      ),
     notify: (to: SessionId, event: string, detail: string): void => {
       if (!daemon.store.getSession(to)) return;
       const m: Message = {

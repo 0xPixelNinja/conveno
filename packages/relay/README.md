@@ -87,9 +87,11 @@ after 10 seconds; frames up to 512 KiB of base64 ciphertext. Per account, 2,000 
 
 Both are optional. A relay without them works on its own.
 
-- `ACCOUNT` service binding: when a stored list revokes a device, the relay calls
-  `revokeDevices(accountId, [{ deviceId, listedAt }])` on it, and retries every minute until the
-  call succeeds. Without the binding nothing is reported.
+- `ACCOUNT` service binding: when a stored list changes, the relay calls
+  `revokeDevices(accountId, [{ deviceId, listedAt }])`,
+  `addDevices(accountId, [{ deviceId, listedAt, via }])` (`via` is `"computer"` or `"web"`) and
+  `approvers(accountId, [{ approverId, credentialId, active }])` on it, and retries each every
+  minute until it succeeds. Without the binding nothing is reported.
 - `AccountAdmin` entrypoint: a Worker bound to it can call `resetAccount(accountId, epoch)` (forget
   the device list, queues and key bindings, disconnect every device, refuse older tokens),
   `raiseEpoch(accountId, epoch)` (refuse older tokens, keep the list) and
@@ -106,7 +108,8 @@ pnpm --filter @conveno/relay build
 
 By default the relay accepts access tokens from the Conveno account service. Set
 `ACCOUNT_JWKS_URL`, `ACCOUNT_ISSUER` and `ACCOUNT_AUDIENCE` to use your own. `MIN_CLIENT_VERSION`
-turns away older clients (PROTOCOL.md, relay versions).
+turns away older clients (PROTOCOL.md, relay versions); `wrangler.jsonc` sets it to `0.2.7`, the
+first version that links with the compare number and web approval.
 
 Then point each daemon at your relay, for example
 `CONVENO_RELAY_URL=wss://relay.example.com/v1/connect`.

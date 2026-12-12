@@ -269,9 +269,13 @@ function dispatch(daemon: Daemon, conn: Conn, req: ParsedIpcRequest): unknown | 
       return subscribe(daemon, conn, req.params);
     case "relay.status":
     case "devices.list":
-    case "devices.pair":
-    case "devices.pairStatus":
-    case "devices.pairConfirm":
+    case "devices.link":
+    case "devices.linkStatus":
+    case "devices.linkAnswer":
+    case "devices.requests":
+    case "devices.requestAnswer":
+    case "devices.keep":
+    case "devices.webApproval":
     case "devices.revoke":
     case "devices.rename":
     case "devices.accept":

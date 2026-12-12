@@ -1144,6 +1144,7 @@ describe("events", () => {
       "session.updated",
       "needs.answered",
       "message.state",
+      "devices.request",
     ]);
     const x = (await register(actor)).session;
     await actor.call("message.send", text(w.name, x.id, "ping"));

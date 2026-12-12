@@ -296,6 +296,8 @@ export const RelayPayload = z.discriminatedUnion("type", [
     message: Message,
     hops: z.number().int().min(0).max(1_000).optional(),
   }),
+  /** A linked computer ends the hold on a computer that was linked from the web. */
+  z.object({ type: z.literal("keep"), deviceId: DeviceId }),
   /** A message the recipient device could not deliver. */
   z.object({
     type: z.literal("bounce"),

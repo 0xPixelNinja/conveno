@@ -3,6 +3,7 @@ import type { DeviceId, PublishedSession, Session } from "@conveno/protocol";
 import type { RelayHub } from "./hub.js";
 import { member } from "./hub-chain.js";
 import { sendPayload } from "./hub-envelopes.js";
+import { held } from "./hub-web.js";
 
 /**
  * Remote sessions not republished for this many keep-alive periods are dropped. A computer that
@@ -76,6 +77,7 @@ function listPayload(hub: RelayHub): { deviceName: string; sessions: PublishedSe
 }
 
 export function publishTo(hub: RelayHub, deviceId: DeviceId): void {
+  if (held(hub, deviceId)) return;
   const list = listPayload(hub);
   hub.lastPublished = JSON.stringify(list);
   hub.publishSeq = Math.max(hub.publishSeq + 1, hub.ms());

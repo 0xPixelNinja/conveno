@@ -16,8 +16,8 @@ import {
   decodePairMessage,
   encodePairMessage,
   generateIdentity,
-  JoinerPairing,
   MemoryReplayGuard,
+  NewComputerPairing,
   openEnvelope,
   type PairMessage,
   publicRecord,
@@ -25,6 +25,7 @@ import {
 } from "@conveno/crypto";
 import {
   type DeviceId,
+  type LinkRequest,
   type Message,
   newDeviceId,
   newMessageId,
@@ -665,7 +666,7 @@ describe("the relay's list", () => {
       ),
     ).toThrow(/conflict/);
     await expect(A.hub.revoke({ device: "desktop" })).rejects.toThrow(/conflict/);
-    await expect(A.hub.pairStart({ role: "invite" })).rejects.toThrow(/conflict/);
+    await expect(A.hub.linkStart()).rejects.toThrow(/conflict/);
     // Recovery: the owner reads the head on a device in the relay's list and types it here.
     expect(() => A.hub.accept({ head: "0".repeat(64) })).toThrow(/Nothing was changed/);
     const r = A.hub.accept({ head: chainHead(relayList).head });
@@ -846,6 +847,7 @@ describe("attacks on the device list", () => {
       v: 1,
       chain: [],
       ...chainHead(chain),
+      online: 0,
     });
     // A hub whose own list the relay's list does not include gets the head only, and a conflict.
     const A = await hub(
@@ -859,20 +861,19 @@ describe("attacks on the device list", () => {
     expect(() => A.hub.accept({ head: chainHead(chain).head })).toThrow(/devices reset/);
   });
 
-  it("ignores a pairing commit from a device that is already in the list", async () => {
+  it("shows no request for a commit from a device that is already in the list", async () => {
     const { A, B } = await three();
-    const status = await A.hub.pairStart({ role: "invite" });
-    const commit = new JoinerPairing(B.id, B.pub).commit();
-    B.pair(commit, A.pub.deviceId);
+    const events: LinkRequest[] = [];
+    A.hub.o.host.requestChanged = (r) => events.push(r);
+    B.pair(new NewComputerPairing(B.id, B.pub, "linux").commit(), A.pub.deviceId);
     await settle();
-    const s = A.hub.pairStatus({ pairingId: status.pairingId });
-    expect(s.state).toBe("waiting");
-    expect(s.peer).toBeUndefined();
+    expect(A.hub.requests().requests).toEqual([]);
+    expect(events).toEqual([]);
   });
 });
 
-describe("pairing hints and refusals", () => {
-  it("turns a removed computer away explicitly and keeps waiting for one that can join", async () => {
+describe("a removed computer asking to link", () => {
+  it("is told it was removed, and gets no request on the linked computer", async () => {
     const relay = new FakeRelay();
     let a: DevicePublic | undefined;
     // B connects while it is still a member, so the relay has not cut it off yet.
@@ -890,78 +891,20 @@ describe("pairing hints and refusals", () => {
       { noWait: true },
     );
     a = A.pub;
-    const status = await A.hub.pairStart({ role: "invite" });
     await until(() => A.hub.online.has(B.pub.deviceId), "A sees B");
-    const commit = new JoinerPairing(B.id, B.pub).commit();
+    const commit = new NewComputerPairing(B.id, B.pub, "linux").commit();
     B.pair(commit, A.pub.deviceId);
     const abort = await until(
       () => B.pairs.find((m) => m.type === "abort"),
       "B is told it was removed",
     );
-    expect(abort).toEqual({
-      type: "abort",
-      pairingId: commit.type === "commit" ? commit.pairingId : "",
-      reason: "removed",
-    });
-    const s = A.hub.pairStatus({ pairingId: status.pairingId });
-    expect(s.state).toBe("waiting");
-    expect(s.peer).toBeUndefined();
-    expect(s.notice).toBe(
-      "A computer that was removed tried to join. On it, choose Start over, then join again.",
-    );
-  });
-
-  it("a joiner takes an inviter's 'removed' and says so plainly", async () => {
-    const relay = new FakeRelay();
-    const A = await hub(relay, () => undefined, { noWait: true });
-    const Inv = raw(relay, "laptop", () => []);
-    const st = await A.hub.pairStart({ role: "join" });
-    const commit = await until(() => Inv.pairs.find((m) => m.type === "commit"), "commit");
-    if (commit.type !== "commit") throw new Error("not a commit");
-    // An abort for another pairing, or a plain one from a device it has not met, changes nothing.
-    Inv.pair({ type: "abort", pairingId: "x".repeat(22), reason: "removed" }, A.pub.deviceId);
-    Inv.pair({ type: "abort", pairingId: commit.pairingId, reason: "cancelled" }, A.pub.deviceId);
-    await settle();
-    expect(A.hub.pairStatus({ pairingId: st.pairingId }).state).toBe("waiting");
-    Inv.pair({ type: "abort", pairingId: commit.pairingId, reason: "removed" }, A.pub.deviceId);
-    const s = await until(() => {
-      const x = A.hub.pairStatus({ pairingId: st.pairingId });
-      return x.state === "failed" ? x : undefined;
-    }, "failed");
-    expect(s.error).toMatch(/^This computer was removed from your linked computers/);
-  });
-
-  it("tells the other computers outside its list that it is inviting, never its members", async () => {
-    const { relay, A, B } = await twoDevices();
-    const outsider = raw(relay, "outsider", () => []);
-    await until(() => A.hub.online.has(outsider.pub.deviceId), "A sees the outsider");
-    await A.hub.pairStart({ role: "invite" });
-    await until(() => outsider.pairs.some((m) => m.type === "invite"), "outsider hears it");
-    await settle();
-    expect(B.pairs.some((m) => m.type === "invite")).toBe(false);
-  });
-
-  it("says what to do after a while, and when the relay is out of reach", async () => {
-    const relay = new FakeRelay();
-    let ms = Date.now();
-    const A = await hub(relay, () => undefined, { now: () => new Date(ms), noWait: true });
-    const st = await A.hub.pairStart({ role: "invite" });
-    await until(() => A.hub.linkReady, "connected");
-    expect(A.hub.pairStatus({ pairingId: st.pairingId }).notice).toBeUndefined();
-    ms += 21_000;
-    expect(A.hub.pairStatus({ pairingId: st.pairingId }).notice).toBe(
-      "Still waiting. On the other computer, choose Join with a code.",
-    );
-    A.hub.linkReady = false;
-    A.hub.connState = "disconnected";
-    expect(A.hub.pairStatus({ pairingId: st.pairingId }).notice).toBe(
-      "Can't reach the relay right now. Still trying.",
-    );
+    expect(abort).toMatchObject({ type: "abort", reason: "removed" });
+    expect(A.hub.requests().requests).toEqual([]);
   });
 });
 
 describe("reset devices", () => {
-  it("after the owner's reset, every device raises the conflict and can pair again", async () => {
+  it("after the owner's reset, every device raises the conflict and can start over", async () => {
     const relay = new FakeRelay();
     let a: DevicePublic | undefined;
     const B = raw(relay, "desktop", () => (a ? [a] : []));
@@ -983,9 +926,9 @@ describe("reset devices", () => {
     const after = await A.hub.status();
     expect(after.conflict).toBeUndefined();
     expect(after.list).toBeUndefined();
+    // The relay holds no list, so it starts one again as the first computer.
+    await until(() => A.hub.devices().list, "a new list");
     expect(A.hub.devices().devices).toHaveLength(1);
-    // It can pair again from scratch.
-    await expect(A.hub.pairStart({ role: "invite" })).resolves.toMatchObject({ state: "waiting" });
   });
 });
 

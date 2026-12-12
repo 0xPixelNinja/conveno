@@ -17,6 +17,7 @@ import {
 import type { RelayHub } from "./hub.js";
 import { member, setConflict } from "./hub-chain.js";
 import { DAILY_LIMIT_TEXT, relayDownMessage, remoteSessionName } from "./hub-sessions.js";
+import { held, onKeep } from "./hub-web.js";
 
 /** Messages that arrive before the sending device's session list wait this long for it. */
 const HELD_MESSAGES_PER_DEVICE = 50;
@@ -167,6 +168,9 @@ function onPayload(hub: RelayHub, from: DeviceId, p: RelayPayload, envelopeId: s
     case "message":
       onMessage(hub, from, p, envelopeId);
       return;
+    case "keep":
+      onKeep(hub, p.deviceId);
+      return;
     case "bounce": {
       // Only for a message this device sent to that device and session; the text is ours.
       const sent = hub.sent.get(p.messageId);
@@ -203,6 +207,11 @@ function onMessage(
   id: string,
   since = hub.ms(),
 ): void {
+  // A computer linked from the web is not heard until its hour is over or someone said Keep it.
+  if (held(hub, from)) {
+    bounce(hub, from, p, "not_allowed");
+    return;
+  }
   const r = hub.remote.get(from);
   if (!r) {
     if (hub.state.heldCount(from) >= HELD_MESSAGES_PER_DEVICE) {
