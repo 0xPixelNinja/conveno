@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- On Windows, a fresh Grok window can be woken before anyone types in it. Before, Conveno never started its Grok listener there, so messages waited for the first typed message.
+
 ## 0.2.6-rc.12 (2026-12-12)
 
 ### Fixed
