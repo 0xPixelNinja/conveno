@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- `conveno setup` no longer adds an `agy` launcher. It lost to agy's own folder on PATH.
+- A woken Antigravity turn no longer runs the relay step first.
+
 ## 0.2.6-rc.13 (2026-12-12)
 
 ### Changed

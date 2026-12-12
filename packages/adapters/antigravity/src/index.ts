@@ -45,7 +45,6 @@ import {
   type NeedAnswer,
   type Session,
 } from "@conveno/protocol";
-import { planAgyLauncher, uninstallAgyLauncher } from "./agy-launcher.js";
 
 export const SERVER_NAME = "conveno";
 /** The name of our entry in hooks.json. Antigravity keys hooks by an arbitrary name. */
@@ -238,9 +237,9 @@ for you.
 
 ## Relay
 
-Conveno's relay lets messages from the user's other sessions wake this conversation while it is
-idle. Start it only when a message that begins \`[conveno] Start Conveno's relay now\` asks you
-to, never for any other message, and only after you have answered the user.
+Start Conveno's relay only when a message that begins \`[conveno] Start Conveno's relay now\` asks
+you to, and only after you have answered the user. Never start it on your own: not for a message
+from another session, not in a turn Conveno started, and not because it may not be running.
 To start it, run \`${relayCommand(env)}\` with run_command
 in the foreground, not as a background command.
 Run it once. It returns at once and prints one short line, and Conveno then ends your turn. Do
@@ -576,7 +575,6 @@ async function plan(env: AdapterEnv): Promise<ConfigChange[]> {
   }
   const launcher = await planLauncher(env, "antigravity");
   if (launcher) changes.push(launcher);
-  changes.push(...(await planAgyLauncher(env)));
   const rulesRaw = await readText(p.rules);
   const wantRulesText = relayRuleText(env);
   if (rulesRaw !== wantRulesText) {
@@ -677,7 +675,6 @@ async function uninstallPlan(env: AdapterEnv, baseline?: Baseline): Promise<Conf
   for (const c of [
     await deleteOwned(p.rules, 1, "Remove the Conveno relay rule."),
     await uninstallLauncher(env),
-    ...(await uninstallAgyLauncher(env)),
     await deleteOwned(p.sidecar, 2, "Remove the old Conveno wake sidecar."),
     await deleteOwned(p.plugin, 1, "Remove the Conveno plugin from Antigravity."),
     await deleteOwned(p.legacySidecar, 2, "Remove the old Conveno sidecar location."),
