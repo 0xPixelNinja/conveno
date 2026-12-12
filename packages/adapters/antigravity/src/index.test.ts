@@ -1453,6 +1453,7 @@ describe("quiet wake and the quiet relay", () => {
     "XDG_DATA_HOME",
     "LOCALAPPDATA",
     "HOME",
+    "USERPROFILE",
     "ANTIGRAVITY_SERVER_CSRF_TOKEN",
     "AGY_ENABLE_SHARED_SERVER",
   ] as const;
@@ -1461,6 +1462,7 @@ describe("quiet wake and the quiet relay", () => {
     process.env.XDG_DATA_HOME = join(home, "data");
     process.env.LOCALAPPDATA = join(home, "data");
     process.env.HOME = home;
+    process.env.USERPROFILE = home;
   });
   afterEach(() => {
     for (const k of keys) {

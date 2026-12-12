@@ -66,13 +66,16 @@ describe("agy launcher", () => {
     },
   );
 
-  it("never records itself as the real agy", async () => {
-    await applyMode(await planAgyLauncher(env(pathWith(shims, realBin))));
-    const launcher = await readFile(join(shims, "agy"), "utf8");
-    expect(launcher).toContain(join(realBin, "agy"));
-    expect(await planAgyLauncher(env(pathWith(shims)))).toEqual([]);
-    expect(await planAgyLauncher(env(pathWith(shims, realBin)))).toEqual([]);
-  });
+  it.skipIf(process.platform === "win32")(
+    "never records itself as the real agy (POSIX launcher needs exec bits)",
+    async () => {
+      await applyMode(await planAgyLauncher(env(pathWith(shims, realBin))));
+      const launcher = await readFile(join(shims, "agy"), "utf8");
+      expect(launcher).toContain(join(realBin, "agy"));
+      expect(await planAgyLauncher(env(pathWith(shims)))).toEqual([]);
+      expect(await planAgyLauncher(env(pathWith(shims, realBin)))).toEqual([]);
+    },
+  );
 
   it.skipIf(process.platform === "win32")(
     "tells the person to run setup again when the real agy is gone (POSIX shell)",
@@ -86,34 +89,40 @@ describe("agy launcher", () => {
     },
   );
 
-  it("puts its folder first on PATH in a marked block and removes exactly that", async () => {
-    const rc = join(home, ".bashrc");
-    const mine = 'export PATH="$HOME/.local/bin:$PATH"\nalias ll="ls -l"';
-    await put(rc, mine);
-    await applyMode(await planAgyLauncher(env(pathWith(realBin))));
-    const added = await readFile(rc, "utf8");
-    expect(added.startsWith(`${mine}\n`)).toBe(true);
-    expect(added).toContain(`export PATH="${shims}:$PATH"`);
-    expect(await planAgyLauncher(env(pathWith(realBin)))).toEqual([]);
+  it.skipIf(process.platform === "win32")(
+    "puts its folder first on PATH in a marked block and removes exactly that (POSIX launcher needs exec bits)",
+    async () => {
+      const rc = join(home, ".bashrc");
+      const mine = 'export PATH="$HOME/.local/bin:$PATH"\nalias ll="ls -l"';
+      await put(rc, mine);
+      await applyMode(await planAgyLauncher(env(pathWith(realBin))));
+      const added = await readFile(rc, "utf8");
+      expect(added.startsWith(`${mine}\n`)).toBe(true);
+      expect(added).toContain(`export PATH="${shims}:$PATH"`);
+      expect(await planAgyLauncher(env(pathWith(realBin)))).toEqual([]);
 
-    const gone = await uninstallAgyLauncher(env(pathWith(realBin)));
-    await apply(gone);
-    expect(await readFile(rc, "utf8")).toBe(`${mine}\n`);
-    expect(spawnSync("test", ["-e", join(shims, "agy")]).status).not.toBe(0);
-    expect(await uninstallAgyLauncher(env(pathWith(realBin)))).toEqual([]);
-  });
+      const gone = await uninstallAgyLauncher(env(pathWith(realBin)));
+      await apply(gone);
+      expect(await readFile(rc, "utf8")).toBe(`${mine}\n`);
+      expect(spawnSync("test", ["-e", join(shims, "agy")]).status).not.toBe(0);
+      expect(await uninstallAgyLauncher(env(pathWith(realBin)))).toEqual([]);
+    },
+  );
 
-  it("writes the shell's rc file when there is none, and deletes it again", async () => {
-    const zsh = {
-      ...env(pathWith(realBin)),
-      env: { ...env(pathWith(realBin)).env, SHELL: "/bin/zsh" },
-    };
-    const changes = await planAgyLauncher(zsh);
-    expect(changes.map((c) => c.path)).toEqual([join(shims, "agy"), join(home, ".zshrc")]);
-    await applyMode(changes);
-    const gone = await uninstallAgyLauncher(zsh);
-    expect(gone.every((c) => c.deleteFile)).toBe(true);
-  });
+  it.skipIf(process.platform === "win32")(
+    "writes the shell's rc file when there is none, and deletes it again (POSIX launcher needs exec bits)",
+    async () => {
+      const zsh = {
+        ...env(pathWith(realBin)),
+        env: { ...env(pathWith(realBin)).env, SHELL: "/bin/zsh" },
+      };
+      const changes = await planAgyLauncher(zsh);
+      expect(changes.map((c) => c.path)).toEqual([join(shims, "agy"), join(home, ".zshrc")]);
+      await applyMode(changes);
+      const gone = await uninstallAgyLauncher(zsh);
+      expect(gone.every((c) => c.deleteFile)).toBe(true);
+    },
+  );
 
   it("leaves an agy file that is not Conveno's alone", async () => {
     await put(join(shims, "agy"), "#!/bin/sh\necho mine\n");
