@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -18,7 +18,7 @@ import {
 
 let dir: string;
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), "conveno-update-"));
+  dir = realpathSync(mkdtempSync(join(tmpdir(), "conveno-update-")));
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
@@ -135,13 +135,13 @@ describe("how Conveno was installed", () => {
   });
   it("finds the global folder's link to the package, not this version's own folder", () => {
     expect(packageDir("/usr/lib/node_modules/@conveno/cli/dist/bin.js")).toBe(
-      "/usr/lib/node_modules/@conveno/cli",
+      join("/usr/lib/node_modules/@conveno/cli"),
     );
     expect(
       packageDir(
         "/h/.local/share/pnpm/global/5/node_modules/.pnpm/@conveno+cli@0.2.6/node_modules/@conveno/cli/dist/bin.js",
       ),
-    ).toBe("/h/.local/share/pnpm/global/5/node_modules/@conveno/cli");
+    ).toBe(join("/h/.local/share/pnpm/global/5/node_modules/@conveno/cli"));
     expect(packageDir("/work/conveno/packages/cli/dist/bin.js")).toBeUndefined();
   });
 });
