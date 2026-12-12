@@ -1,7 +1,7 @@
 // The onboarding screens (tui/DESIGN.md, "Onboarding"): each step is one centred card (kit/card.tsx)
 // with its question as the title, a list and/or text, and buttons at the bottom.
 // State lives in `state.ts`; every side effect goes through `OnboardingDeps`.
-import { NOTICE_INTRO, NOTICE_URLS } from "@conveno/core";
+import { NOTICE_INTRO, NOTICE_LINKS } from "@conveno/core";
 import type { CliKind } from "@conveno/protocol";
 import { Box, Text } from "ink";
 import { type ReactNode, useEffect, useReducer, useRef, useState } from "react";
@@ -769,7 +769,7 @@ function FinishStep({
   };
   // Shown once at the end of setup (see usage.ts in core). It stays under the scrolling part, so
   // it is on screen whatever the card holds; sending starts only once it was shown.
-  const notice = [...text(NOTICE_INTRO, "quiet"), ...text(NOTICE_URLS, "quiet")];
+  const notice = [NOTICE_INTRO, ...NOTICE_LINKS].flatMap((l) => text(l, "quiet"));
   // The card alone: borders, the blank row under the title, a gap and the buttons, and the key bar.
   // The dots and the header line give way before the words do.
   const lines =

@@ -137,8 +137,9 @@ describe("happy path", () => {
     await t.see("Other computers");
     await t.press(ENTER); // Maybe later
     await t.see("Conveno is ready.");
-    expect(t.frame()).toContain("By using Conveno you agree to the Terms and Privacy");
-    expect(t.frame()).toContain("https://conveno.dev/terms and https://conveno.dev/privacy");
+    expect(t.frame()).toContain("By using Conveno you agree to:");
+    expect(t.frame()).toContain("https://conveno.dev/terms");
+    expect(t.frame()).toContain("https://conveno.dev/privacy");
     expect(t.deps.usage).toEqual(["notice", "done:ok:claude"]);
   });
 
