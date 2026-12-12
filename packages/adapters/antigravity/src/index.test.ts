@@ -794,6 +794,21 @@ describe("hook", () => {
     }
   });
 
+  it("keeps a window idle while agy's folder-trust screen waits", async () => {
+    const turnStart = vi.fn(async () => ({}));
+    const me = { id: newSessionId(), name: "agy@web", cli: "antigravity", status: "idle" };
+    const client = clientWith({
+      "session.byHost": vi.fn(async () => ({ session: me })),
+      "turn.start": turnStart,
+    });
+    const waiting = { ...input, cwd: "", workspacePaths: [] };
+    await agy.hook("SessionStart", waiting, { client, hostPid: 1 });
+    await agy.hook("PreInvocation", waiting, { client, hostPid: 1 });
+    expect(turnStart).not.toHaveBeenCalled();
+    await agy.hook("PreInvocation", { ...input, cwd: "/w" }, { client, hostPid: 1 });
+    expect(turnStart).toHaveBeenCalledWith({ sessionId: me.id });
+  });
+
   it("binds the conversation id to the window's session, for the relay", async () => {
     const id = "ec33ebf9-0cba-4100-8142-c61503f6c587";
     const me = { id: newSessionId(), name: "agy@web", cli: "antigravity" };

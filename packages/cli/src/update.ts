@@ -1,7 +1,7 @@
 // "Is there a newer Conveno, and how do I install it": the once-a-day check of npm, the install
 // method, and the update command. No UI here. The check is one plain GET of the public package
 // page, with no headers that identify anyone, and it never throws.
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { type Env, readSettings } from "@conveno/core";
 import { type InstallDeps, type InstallStep, runSteps } from "./installers.js";
@@ -152,56 +152,105 @@ export function detectInstaller(scriptPath: string | undefined): Installer | und
   return undefined;
 }
 
-const SPEC = `${PACKAGE_NAME}@latest`;
-
-/** The global install of the newest Conveno with this package manager. */
-export function updateStep(installer: Installer, platform: string): InstallStep {
+/**
+ * The global install of exactly this version with this package manager. npm is told to ask the
+ * registry again, as its cached list of versions can be too old to have it.
+ */
+export function updateStep(installer: Installer, platform: string, version: string): InstallStep {
   const cmd = platform === "win32" && installer !== "bun" ? ".cmd" : "";
+  const spec = `${PACKAGE_NAME}@${version}`;
   const args =
     installer === "npm"
-      ? ["install", "-g", SPEC]
+      ? ["install", "-g", "--prefer-online", spec]
       : installer === "yarn"
-        ? ["global", "add", SPEC]
-        : ["add", "-g", SPEC];
+        ? ["global", "add", spec]
+        : ["add", "-g", spec];
   return { file: `${installer}${cmd}`, args, display: `${installer} ${args.join(" ")}` };
 }
 
 /** The command to show when the install method is not known. */
-export const MANUAL_COMMAND = updateStep("npm", "linux").display;
+export const manualCommand = (version: string): string =>
+  updateStep("npm", "linux", version).display;
+
+export function packageDir(scriptPath: string): string | undefined {
+  const at = scriptPath.replace(/\\/g, "/").indexOf("/node_modules/");
+  if (at < 0) return undefined;
+  return join(scriptPath.slice(0, at), "node_modules", ...PACKAGE_NAME.split("/"));
+}
+
+function installedVersion(dir: string): string | undefined {
+  try {
+    const v = (JSON.parse(readFileSync(join(dir, "package.json"), "utf8")) as { version?: unknown })
+      .version;
+    return typeof v === "string" ? v : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 export type UpdateOutcome =
-  | { kind: "done" }
+  | { kind: "done"; note?: string }
   | { kind: "failed"; reason: string; command: string }
   | { kind: "manual"; command: string };
 
 export interface UpdateRun {
   /** The real path of this Conveno's script. */
   scriptPath: string | undefined;
+  version: string;
   install: InstallDeps;
   onLine(line: string): void;
   /**
-   * Stop Conveno's background service, as `conveno daemon stop` does. It keeps Conveno's files
-   * open, and on Windows the install cannot replace them then. The next use starts it again.
+   * Stop Conveno's background service, as `conveno daemon stop` does, and keep it stopped until
+   * `startService`. It keeps Conveno's files open, and on Windows the install cannot replace them
+   * then.
    */
   stopService(): Promise<void>;
+  /** Start the background service from this daemon script, and say which version it reports. */
+  startService(daemonEntry: string): Promise<string | undefined>;
 }
 
 /** Windows would not let the install remove a file another process has open. */
 const FILES_IN_USE = /\bE(?:PERM|BUSY)\b/;
 
-/** Install the newest Conveno with the package manager that installed this one. */
+/**
+ * Install the announced Conveno with the package manager that installed this one, check the
+ * installed files are that version, and start the background service from them.
+ */
 export async function runUpdate(r: UpdateRun): Promise<UpdateOutcome> {
   const installer = detectInstaller(r.scriptPath);
-  if (!installer) return { kind: "manual", command: MANUAL_COMMAND };
-  const step = updateStep(installer, r.install.platform);
+  const dir = r.scriptPath === undefined ? undefined : packageDir(r.scriptPath);
+  if (!installer || !dir) return { kind: "manual", command: manualCommand(r.version) };
+  const step = updateStep(installer, r.install.platform, r.version);
   // Best effort: if it does not stop, the install says so below.
   await r.stopService().catch(() => undefined);
   const res = await runSteps([step], r.install, r.onLine);
-  if (res.ok) return { kind: "done" };
-  // The open AI tools' Conveno processes still hold files. Conveno leaves those tools alone.
-  const reason =
-    r.install.platform === "win32" && FILES_IN_USE.test(res.log)
-      ? "Conveno's files are in use. Close your AI tools, then press u again."
-      : res.reason;
-  return { kind: "failed", reason, command: step.display };
+  if (!res.ok) {
+    // The open AI tools' Conveno processes still hold files. Conveno leaves those tools alone.
+    const reason =
+      r.install.platform === "win32" && FILES_IN_USE.test(res.log)
+        ? "Conveno's files are in use. Close your AI tools, then press u again."
+        : res.reason;
+    return { kind: "failed", reason, command: step.display };
+  }
+  const installed = installedVersion(dir);
+  if (installed !== r.version) {
+    return {
+      kind: "failed",
+      reason: `${installer} installed ${installed ?? "no readable version"}, not ${r.version}.`,
+      command: step.display,
+    };
+  }
+  const entry = join(realpathSync(dir), "dist", "daemon.js");
+  const start = () => r.startService(entry).catch(() => undefined);
+  if ((await start()) === r.version) return { kind: "done" };
+  await r.stopService().catch(() => undefined);
+  const running = await start();
+  if (running === r.version) return { kind: "done" };
+  return {
+    kind: "done",
+    note:
+      running === undefined
+        ? "The background service did not start again. Open Conveno again to start it."
+        : `The background service is still ${running}. Run conveno daemon stop, then open Conveno again.`,
+  };
 }

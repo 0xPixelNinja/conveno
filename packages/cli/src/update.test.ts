@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -8,7 +8,8 @@ import {
   detectInstaller,
   isNewer,
   latestVersion,
-  MANUAL_COMMAND,
+  manualCommand,
+  packageDir,
   REGISTRY_URL,
   runUpdate,
   updateCheckOff,
@@ -17,7 +18,7 @@ import {
 
 let dir: string;
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), "conveno-update-"));
+  dir = realpathSync(mkdtempSync(join(tmpdir(), "conveno-update-")));
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
@@ -120,24 +121,43 @@ describe("how Conveno was installed", () => {
     expect(detectInstaller("/work/conveno/packages/cli/dist/bin.js")).toBeUndefined();
     expect(detectInstaller(undefined)).toBeUndefined();
   });
-  it("builds the global install for each, with .cmd on Windows", () => {
-    expect(updateStep("npm", "linux").display).toBe("npm install -g @conveno/cli@latest");
-    expect(updateStep("pnpm", "linux").display).toBe("pnpm add -g @conveno/cli@latest");
-    expect(updateStep("yarn", "linux").display).toBe("yarn global add @conveno/cli@latest");
-    expect(updateStep("bun", "linux").display).toBe("bun add -g @conveno/cli@latest");
-    expect(updateStep("npm", "win32").file).toBe("npm.cmd");
-    expect(updateStep("pnpm", "win32").file).toBe("pnpm.cmd");
-    expect(updateStep("bun", "win32").file).toBe("bun");
+  it("builds the global install of the exact version for each, with .cmd on Windows", () => {
+    const v = "0.2.7";
+    expect(updateStep("npm", "linux", v).display).toBe(
+      "npm install -g --prefer-online @conveno/cli@0.2.7",
+    );
+    expect(updateStep("pnpm", "linux", v).display).toBe("pnpm add -g @conveno/cli@0.2.7");
+    expect(updateStep("yarn", "linux", v).display).toBe("yarn global add @conveno/cli@0.2.7");
+    expect(updateStep("bun", "linux", v).display).toBe("bun add -g @conveno/cli@0.2.7");
+    expect(updateStep("npm", "win32", v).file).toBe("npm.cmd");
+    expect(updateStep("pnpm", "win32", v).file).toBe("pnpm.cmd");
+    expect(updateStep("bun", "win32", v).file).toBe("bun");
+  });
+  it("finds the global folder's link to the package, not this version's own folder", () => {
+    expect(packageDir("/usr/lib/node_modules/@conveno/cli/dist/bin.js")).toBe(
+      join("/usr/lib/node_modules/@conveno/cli"),
+    );
+    expect(
+      packageDir(
+        "/h/.local/share/pnpm/global/5/node_modules/.pnpm/@conveno+cli@0.2.6/node_modules/@conveno/cli/dist/bin.js",
+      ),
+    ).toBe(join("/h/.local/share/pnpm/global/5/node_modules/@conveno/cli"));
+    expect(packageDir("/work/conveno/packages/cli/dist/bin.js")).toBeUndefined();
   });
 });
 
-function proc(code: number, lines: string[] = []): InstallDeps {
+function proc(
+  code: number,
+  lines: string[] = [],
+  onRun: () => void = () => undefined,
+): InstallDeps {
   return {
     platform: "linux",
     env: {},
     home: "/h",
     isFile: () => true,
     spawn: () => {
+      onRun();
       const handle: ProcHandle = {
         onData: (cb) => setImmediate(() => for_(lines, cb)),
         onClose: (cb) => setTimeout(() => cb(code), 5),
@@ -153,64 +173,117 @@ const for_ = (lines: string[], cb: (c: string) => void): void => {
 };
 
 describe("runUpdate", () => {
-  const scriptPath = "/usr/lib/node_modules/@conveno/cli/dist/bin.js";
-  const stopService = async () => undefined;
-  it("stops the service before installing, and on Windows says to close the AI tools when files stay in use", async () => {
+  const pkg = () => join(dir, "lib", "node_modules", "@conveno", "cli");
+  const scriptPath = () => join(pkg(), "dist", "bin.js");
+  /** The package manager's install: it leaves this version's files in the global folder. */
+  const installs = (version: string) => () => {
+    mkdirSync(pkg(), { recursive: true });
+    writeFileSync(join(pkg(), "package.json"), JSON.stringify({ version }));
+  };
+  const base = { version: "0.2.7", onLine: () => undefined, stopService: async () => undefined };
+
+  it("stops the service, installs the exact version, and starts the service from the new files", async () => {
     const order: string[] = [];
+    const install = proc(0, ["added 1 package"], () => {
+      order.push("install");
+      installs("0.2.7")();
+    });
+    const seen: string[] = [];
+    const out = await runUpdate({
+      ...base,
+      scriptPath: scriptPath(),
+      install,
+      onLine: (l) => seen.push(l),
+      stopService: async () => void order.push("stop"),
+      startService: async (entry) => {
+        order.push(`start ${entry}`);
+        return "0.2.7";
+      },
+    });
+    expect(out).toEqual({ kind: "done" });
+    expect(order).toEqual(["stop", "install", `start ${join(pkg(), "dist", "daemon.js")}`]);
+    expect(seen).toEqual(["added 1 package"]);
+  });
+
+  it("fails when the files installed are not the version it announced", async () => {
+    const startService = vi.fn(async () => "0.2.7");
+    const out = await runUpdate({
+      ...base,
+      scriptPath: scriptPath(),
+      install: proc(0, [], installs("0.2.6")),
+      startService,
+    });
+    expect(out).toEqual({
+      kind: "failed",
+      reason: "npm installed 0.2.6, not 0.2.7.",
+      command: "npm install -g --prefer-online @conveno/cli@0.2.7",
+    });
+    expect(startService).not.toHaveBeenCalled();
+  });
+
+  it("restarts a service still on the old version once, then says so", async () => {
+    const stopService = vi.fn(async () => undefined);
+    const again = vi.fn().mockResolvedValueOnce("0.2.6").mockResolvedValueOnce("0.2.7");
+    expect(
+      await runUpdate({
+        ...base,
+        scriptPath: scriptPath(),
+        install: proc(0, [], installs("0.2.7")),
+        stopService,
+        startService: again,
+      }),
+    ).toEqual({ kind: "done" });
+    expect(stopService).toHaveBeenCalledTimes(2);
+    const out = await runUpdate({
+      ...base,
+      scriptPath: scriptPath(),
+      install: proc(0, [], installs("0.2.7")),
+      startService: async () => "0.2.6",
+    });
+    expect(out).toEqual({
+      kind: "done",
+      note: "The background service is still 0.2.6. Run conveno daemon stop, then open Conveno again.",
+    });
+  });
+
+  it("on Windows says to close the AI tools when files stay in use", async () => {
     const install = proc(1, ["npm error code EPERM", "npm error syscall rmdir"]);
     const out = await runUpdate({
+      ...base,
       scriptPath: "C:/Users/u/AppData/Roaming/npm/node_modules/@conveno/cli/dist/bin.js",
-      install: {
-        ...install,
-        platform: "win32",
-        spawn: (plan, env) => {
-          order.push("install");
-          return install.spawn(plan, env);
-        },
-      },
-      onLine: () => undefined,
-      stopService: async () => void order.push("stop"),
+      install: { ...install, platform: "win32" },
+      startService: async () => "0.2.7",
     });
-    expect(order).toEqual(["stop", "install"]);
     expect(out.kind).toBe("failed");
     if (out.kind === "failed") {
       expect(out.reason).toContain("Close your AI tools");
-      expect(out.command).toBe("npm install -g @conveno/cli@latest");
+      expect(out.command).toBe("npm install -g --prefer-online @conveno/cli@0.2.7");
     }
   });
-  it("installs with the matching package manager and reports progress", async () => {
-    const seen: string[] = [];
-    const out = await runUpdate({
-      scriptPath,
-      install: proc(0, ["added 1 package"]),
-      onLine: (l) => seen.push(l),
-      stopService,
-    });
-    expect(out).toEqual({ kind: "done" });
-    expect(seen).toEqual(["added 1 package"]);
-  });
+
   it("says why it failed and what to run", async () => {
     const out = await runUpdate({
-      scriptPath,
+      ...base,
+      scriptPath: scriptPath(),
       install: proc(1, ["npm ERR! EACCES permission denied"]),
-      onLine: () => undefined,
-      stopService,
+      startService: async () => "0.2.7",
     });
     expect(out.kind).toBe("failed");
     if (out.kind === "failed") {
       expect(out.reason).toContain("permissions");
-      expect(out.command).toBe("npm install -g @conveno/cli@latest");
+      expect(out.command).toBe("npm install -g --prefer-online @conveno/cli@0.2.7");
     }
   });
+
   it("shows the command when it cannot tell how it was installed", async () => {
     const spawn = vi.fn();
     const out = await runUpdate({
+      ...base,
       scriptPath: "/work/conveno/packages/cli/dist/bin.js",
       install: { ...proc(0), spawn },
-      onLine: () => undefined,
-      stopService,
+      startService: async () => "0.2.7",
     });
-    expect(out).toEqual({ kind: "manual", command: MANUAL_COMMAND });
+    expect(out).toEqual({ kind: "manual", command: manualCommand("0.2.7") });
     expect(spawn).not.toHaveBeenCalled();
   });
 });

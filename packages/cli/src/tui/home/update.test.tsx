@@ -81,7 +81,7 @@ describe("the update notice", () => {
 
 describe("the update action", () => {
   const run = async (out: UpdateOutcome | Error, state: Partial<AppState> = { update: OUT }) => {
-    const installUpdate = vi.fn(async (onLine?: (l: string) => void) => {
+    const installUpdate = vi.fn(async (_version: string, onLine?: (l: string) => void) => {
       onLine?.("added 1 package");
       if (out instanceof Error) throw out;
       return out;
@@ -96,13 +96,20 @@ describe("the update action", () => {
     await vi.waitFor(() => expect(m.frame()).toContain("Conveno 0.2.2 is installed."));
     expect(m.frame()).toContain("open it again");
     expect(installUpdate).toHaveBeenCalledTimes(1);
+    expect(installUpdate.mock.calls[0]?.[0]).toBe("0.2.2");
     await m.press("\r", () => expect(m.frame()).not.toContain("Update Conveno"));
+  });
+
+  it("says so when the background service is not on the new version", async () => {
+    const { m } = await run({ kind: "done", note: "The background service is still 0.2.1." });
+    await vi.waitFor(() => expect(m.frame()).toContain("Conveno 0.2.2 is installed."));
+    expect(m.frame()).toContain("still 0.2.1");
   });
 
   it("shows progress while it works", async () => {
     let release: (o: UpdateOutcome) => void = () => undefined;
     const installUpdate = vi.fn(
-      (onLine?: (l: string) => void) =>
+      (_version: string, onLine?: (l: string) => void) =>
         new Promise<UpdateOutcome>((res) => {
           onLine?.("added 1 package");
           release = res;
@@ -119,19 +126,22 @@ describe("the update action", () => {
     const { m, installUpdate } = await run({
       kind: "failed",
       reason: "No internet. Check your connection and try again.",
-      command: "npm install -g @conveno/cli@latest",
+      command: "npm install -g --prefer-online @conveno/cli@0.2.2",
     });
     await vi.waitFor(() => expect(m.frame()).toContain("Couldn't update Conveno to 0.2.2."));
     expect(m.frame()).toContain("No internet.");
     expect(m.frame()).toContain("You can also run");
-    expect(m.frame()).toContain("npm install -g @conveno/cli@latest");
+    expect(m.frame()).toContain("npm install -g --prefer-online @conveno/cli@0.2.2");
     await m.press("\r", () => expect(installUpdate).toHaveBeenCalledTimes(2));
   });
 
   it("shows the one command when it cannot tell how it was installed", async () => {
-    const { m } = await run({ kind: "manual", command: "npm install -g @conveno/cli@latest" });
+    const { m } = await run({
+      kind: "manual",
+      command: "npm install -g --prefer-online @conveno/cli@0.2.2",
+    });
     await vi.waitFor(() => expect(m.frame()).toContain("can't tell how it"));
-    expect(m.frame()).toContain("npm install -g @conveno/cli@latest");
+    expect(m.frame()).toContain("npm install -g --prefer-online @conveno/cli@0.2.2");
   });
 
   it("asks npm when nothing is known, from the menu or the key", async () => {

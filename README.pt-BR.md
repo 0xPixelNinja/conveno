@@ -1,4 +1,4 @@
-<!-- source: README.md sha256:8109b6c16477b74d8982f5c36e0e76e11b7113a4a97b96ef816ecb2054ffcc41 synced: 2026-12-11 -->
+<!-- source: README.md sha256:3793375a2776ef2b9c5bb177b5159fcc29fc874749d3cb548a9abed9389a34f1 synced: 2026-12-12 -->
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-poster-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-poster-narrow-light.svg">
@@ -29,6 +29,14 @@ conveno
 ```
 
 Você precisa do Node 24 ou posterior, no macOS, Linux ou Windows. Na primeira execução, ele guia você pela configuração. O [guia de primeiros passos](https://conveno.dev/docs/getting-started/) tem os detalhes.
+
+Para atualizar, pressione `u` no `conveno`. Para atualizar manualmente, pare o serviço, instale a versão exata e depois abra o `conveno` ou execute `conveno setup` para iniciar o serviço de novo:
+
+```sh
+conveno daemon stop
+npm install -g @conveno/cli@<version>
+conveno
+```
 
 ## Um exemplo
 

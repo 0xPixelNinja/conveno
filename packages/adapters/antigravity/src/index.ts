@@ -1143,6 +1143,20 @@ async function questionHook(
 }
 
 /**
+ * agy runs these hooks for a prompt given on its command line (`agy -i`) while its folder-trust
+ * screen still waits, with no folder yet (agy 1.5.30). Whether agy runs PreInvocation again once
+ * the folder is trusted is not known.
+ */
+function awaitsFolderTrust(input: unknown): boolean {
+  return (
+    isObject(input) &&
+    input.cwd === "" &&
+    Array.isArray(input.workspacePaths) &&
+    input.workspacePaths.length === 0
+  );
+}
+
+/**
  * - SessionStart, PreInvocation: both accept `injectSteps`. An injected system message stays in the
  *   conversation, so a step is added only when a message is waiting.
  * - Stop: records the turn end. After a turn that ended on its own (`terminationReason`
@@ -1263,7 +1277,12 @@ async function hook(event: string, input: unknown, ctx: HookContext): Promise<Ho
   }
   // agy has no prompt hook: a model call while the session is not busy starts a turn nobody
   // handed over (the user typed it), so mark it busy here. A turn Conveno started is busy already.
-  if (event === "PreInvocation" && session !== null && session.status !== "busy") {
+  if (
+    event === "PreInvocation" &&
+    session !== null &&
+    session.status !== "busy" &&
+    !awaitsFolderTrust(input)
+  ) {
     try {
       await ctx.client["turn.start"]({ sessionId: session.id });
     } catch {

@@ -159,7 +159,8 @@ export interface AppState {
 
 /** What `installUpdate` came to. */
 export type UpdateOutcome =
-  | { kind: "done" }
+  /** `note`: the install worked, and this went wrong after it. */
+  | { kind: "done"; note?: string }
   | { kind: "failed"; reason: string; command: string }
   /** Conveno cannot tell how it was installed: the person runs `command`. */
   | { kind: "manual"; command: string };
@@ -274,8 +275,8 @@ export interface AppActions {
   rememberModelMenu(cli: CliKind, menu: ModelMenu): Promise<void>;
   /** Ask npm now (even when the daily check is off) for the newest Conveno. Never throws. */
   checkUpdate(): Promise<{ current: string; latest?: string }>;
-  /** Install the newest Conveno the way this one was installed. `onLine` gets progress lines. */
-  installUpdate(onLine?: (line: string) => void): Promise<UpdateOutcome>;
+  /** Install this version the way this Conveno was installed. `onLine` gets progress lines. */
+  installUpdate(version: string, onLine?: (line: string) => void): Promise<UpdateOutcome>;
   /** Read the account and the other computers again, such as after signing in or out. */
   refreshAccount(): Promise<void>;
 }

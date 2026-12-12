@@ -20,7 +20,7 @@ type Phase =
   | { at: "current"; version: string }
   | { at: "offline" }
   | { at: "working"; latest: string }
-  | { at: "done"; latest: string }
+  | { at: "done"; latest: string; note?: string }
   | { at: "failed"; latest: string; reason: string; command: string }
   | { at: "manual"; latest: string; command: string };
 
@@ -48,14 +48,16 @@ export function UpdateScreen({ actions, update, onBack }: UpdateScreenProps) {
     setLine("");
     setPhase({ at: "working", latest });
     actions
-      .installUpdate((l) => {
+      .installUpdate(latest, (l) => {
         if (live.current) setLine(l);
       })
       .then(
         (out) => {
           if (!live.current) return;
-          if (out.kind === "done") setPhase({ at: "done", latest });
-          else if (out.kind === "manual") setPhase({ at: "manual", latest, command: out.command });
+          if (out.kind === "done") {
+            setPhase({ at: "done", latest, ...(out.note ? { note: out.note } : {}) });
+          } else if (out.kind === "manual")
+            setPhase({ at: "manual", latest, command: out.command });
           else setPhase({ at: "failed", latest, reason: out.reason, command: out.command });
         },
         (e: unknown) => {
@@ -124,6 +126,11 @@ export function UpdateScreen({ actions, update, onBack }: UpdateScreenProps) {
     return (
       <Box flexDirection="column" width={w}>
         <Lede>{`Conveno ${phase.latest} is installed.`}</Lede>
+        {phase.note ? (
+          <Text wrap="wrap" {...tint(k.c.error)}>
+            {phase.note}
+          </Text>
+        ) : null}
         <Quiet>Close Conveno and open it again to use it. Your AI tools keep running.</Quiet>
         <Keys keys={[{ k: "enter", label: "ok", run: onBack }]} width={w} />
       </Box>

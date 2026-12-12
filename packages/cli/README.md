@@ -19,6 +19,14 @@ conveno
 
 You need Node 24 or later, on macOS, Linux or Windows. The first run walks you through setup. [Getting started](https://conveno.dev/docs/getting-started/) has the details.
 
+To update, press `u` in `conveno`. To update by hand, stop the service, install the exact version, then open `conveno` or run `conveno setup` to start the service again:
+
+```sh
+conveno daemon stop
+npm install -g @conveno/cli@<version>
+conveno
+```
+
 ## An example
 
 You ask Claude Code to fix the failing auth tests and finish the login page before lunch. It sends the tests to a Codex session and the form to an OpenCode session that has been sitting idle since this morning. Both wake up and start. Codex replies when it is done, because Claude Code asked it to. Grok Build, which writes the docs, has a question only you can answer, so its row turns amber. The activity log reads like the minutes of that meeting:
