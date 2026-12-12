@@ -26,7 +26,7 @@ import type { Conn, Daemon } from "./context.js";
 import { markRead, settleHeld } from "./delivery.js";
 import { targetDone } from "./done.js";
 import { emit, emitSession } from "./events.js";
-import { keepAnswer, postFinished, stopOrphanedHelpers } from "./helpers.js";
+import { keepAnswer, postFailedWake, postFinished, stopOrphanedHelpers } from "./helpers.js";
 import {
   chainHeld,
   countQuickWake,
@@ -236,7 +236,9 @@ export function turnEnd(
     if (cleared) emitSession(daemon, row.id, "updated");
   }
   keepAnswer(daemon, row, p);
+  const woken = [...(daemon.woken.get(p.sessionId) ?? [])];
   const d = endTurn(daemon, row, p, () => postFinished(daemon, row, p));
+  postFailedWake(daemon, row, p, woken);
   stopOrphanedHelpers(daemon);
   return d;
 }
