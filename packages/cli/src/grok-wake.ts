@@ -1,4 +1,4 @@
-import { appendFile, mkdir, open, readFile, rm } from "node:fs/promises";
+import { appendFile, mkdir, open, readdir, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import {
   AGENT_HOST_MIN_VERSION,
@@ -79,8 +79,8 @@ export interface HostApi {
     sessionId: string,
     prompt?: string,
   ): Promise<string | undefined>;
-  /** Grok's error text for the turn of `prompt`, when it failed. */
-  turnError(grokHome: string, sessionId: string, prompt?: string): Promise<string | undefined>;
+  /** Grok's reason the turn `turnId` failed. */
+  turnError(socket: string, sessionId: string, turnId?: string): Promise<string | undefined>;
 }
 
 const REAL_HOST: HostApi = {
@@ -158,6 +158,7 @@ export async function runGrokWake(
   // `grok -p` and other headless runs have nobody to wake.
   const kind = ctx.env.GROK_AGENT_HOST_RUN_KIND;
   if (kind !== undefined && kind !== "interactive") return end("not-interactive");
+  await dropDeadLocks(ctx);
 
   const host: HostApi = { ...REAL_HOST, ...deps.host };
   const grokHome = ctx.env.GROK_HOME || join(ctx.home, ".grok");
@@ -216,6 +217,18 @@ async function grokVersion(ctx: Ctx): Promise<string | undefined> {
     return r.code === 0 ? parseCliVersion(r.stdout) : undefined;
   } catch {
     return undefined;
+  }
+}
+
+/** Markers left by listeners that were killed, of any conversation. */
+async function dropDeadLocks(ctx: Ctx): Promise<void> {
+  const dir = join(ctx.dataDir, LOCK_FOLDER);
+  for (const name of await readdir(dir).catch(() => [])) {
+    const file = join(dir, name);
+    const pid = Number((await readFile(file, "utf8").catch(() => "")).trim());
+    if (Number.isInteger(pid) && pid > 0 && !ctx.isAlive(pid)) {
+      await rm(file, { force: true }).catch(() => undefined);
+    }
   }
 }
 
@@ -361,21 +374,18 @@ async function listen(a: ListenArgs): Promise<Ended> {
           }> => {
             // A host that does not say how the turn ended is taken as finished: the daemon then
             // says that Conveno could not read the answer.
-            let outcome = await host
+            const outcome = await host
               .turnEnd(lease.socket, conversation)
               .catch(() => undefined)
               .then((o) => o ?? ("completed" as const));
-            let text: string | undefined;
-            let error: string | undefined;
+            // A failed turn's answer is Grok's reason, which the sender needs to see.
+            const error =
+              outcome === "failed"
+                ? await host.turnError(lease.socket, conversation, turnId).catch(() => undefined)
+                : undefined;
+            let text = error;
             for (let i = 0; i < ANSWER_TRIES && text === undefined && !signal.aborted; i++) {
               if (i > 0) await sleep(deps.answerWaitMs ?? ANSWER_WAIT_MS);
-              // A failed turn's answer is Grok's error text, which the sender needs to see.
-              error = await host.turnError(grokHome, conversation, sentText).catch(() => undefined);
-              if (error !== undefined) {
-                if (outcome === "completed") outcome = "failed";
-                text = error;
-                break;
-              }
               text = await host
                 .lastAnswer(lease.socket, grokHome, conversation, sentText)
                 .catch(() => undefined);

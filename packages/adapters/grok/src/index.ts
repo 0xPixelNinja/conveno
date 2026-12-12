@@ -906,7 +906,7 @@ async function hookWithoutDaemon(
   const data = asInput(input);
   const id = data.sessionId ?? data.session_id;
   if (inSubagent(data) || typeof id !== "string") return;
-  startListener(ctx.startBackground, id);
+  await startListener(ctx.startBackground, id);
 }
 
 /**
@@ -916,10 +916,13 @@ async function hookWithoutDaemon(
  * everything else itself (Grok's version, the lease, the socket) and ends at once where it cannot
  * work, which leaves the watcher as the way to wake the window. Never throws.
  */
-function startListener(start: HookContext["startBackground"], id: string | undefined): void {
+async function startListener(
+  start: HookContext["startBackground"],
+  id: string | undefined,
+): Promise<void> {
   if (!start || id === undefined || !SAFE_CONVERSATION.test(id)) return;
   try {
-    start([WAKE_SUBCOMMAND, id]);
+    await start([WAKE_SUBCOMMAND, id]);
   } catch {
     // No listener: the Stop hook asks for the watcher instead.
   }
@@ -958,7 +961,7 @@ async function hook(event: string, input: unknown, ctx: HookContext): Promise<Ho
       // Binds the conversation to the window's session (clearing a turn the old one left busy).
       if (!inSubagent(data)) {
         await ownSession(ctx).catch(() => null);
-        startListener(ctx.startBackground, ctx.nativeId);
+        await startListener(ctx.startBackground, ctx.nativeId);
       }
       return EMPTY;
     case SESSION_END_EVENT:

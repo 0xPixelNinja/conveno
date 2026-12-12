@@ -228,6 +228,12 @@ export const DELIVERY_WORDS: Record<DeliveryState, string> = {
 };
 
 /**
+ * The start of a refused message's detail when it was delivered and the turn it woke failed. It
+ * stays "refused" so it is never handed over again, but "Couldn't deliver" would be wrong for it.
+ */
+export const TURN_FAILED = "its turn failed";
+
+/**
  * The plain words for a state, with the adapter's short reason when it gave one. A held message
  * with a reason reads "On hold (reason)": the reason says what it waits for (a turn to end, or the
  * person). The reason's own end punctuation is dropped, since callers end the sentence.
@@ -235,6 +241,7 @@ export const DELIVERY_WORDS: Record<DeliveryState, string> = {
 export function deliveryWords(state: DeliveryState, detail?: string): string {
   const d = detail?.trim().replace(/[.!?;:,\s]+$/, "");
   if (!d) return DELIVERY_WORDS[state];
+  if (state === "refused" && d.startsWith(TURN_FAILED)) return `I${d.slice(1)}`;
   return `${state === "held" ? "On hold" : DELIVERY_WORDS[state]} (${d})`;
 }
 

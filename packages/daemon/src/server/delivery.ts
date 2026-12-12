@@ -66,6 +66,31 @@ export function markRead(
   return changed;
 }
 
+/**
+ * The turn these messages woke failed, so the agent never acted on them: those not read yet are
+ * refused with `detail`, and their senders are told. A turn end does not make them read then.
+ */
+export function refuseWoken(
+  daemon: Daemon,
+  recipient: SessionId,
+  ids: readonly MessageId[],
+  detail: string,
+): void {
+  if (ids.length === 0) return;
+  const at = daemon.iso();
+  const changed = daemon.store.tx(() => {
+    const c = daemon.store
+      .entries(recipient, { ids: [...ids] })
+      .filter((e) => e.state === "delivered")
+      .map(
+        (e): MailboxEntry => ({ ...e, outcome: "refused", outcomeAt: at, outcomeDetail: detail }),
+      );
+    for (const e of c) daemon.store.saveEntry(recipient, e);
+    return c;
+  });
+  tellSenders(daemon, recipient, changed);
+}
+
 function tellSenders(daemon: Daemon, recipient: SessionId, changed: readonly MailboxEntry[]): void {
   for (const e of changed) {
     const from = e.message.from;

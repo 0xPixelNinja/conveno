@@ -68,7 +68,7 @@ export function createActivityTracker(): ActivityTracker {
 
   return {
     history(messages, sessions) {
-      return messages.map((m) => {
+      return messages.flatMap((m) => {
         const sender = sessions.find((s) => s.id === m.from);
         const target = sessions.find((s) => s.id === m.to);
         const from = sender
@@ -77,8 +77,10 @@ export function createActivityTracker(): ActivityTracker {
             ? toolName(m.fromCli)
             : (m.fromName ?? "Someone");
         const to = target ? sessionLabel(target, sessions) : m.toCli ? toolName(m.toCli) : m.toName;
-        const at = Date.parse(m.createdAt);
-        return entry(Number.isNaN(at) ? 0 : at, line(from, to, m.text));
+        const at = Number.isNaN(Date.parse(m.createdAt)) ? 0 : Date.parse(m.createdAt);
+        const said = entry(at, line(from, to, m.text));
+        if (!m.refused) return [said];
+        return [said, entry(at, `${from} → ${to}: ${deliveryWords("refused", m.detail)}`)];
       });
     },
     handle(e, before, now) {

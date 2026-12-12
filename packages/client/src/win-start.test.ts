@@ -9,6 +9,12 @@ describe("wmiCommandLine", () => {
       'cmd.exe /d /s /c ""C:\\Program Files\\nodejs\\node.exe" "C:\\a b\\daemon.js" >>"C:\\d\\s.log" 2>&1"',
     );
   });
+  it("starts node itself with the arguments when there is no log", () => {
+    expect(
+      wmiCommandLine("C:\\n\\node.exe", "C:\\c\\bin.js", undefined, ["grok-wake", "ab-12"]),
+    ).toBe('"C:\\n\\node.exe" "C:\\c\\bin.js" "grok-wake" "ab-12"');
+    expect(wmiCommandLine("node.exe", "bin.js", undefined, ['a"b'])).toBeUndefined();
+  });
   it("refuses a path cmd.exe would read differently", () => {
     expect(wmiCommandLine("node.exe", "C:\\50%\\d.js", "C:\\l.log")).toBeUndefined();
     expect(cmdSafe("C:\\x^y")).toBe(false);

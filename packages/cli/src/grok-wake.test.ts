@@ -137,6 +137,19 @@ describe("runGrokWake: where it does nothing", () => {
     expect(await run).toBe(0);
     await expect(readFile(marker, "utf8")).rejects.toThrow();
   });
+
+  it("removes the marker a killed listener left, even when its window is gone", async () => {
+    const c = await make({ connect: never, isAlive: (pid) => pid !== 999999 });
+    await mkdir(join(c.dataDir, "grok-wake"), { recursive: true });
+    const dead = join(c.dataDir, "grok-wake", "11111111-1111-4111-8111-111111111111");
+    const live = join(c.dataDir, "grok-wake", "22222222-2222-4222-8222-222222222222");
+    await writeFile(dead, "999999");
+    await writeFile(live, String(process.pid + 1));
+    const sessionStatus = async (): Promise<"missing"> => "missing";
+    expect(await runGrokWake(c, [CONV], { host: host({ sessionStatus }) })).toBe(0);
+    await expect(readFile(dead, "utf8")).rejects.toThrow();
+    expect(await readFile(live, "utf8")).toBe(String(process.pid + 1));
+  });
 });
 
 describe("runGrokWake: waking a window", () => {
@@ -301,8 +314,9 @@ describe("runGrokWake: waking a window", () => {
         sent.push(text);
         return { turnId: "turn-9", deliveredAs: "QUEUE" };
       },
-      turnError: async (_home, _id, prompt) =>
-        prompt !== undefined && sent.includes(prompt) ? "You've hit your usage limit" : undefined,
+      turnEnd: async () => "failed",
+      turnError: async (_socket, _id, turnId) =>
+        turnId === "turn-9" ? "You've hit your usage limit" : undefined,
     });
     try {
       await vi.waitFor(async () => expect(await tier(t)).toBe("live"), { timeout: 5_000 });

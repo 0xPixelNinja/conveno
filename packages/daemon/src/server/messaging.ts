@@ -2,6 +2,7 @@ import {
   ackEntries,
   ConvenoError,
   cliDescriptor,
+  deliveryStateOf,
   formatHookContext,
   type MailboxEntry,
   markDelivered,
@@ -249,8 +250,10 @@ function openInstead(
 /** The last messages between sessions, oldest first, for the app's activity list. */
 export function recent(daemon: Daemon, conn: Conn, p: IpcParams<"message.recent">) {
   requireCli(conn, "list recent messages");
-  const messages = daemon.store.recentMessages(p.limit).flatMap(({ message: m, recipient }) => {
+  const messages = daemon.store.recentMessages(p.limit).flatMap(({ entry, recipient }) => {
+    const m = entry.message;
     if (m.kind === "system") return [];
+    const state = deliveryStateOf(entry);
     const to = daemon.store.getSession(recipient);
     if (!to) return [];
     const said = sanitizeLine(m.kind === "text" ? firstLineOf(m.body.text) : m.body.goal);
@@ -269,6 +272,10 @@ export function recent(daemon: Daemon, conn: Conn, p: IpcParams<"message.recent"
         text,
         createdAt: m.createdAt,
         ...(m.finished !== undefined ? { finished: true as const } : {}),
+        ...(state.state === "refused" ? { refused: true as const } : {}),
+        ...(state.state === "refused" && state.detail !== undefined
+          ? { detail: state.detail }
+          : {}),
       },
     ];
   });

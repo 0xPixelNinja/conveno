@@ -41,7 +41,7 @@ export type HookCtx = Pick<
    * Starts `conveno <args>` in the background, detached from this hook (the adapter's
    * `HookContext.startBackground`). Unset where a hook cannot leave a process behind.
    */
-  startBackground?: (args: string[]) => void;
+  startBackground?: (args: string[]) => void | Promise<void>;
   /**
    * Opt-in timing log (env `CONVENO_HOOK_TIMING_LOG`): the file one line per ordinary hook run is
    * appended to. Unset means no clock reads and no file access.

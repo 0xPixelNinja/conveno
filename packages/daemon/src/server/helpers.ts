@@ -19,10 +19,12 @@ import {
   OWNER_SESSION_ID,
   RpcErrorCode,
   SessionId,
+  TURN_FAILED,
   TurnOutcome,
 } from "@conveno/protocol";
 import type { SessionRow } from "../store.js";
 import type { Conn, Daemon } from "./context.js";
+import { refuseWoken } from "./delivery.js";
 import { emitMessage } from "./events.js";
 import { requireCli } from "./ipc.js";
 import { MAX_UNREAD_PER_SESSION } from "./messaging.js";
@@ -97,7 +99,9 @@ export function postFinished(
 
 /**
  * A turn that messages woke failed: each session that sent one gets a finished note with the
- * reason, as a helper's starter does. A helper's starter already gets its own note.
+ * reason, as a helper's starter does. A helper's starter already gets its own note. The person
+ * has no inbox: their messages are refused with the reason, which the app and `conveno` show as
+ * the message's state. Runs before the turn end marks the woken messages read.
  */
 export function postFailedWake(
   daemon: Daemon,
@@ -106,14 +110,28 @@ export function postFailedWake(
   woken: readonly string[],
 ): void {
   if (p.outcome !== "failed" || isHelper(row) || woken.length === 0) return;
-  const senders = new Set(
-    daemon.store.entries(row.id, { ids: woken as MessageId[] }).map((e) => e.message.from),
+  const entries = daemon.store.entries(row.id, { ids: woken as MessageId[] });
+  const owners = entries.filter((e) => e.message.from === OWNER_SESSION_ID);
+  refuseWoken(
+    daemon,
+    row.id,
+    owners.map((e) => e.message.id),
+    failedDetail(p.finalText),
   );
+  const senders = new Set(entries.map((e) => e.message.from));
   for (const from of senders) {
     const to = daemon.store.getSession(from);
     if (!to || isRetired(to) || to.id === row.id) continue;
     sendFinished(daemon, row, to.id, p.outcome, p.finalText);
   }
+}
+
+/** A message state's reason for a failed turn, on one line and within its 200 characters. */
+function failedDetail(reason: string | undefined): string {
+  const flat = (reason ?? "").replace(/\s+/g, " ").trim();
+  if (flat === "") return TURN_FAILED;
+  const text = `${TURN_FAILED}: ${flat}`;
+  return text.length > 200 ? `${text.slice(0, 197)}...` : text;
 }
 
 /** One finished note from `row` to `to`. False when `to`'s mailbox is full. */
