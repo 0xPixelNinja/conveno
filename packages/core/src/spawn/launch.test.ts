@@ -77,6 +77,28 @@ describe("runLaunchFile", () => {
     expect(readSpawnRecord(record)?.pid).toBe(process.pid);
   });
 
+  it("gives the CLI a fresh random token in tokenEnv, and keeps it out of the launch file", async () => {
+    const out = join(dir, "tok.json");
+    const launch = join(dir, "l3.json");
+    const script = `require("fs").writeFileSync(process.argv[1], process.env.AGY_TEST_TOKEN ?? "")`;
+    const spec = {
+      file: process.execPath,
+      args: ["-e", script, out],
+      cwd: dir,
+      title: "w",
+      record: join(dir, "r3.json"),
+      tokenEnv: "AGY_TEST_TOKEN",
+    };
+    writeFileSync(launch, encodeLaunchSpec(spec));
+    expect(decodeLaunchSpec(encodeLaunchSpec(spec)).tokenEnv).toBe("AGY_TEST_TOKEN");
+    await runLaunchFile(launch);
+    const first = readFileSync(out, "utf8");
+    expect(first).toMatch(/^[0-9a-f]{64}$/);
+    writeFileSync(launch, encodeLaunchSpec(spec));
+    await runLaunchFile(launch);
+    expect(readFileSync(out, "utf8")).not.toBe(first);
+  });
+
   it("returns 127 when the program cannot be started", async () => {
     const launch = join(dir, "l2.json");
     writeFileSync(

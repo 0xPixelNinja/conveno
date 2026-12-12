@@ -343,6 +343,7 @@ export async function spawnSession(deps: SpawnDeps, req: SpawnRequest): Promise<
         cwd,
         title: name,
         record: recordPath,
+        ...(spec.windowTokenEnv ? { tokenEnv: spec.windowTokenEnv } : {}),
       };
       writeLaunchFile(launchPath, launch);
       const opened = planTerminal({

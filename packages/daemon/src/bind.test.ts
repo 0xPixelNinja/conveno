@@ -301,6 +301,21 @@ describe("an antigravity window: /new and /resume keep one row", () => {
     // The old conversation's Stop does not touch the new one.
     expect(await bind(c, { cli: "antigravity", nativeId: "conv-1", hostPid: 600 })).toBeNull();
   });
+
+  it("maps a hook run by agy's shared server to the window's row by its conversation", async () => {
+    const c = await h.authed();
+    const win = (await register(c, { cli: "antigravity", hostPid: 600, pid: 1, cwd: "/w/a" }))
+      .session;
+    await bind(c, { cli: "antigravity", nativeId: "conv-1", hostPid: 600, turnStart: true });
+    // The shared server's own MCP server registered a row in the folder the server started in.
+    const server = (await register(c, { cli: "antigravity", hostPid: 700, pid: 2, cwd: "/s" }))
+      .session;
+    const woken = { cli: "antigravity", nativeId: "conv-1", turnStart: true, holderOnly: true };
+    expect((await bind(c, { ...woken, hostPid: 700 }))?.id).toBe(win.id);
+    expect((await bind(c, { ...woken, ppid: 700 }))?.id).toBe(win.id);
+    expect((await byId(c, server.id))?.nativeId).toBeUndefined();
+    expect((await byId(c, win.id))?.nativeId).toBe("conv-1");
+  });
 });
 
 describe("a claude window", () => {

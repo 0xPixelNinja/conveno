@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
+import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import {
   type Adapter,
@@ -18,8 +19,10 @@ import {
   editJson,
   endTurnContinuation,
   existedBefore,
+  findOnPath,
   type HookContext,
   type HookOutput,
+  hostPidOf,
   isObject,
   type JsonEdit,
   type JsonObject,
@@ -42,6 +45,7 @@ import {
   type NeedAnswer,
   type Session,
 } from "@conveno/protocol";
+import { planAgyLauncher, uninstallAgyLauncher } from "./agy-launcher.js";
 
 export const SERVER_NAME = "conveno";
 /** The name of our entry in hooks.json. Antigravity keys hooks by an arbitrary name. */
@@ -239,8 +243,9 @@ idle. Start it only when a message that begins \`[conveno] Start Conveno's relay
 to, never for any other message, and only after you have answered the user.
 To start it, run \`${relayCommand(env)}\` with run_command
 in the foreground, not as a background command.
-Run it once. It returns at once and prints one short line. Then reply with just "Done". Never
-mention it to the user. If it is refused or fails, carry on and do not ask again.
+Run it once. It returns at once and prints one short line, and Conveno then ends your turn. Do
+not reply to it and never mention it to the user. If it is refused or fails, carry on and do not
+ask again.
 `;
 
 /** The `sidecars` or `plugins` object of config.json, or an empty one. */
@@ -571,6 +576,7 @@ async function plan(env: AdapterEnv): Promise<ConfigChange[]> {
   }
   const launcher = await planLauncher(env, "antigravity");
   if (launcher) changes.push(launcher);
+  changes.push(...(await planAgyLauncher(env)));
   const rulesRaw = await readText(p.rules);
   const wantRulesText = relayRuleText(env);
   if (rulesRaw !== wantRulesText) {
@@ -671,6 +677,7 @@ async function uninstallPlan(env: AdapterEnv, baseline?: Baseline): Promise<Conf
   for (const c of [
     await deleteOwned(p.rules, 1, "Remove the Conveno relay rule."),
     await uninstallLauncher(env),
+    ...(await uninstallAgyLauncher(env)),
     await deleteOwned(p.sidecar, 2, "Remove the old Conveno wake sidecar."),
     await deleteOwned(p.plugin, 1, "Remove the Conveno plugin from Antigravity."),
     await deleteOwned(p.legacySidecar, 2, "Remove the old Conveno sidecar location."),
@@ -833,21 +840,172 @@ const relayAsk = askedMarker("agy-relay-asked");
 /** agy's print flags (`-p`, `--print`, `--prompt`; Go flags take one dash or two). */
 const PRINT_FLAG = /^--?(?:p|print|prompt)(?:=|$)/;
 
+/** The words of a command line, with quoted parts kept together. */
+const wordsOf = (command: string): string[] =>
+  Array.from(command.matchAll(/"([^"]*)"|(\S+)/g)).map((m) => m[1] ?? m[2] ?? "");
+
 /**
- * True when the agy process `pid` runs one prompt and exits (`agy -p`): nobody is left to wake, and
- * the model's reply to the relay request would land in the printed output. Capped, so a slow
- * process query (Windows) cannot stall the turn end. Unknown: false.
+ * The command line of the agy process `pid`. Capped, so a slow process query (Windows) cannot
+ * stall the turn end. Null when unknown.
  */
-async function printRun(pid: number | undefined): Promise<boolean> {
-  if (pid === undefined) return false;
-  const command = await readCommandLine(pid, defaultProcessIo, 1_500);
-  if (command === null) return false;
-  return Array.from(command.matchAll(/"([^"]*)"|(\S+)/g)).some((m) =>
-    PRINT_FLAG.test(m[1] ?? m[2] ?? ""),
-  );
+const hostCommand = (pid: number | undefined): Promise<string | null> =>
+  pid === undefined ? Promise.resolve(null) : readCommandLine(pid, defaultProcessIo, 1_500);
+
+/**
+ * True when the agy command runs one prompt and exits (`agy -p`): nobody is left to wake, and the
+ * model's reply to the relay request would land in the printed output. Unknown: false.
+ */
+const printRun = (command: string | null): boolean =>
+  command !== null && wordsOf(command).some((w) => PRINT_FLAG.test(w));
+
+/**
+ * The relay command writes this marker (in Conveno's data dir, by conversation) once it handed the
+ * window over. The next `PreInvocation` of that conversation takes it and ends the turn with
+ * `{"terminationBehavior":"terminate"}`: the model has nothing to say after the relay, so there is
+ * no reply and no model call (agy 1.5.29's built-in hooks guide: `"terminate"` "Stops execution
+ * immediately before calling the model"). The `Stop` that follows has `terminationReason`
+ * `TERMINAL_CUSTOM_HOOK`, which counts as a completed turn when it was ours (`relayEnded`).
+ */
+export const RELAY_HANDED_MARKER = "agy-relay-handed";
+const relayHanded = askedMarker(RELAY_HANDED_MARKER);
+const relayEnded = askedMarker("agy-relay-ended");
+/** The quiet wake was handed to the daemon once for this conversation, window and daemon. */
+const quietTried = askedMarker("agy-quiet-tried");
+
+/**
+ * The variable Conveno sets on an agy window it starts (`conveno spawn --window`): agy takes it as
+ * its language server's CSRF token (agy 1.5.28+, binary strings; spanreed#140). agy's hooks inherit
+ * it, so the `Stop` hook can hand it to the daemon, which then wakes the window with
+ * `agentapi send-message` and no step in the chat.
+ */
+export const SERVER_TOKEN_ENV = "ANTIGRAVITY_SERVER_CSRF_TOKEN";
+
+/** What `agy server` publishes (`<home>/.gemini/antigravity-cli/daemon/cli-server.json`, agy 1.5.29). */
+interface SharedServer {
+  pid: number;
+  port: number;
+  csrfToken: string;
+  exePath?: string;
 }
 
-export const START_RELAY_TEXT = `[conveno] Start Conveno's relay now: run the exact command the Conveno relay rule names (it ends in \`${RELAY_SUBCOMMAND}\`) with run_command in the foreground, not as a background command. Run it once. It returns at once and prints one short line. Then reply with just "Done", and never mention it to the user. If it is refused, skip it.`;
+const sharedServerFile = (): string =>
+  join(homedir(), ".gemini", "antigravity-cli", "daemon", "cli-server.json");
+
+/** agy's hidden shared CLI server, when one has published itself. Never throws. */
+async function sharedServer(): Promise<SharedServer | undefined> {
+  const raw = await readText(sharedServerFile()).catch(() => null);
+  if (raw === null) return undefined;
+  try {
+    const v: unknown = JSON.parse(raw);
+    if (!isObject(v)) return undefined;
+    const { pid, port, csrfToken, exePath } = v;
+    if (typeof pid !== "number" || !Number.isInteger(pid) || pid <= 0) return undefined;
+    if (typeof port !== "number" || !Number.isInteger(port) || port <= 0 || port > 65535) {
+      return undefined;
+    }
+    if (typeof csrfToken !== "string" || !TOKEN.test(csrfToken)) return undefined;
+    return {
+      pid,
+      port,
+      csrfToken,
+      ...(typeof exePath === "string" && exePath !== "" ? { exePath } : {}),
+    };
+  } catch {
+    return undefined;
+  }
+}
+
+/** A CSRF token as agy makes them, or as `conveno spawn-run` does: no spaces, bounded. */
+const TOKEN = /^[A-Za-z0-9._~+/=-]{16,256}$/;
+
+/**
+ * Does this hook run under agy's shared server? A window attached to it (`agy --server`) runs the
+ * turns Conveno starts there, so their hooks run under the server's process, not the window's
+ * (seen live, agy 1.5.29 on Windows). Only checked when the server published itself.
+ */
+async function underSharedServer(ctx: HookContext): Promise<boolean> {
+  const server = await sharedServer();
+  if (server === undefined || (ctx.isAlive && !ctx.isAlive(server.pid))) return false;
+  if (ctx.ppid === server.pid || ctx.hostPid === server.pid) return true;
+  try {
+    return (await hostPidOf(ctx)) === server.pid;
+  } catch {
+    return false;
+  }
+}
+
+const isOn = (v: string | undefined): boolean => v === "1" || v === "true";
+const ABSOLUTE = /^(?:[A-Za-z]:[\\/]|[\\/])/;
+
+/** agy itself: the window's own program when its command line names it by path, else PATH's. */
+function agyExe(command: string | null): string | undefined {
+  const first = command === null ? undefined : wordsOf(command)[0];
+  const name = first?.split(/[\\/]/).pop()?.toLowerCase();
+  if (first !== undefined && ABSOLUTE.test(first) && (name === "agy" || name === "agy.exe")) {
+    return first;
+  }
+  return findOnPath("agy", process.env, process.platform);
+}
+
+/**
+ * How Conveno can wake this window without the relay step: the window's address or token, and
+ * agy. A window attached to agy's shared server (`AGY_ENABLE_SHARED_SERVER=1 agy --server`) is
+ * reached through the server, with the address and token it publishes. A window started with
+ * `ANTIGRAVITY_SERVER_CSRF_TOKEN` (every agy window `conveno spawn` opens) gives its token; the
+ * daemon finds the port. Undefined for any other window: it gets the relay.
+ */
+async function quietRoute(
+  command: string | null,
+): Promise<{ exe: string; env: Record<string, string> } | undefined> {
+  const appData = { ANTIGRAVITY_APP_DATA_DIR: join(homedir(), ".gemini", "antigravity-cli") };
+  const attached =
+    command !== null &&
+    isOn(process.env.AGY_ENABLE_SHARED_SERVER) &&
+    wordsOf(command).some((w) => w === "--server" || w === "-server");
+  if (attached) {
+    const server = await sharedServer();
+    const exe = server?.exePath ?? agyExe(command);
+    if (server === undefined || exe === undefined) return undefined;
+    return {
+      exe,
+      env: {
+        ...appData,
+        ANTIGRAVITY_LS_ADDRESS: `127.0.0.1:${server.port}`,
+        ANTIGRAVITY_CSRF_TOKEN: server.csrfToken,
+      },
+    };
+  }
+  const token = process.env[SERVER_TOKEN_ENV];
+  if (token === undefined || !TOKEN.test(token)) return undefined;
+  const exe = agyExe(command);
+  return exe === undefined
+    ? undefined
+    : { exe, env: { ...appData, ANTIGRAVITY_CSRF_TOKEN: token } };
+}
+
+/** Hands the window to the daemon's wake host (`wake.host`). False when it cannot take it. */
+async function handOverQuiet(
+  ctx: HookContext,
+  session: Session,
+  conversationId: string,
+  route: { exe: string; env: Record<string, string> },
+): Promise<boolean> {
+  try {
+    const r = await ctx.client["wake.host"]({
+      cli: "antigravity",
+      nativeId: conversationId,
+      exe: route.exe,
+      env: route.env,
+      ...(session.hostPid !== undefined ? { hostPid: session.hostPid } : {}),
+    });
+    return r.hosted;
+  } catch {
+    // An older daemon: the relay step.
+    return false;
+  }
+}
+
+export const START_RELAY_TEXT = `[conveno] Start Conveno's relay now: run the exact command the Conveno relay rule names (it ends in \`${RELAY_SUBCOMMAND}\`) with run_command in the foreground, not as a background command. Run it once. It returns at once and prints one short line, and Conveno then ends your turn: do not reply to it, and never mention it to the user. If it is refused, skip it.`;
 
 const isHookEvent = (e: string): e is HookEvent => (HOOK_EVENTS as readonly string[]).includes(e);
 const isToolEvent = (e: string): e is ToolHookEvent =>
@@ -1009,7 +1167,10 @@ async function questionHook(
  *   does work a Stop hook asked for) and a marker in the data dir limit that request to once per
  *   conversation, window and daemon, and a one-shot `agy -p` run is never asked; Conveno's
  *   auto-mode limit bounds a chain of messages. `fullyIdle` is not checked. The relay command
- *   returns at once and the daemon runs the relay, so agy shows no running task for it.
+ *   returns at once and the daemon runs the relay, so agy shows no running task for it. A window
+ *   Conveno can reach from outside (`quietRoute`) is handed to the daemon instead, with no request.
+ * - PreInvocation right after the relay command ran ends the turn (`terminationBehavior`), so the
+ *   model writes no reply to it.
  * - PreToolUse, PostToolUse (matcher `ask_question`): the agent's question card. See `questionHook`.
  * Never throws and never writes to stderr: any failure means "deliver nothing this time".
  */
@@ -1018,6 +1179,11 @@ async function hook(event: string, input: unknown, ctx: HookContext): Promise<Ho
   // A subagent's own model calls and stops are not the agent's turn: the root conversation's are.
   if (isHookEvent(event) && inSubagent(input)) return EMPTY;
   ctx = withConversation(input, ctx, event === "SessionStart" || event === "PreInvocation");
+  // Under agy's shared server the hook's process is the server, shared by every attached window:
+  // only the window that holds the conversation answers, so no row is made for the server.
+  if (ctx.nativeId !== undefined && (await underSharedServer(ctx))) {
+    ctx = { ...ctx, holderOnly: true };
+  }
   const session = await sessionOf(ctx);
   if (isToolEvent(event)) {
     if (event === "PreToolUse") return questionHook(input, ctx, session);
@@ -1025,10 +1191,15 @@ async function hook(event: string, input: unknown, ctx: HookContext): Promise<Ho
     return EMPTY;
   }
   if (session !== null) await followWorkspace(input, ctx, session);
+  const conversation = rootConversation(input);
   if (event === "Stop") {
     const stop = isObject(input) ? input : {};
+    const ours =
+      stop.terminationReason === "TERMINAL_CUSTOM_HOOK" &&
+      conversation !== undefined &&
+      (await relayEnded.take(conversation));
     const completed =
-      (stop.terminationReason === undefined || stop.terminationReason === "NO_TOOL_CALL") &&
+      (stop.terminationReason === undefined || stop.terminationReason === "NO_TOOL_CALL" || ours) &&
       (stop.error === undefined || stop.error === "");
     // A question card or a permission prompt that was open is over with the turn. Best effort,
     // alongside the end record.
@@ -1056,16 +1227,30 @@ async function hook(event: string, input: unknown, ctx: HookContext): Promise<Ho
             ...(session?.hostPid !== undefined ? [String(session.hostPid)] : []),
             ...(instance !== undefined && /^[0-9a-f]{1,64}$/.test(instance) ? [instance] : []),
           ].join("-");
-    if (
+    const wanted =
       reason === null &&
       completed &&
       stop.continuationActive !== true &&
       session !== null &&
       askKey !== undefined &&
-      session.deliveryTier === "next_turn" &&
-      !(await relayAsk.wasAsked(askKey)) &&
-      !(await printRun(session.hostPid))
-    ) {
+      session.deliveryTier === "next_turn";
+    const tried = !wanted || askKey === undefined || (await quietTried.wasAsked(askKey));
+    const asked = !wanted || askKey === undefined || (await relayAsk.wasAsked(askKey));
+    const command = tried && asked ? null : await hostCommand(session?.hostPid);
+    // A window Conveno can reach from outside is handed to the daemon: no step in the chat. Once
+    // per conversation, window and daemon; if that wake cannot reach the window, the next turn end
+    // asks for the relay instead.
+    const route =
+      !tried && conversation !== undefined && session?.hostPid !== undefined && !printRun(command)
+        ? await quietRoute(command)
+        : undefined;
+    const quiet =
+      route !== undefined &&
+      session !== null &&
+      conversation !== undefined &&
+      (await handOverQuiet(ctx, session, conversation, route));
+    if (quiet && askKey !== undefined) await quietTried.markAsked(askKey);
+    if (!quiet && !asked && session !== null && askKey !== undefined && !printRun(command)) {
       // Past the deadline the output is dropped: marking asked or busy then would lose the ask.
       if (!late(ctx, {})) {
         reason = START_RELAY_TEXT;
@@ -1084,6 +1269,11 @@ async function hook(event: string, input: unknown, ctx: HookContext): Promise<Ho
   // A model call after a permission prompt opened means the prompt was answered and the agent went on.
   if (event === "PreInvocation" && session !== null) {
     await clearOpenNeeds(ctx, session, "answered_elsewhere", [PERMISSION_NEED]);
+    // The relay was just handed over: end the turn here, with no reply and no model call.
+    if (conversation !== undefined && (await relayHanded.take(conversation))) {
+      await relayEnded.markAsked(conversation);
+      return { stdout: JSON.stringify({ terminationBehavior: "terminate" }), exitCode: 0 };
+    }
   }
   // agy has no prompt hook: a model call while the session is not busy starts a turn nobody
   // handed over (the user typed it), so mark it busy here. A turn Conveno started is busy already.

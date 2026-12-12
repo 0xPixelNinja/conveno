@@ -163,14 +163,15 @@ describe("plan", () => {
     expect(rule).toContain("only when a message that begins `[conveno] Start Conveno's relay now`");
     expect(START_RELAY_TEXT.startsWith("[conveno] Start Conveno's relay now")).toBe(true);
     expect(rule).toContain("in the foreground, not as a background command");
-    expect(rule).toContain(
-      'Run it once. It returns at once and prints one short line. Then reply with just "Done"',
-    );
+    // Conveno ends the turn after the relay starts: the model is never asked for a reply.
+    for (const text of [rule, START_RELAY_TEXT]) {
+      expect(text).not.toContain('"Done"');
+      expect(text).toContain("Conveno then ends your turn");
+    }
     expect(rule).not.toContain("prints nothing");
     expect(START_RELAY_TEXT).not.toContain("prints nothing");
     expect(START_RELAY_TEXT).not.toContain("IsDaemon");
     expect(START_RELAY_TEXT).toContain("in the foreground");
-    expect(START_RELAY_TEXT).toContain('reply with just "Done"');
   });
 
   it("removes the tool hook groups on uninstall, and installs again from nothing to nothing", async () => {
@@ -1442,6 +1443,171 @@ describe("conversations and permission prompts", () => {
     };
     const out = await run(old.client, "Stop", { conversationId: root });
     expect(out).toEqual({ stdout: "", exitCode: 0 });
+  });
+});
+
+describe("quiet wake and the quiet relay", () => {
+  const CONV = "ec33ebf9-0cba-4100-8142-c61503f6c5aa";
+  const TOKEN = "a".repeat(64);
+  const keys = [
+    "XDG_DATA_HOME",
+    "LOCALAPPDATA",
+    "HOME",
+    "USERPROFILE",
+    "ANTIGRAVITY_SERVER_CSRF_TOKEN",
+    "AGY_ENABLE_SHARED_SERVER",
+  ] as const;
+  const saved = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
+  beforeEach(() => {
+    process.env.XDG_DATA_HOME = join(home, "data");
+    process.env.LOCALAPPDATA = join(home, "data");
+    process.env.HOME = home;
+    process.env.USERPROFILE = home;
+  });
+  afterEach(() => {
+    for (const k of keys) {
+      if (saved[k] === undefined) delete process.env[k];
+      else process.env[k] = saved[k];
+    }
+  });
+
+  const me = {
+    id: newSessionId(),
+    name: "agy@web",
+    cli: "antigravity",
+    hostPid: 8100,
+    deliveryTier: "next_turn",
+  };
+  const stopOf = (over: Record<string, unknown> = {}) => ({
+    conversationId: CONV,
+    terminationReason: "NO_TOOL_CALL",
+    continuationActive: false,
+    ...over,
+  });
+  const make = (wake: (p: Record<string, unknown>) => unknown = () => ({ hosted: true })) => {
+    const host = vi.fn(async (p: Record<string, unknown>) => wake(p));
+    const bind = vi.fn(async (_p: Record<string, unknown>) => ({ session: me }));
+    const turnEnd = vi.fn(async (_p: Record<string, unknown>) => ({ messages: [], remaining: 0 }));
+    const client = {
+      "session.bind": bind,
+      "turn.end": turnEnd,
+      "turn.start": vi.fn(async () => ({})),
+      "message.deliver": vi.fn(async () => ({ messages: [], remaining: 0 })),
+      "wake.host": host,
+    } as unknown as ConvenoClient;
+    return { client, host, bind, turnEnd };
+  };
+  const writeServer = async (over: Record<string, unknown> = {}) => {
+    const dir = join(home, ".gemini", "antigravity-cli", "daemon");
+    await mkdir(dir, { recursive: true });
+    const { writeFile } = await import("node:fs/promises");
+    await writeFile(
+      join(dir, "cli-server.json"),
+      JSON.stringify({ pid: 9100, port: 51234, csrfToken: "b".repeat(36), ...over }),
+    );
+  };
+
+  it("hands a window started with a token to the daemon instead of asking for the relay", async () => {
+    process.env.ANTIGRAVITY_SERVER_CSRF_TOKEN = TOKEN;
+    commandLines.set(8100, "/opt/agy/agy");
+    const { client, host } = make();
+    const out = await agy.hook("Stop", stopOf(), { client, hostPid: 8100 });
+    expect(out).toEqual({ stdout: "", exitCode: 0 });
+    expect(host).toHaveBeenCalledWith({
+      cli: "antigravity",
+      nativeId: CONV,
+      exe: "/opt/agy/agy",
+      env: expect.objectContaining({ ANTIGRAVITY_CSRF_TOKEN: TOKEN }),
+      hostPid: 8100,
+    });
+    expect(host.mock.calls[0]?.[0].env).not.toHaveProperty("ANTIGRAVITY_LS_ADDRESS");
+  });
+
+  it("asks for the relay on the next turn end when that wake did not take", async () => {
+    process.env.ANTIGRAVITY_SERVER_CSRF_TOKEN = TOKEN;
+    commandLines.set(8100, "/opt/agy/agy");
+    const { client, host } = make();
+    await agy.hook("Stop", stopOf(), { client, hostPid: 8100 });
+    const next = await agy.hook("Stop", stopOf(), { client, hostPid: 8100 });
+    expect(JSON.parse(next.stdout).reason).toBe(START_RELAY_TEXT);
+    expect(host).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks for the relay at once when the daemon cannot host the wake", async () => {
+    process.env.ANTIGRAVITY_SERVER_CSRF_TOKEN = TOKEN;
+    commandLines.set(8100, "/opt/agy/agy");
+    const { client } = make(() => ({ hosted: false }));
+    const out = await agy.hook("Stop", stopOf(), { client, hostPid: 8100 });
+    expect(JSON.parse(out.stdout).reason).toBe(START_RELAY_TEXT);
+  });
+
+  it("asks for the relay in a window that has no token", async () => {
+    commandLines.set(8100, "/opt/agy/agy");
+    const { client, host } = make();
+    const out = await agy.hook("Stop", stopOf(), { client, hostPid: 8100 });
+    expect(JSON.parse(out.stdout).reason).toBe(START_RELAY_TEXT);
+    expect(host).not.toHaveBeenCalled();
+  });
+
+  it("wakes a window attached to agy's shared server with the address and token it published", async () => {
+    process.env.AGY_ENABLE_SHARED_SERVER = "1";
+    commandLines.set(8100, "/opt/agy/agy --server");
+    await writeServer({ exePath: "/opt/agy/agy" });
+    const { client, host } = make();
+    await agy.hook("Stop", stopOf(), { client, hostPid: 8100, isAlive: () => false });
+    expect(host).toHaveBeenCalledWith(
+      expect.objectContaining({
+        exe: "/opt/agy/agy",
+        env: expect.objectContaining({
+          ANTIGRAVITY_LS_ADDRESS: "127.0.0.1:51234",
+          ANTIGRAVITY_CSRF_TOKEN: "b".repeat(36),
+        }),
+      }),
+    );
+  });
+
+  it("maps a hook that runs under the shared server to the holder of its conversation", async () => {
+    await writeServer();
+    const { client, bind } = make();
+    await agy.hook(
+      "PreInvocation",
+      { conversationId: CONV },
+      { client, ppid: 9100, isAlive: () => true },
+    );
+    expect(bind.mock.calls[0]?.[0]).toMatchObject({ nativeId: CONV, holderOnly: true });
+    // A hook under the window itself binds as before.
+    bind.mockClear();
+    await agy.hook("PreInvocation", { conversationId: CONV }, { client, hostPid: 8100 });
+    expect(bind.mock.calls[0]?.[0]).not.toHaveProperty("holderOnly");
+  });
+
+  it("ends the turn after the relay was handed over, once, and counts that turn as completed", async () => {
+    const { askedMarker } = await import("@conveno/core");
+    await askedMarker("agy-relay-handed").markAsked(CONV);
+    const { client, turnEnd } = make();
+    const pre = await agy.hook(
+      "PreInvocation",
+      { conversationId: CONV },
+      { client, hostPid: 8100 },
+    );
+    expect(JSON.parse(pre.stdout)).toEqual({ terminationBehavior: "terminate" });
+    const again = await agy.hook(
+      "PreInvocation",
+      { conversationId: CONV },
+      { client, hostPid: 8100 },
+    );
+    expect(again.stdout).not.toContain("terminate");
+    await agy.hook("Stop", stopOf({ terminationReason: "TERMINAL_CUSTOM_HOOK" }), {
+      client,
+      hostPid: 8100,
+    });
+    expect(turnEnd.mock.calls[0]?.[0]).toMatchObject({ outcome: "completed" });
+    // Another hook's terminate is not Conveno's: the turn failed.
+    await agy.hook("Stop", stopOf({ terminationReason: "TERMINAL_CUSTOM_HOOK" }), {
+      client,
+      hostPid: 8100,
+    });
+    expect(turnEnd.mock.calls[1]?.[0]).toMatchObject({ outcome: "failed" });
   });
 });
 

@@ -1,8 +1,9 @@
 import { execFile, spawn, spawnSync } from "node:child_process";
-import { RELAY_SUBCOMMAND } from "@conveno/adapter-antigravity";
+import { RELAY_HANDED_MARKER, RELAY_SUBCOMMAND } from "@conveno/adapter-antigravity";
 import { connect } from "@conveno/client";
 import {
   type Ancestry,
+  askedMarker,
   type ConvenoClient,
   type DaemonWakeHost,
   defaultIsAlive,
@@ -10,6 +11,7 @@ import {
   type WakeStop,
 } from "@conveno/core";
 import type { Session } from "@conveno/protocol";
+import { loopbackPorts } from "./agy-port.js";
 import { watchConversation } from "./agy-watch.js";
 import { type Ctx, connectOpts } from "./ctx.js";
 
@@ -31,6 +33,12 @@ import { type Ctx, connectOpts } from "./ctx.js";
  * (an older daemon, or none), the command starts the same relay as a process of its own, outside
  * agy's command: detached on POSIX, through WMI on Windows, where agy kills every process of a
  * command's job object when the command ends and allows no breakaway (checked live, agy 1.5.26).
+ *
+ * The daemon runs the same relay for a window the antigravity `Stop` hook hands over without the
+ * model: one attached to agy's shared server (the address and token come from its discovery file)
+ * or one started with `ANTIGRAVITY_SERVER_CSRF_TOKEN` (only the token: `findLsAddress` tries the
+ * agy process's own loopback ports). After a hand-over from the chat the command leaves a marker,
+ * and the next `PreInvocation` hook ends the turn, so the model writes no reply.
  *
  * `send-message` answers exit 0 and echoes any recipient id, even one no conversation has (agy
  * 1.5.25, checked live), so a send alone never proves the conversation exists. The relay asks
@@ -75,6 +83,8 @@ export interface ServeDeps {
   run?: SendRun;
   /** Replaces the reader of agy's log (permission prompts, cancelled turns), for tests. */
   watch?: typeof watchConversation;
+  /** Replaces the lookup of the loopback ports agy listens on, for tests. */
+  ports?: (pid: number, platform: NodeJS.Platform) => Promise<number[]>;
 }
 
 /** How the command hands a window to the daemon. True: the daemon runs its relay now. */
@@ -264,8 +274,11 @@ async function reportUnknown(client: ConvenoClient, sessionId: string, ids: stri
   }
 }
 
-/** Why a relay ended. `stopped`: asked to, or agy exited. */
-type RelayEnd = "stopped" | "superseded" | "no_session" | "gone";
+/**
+ * Why a relay ended. `stopped`: asked to, or agy exited. `no_address`: the window's language
+ * server answered on none of agy's loopback ports with the token it was given.
+ */
+type RelayEnd = "stopped" | "superseded" | "no_session" | "gone" | "no_address";
 
 const END: Partial<Record<WakeStop | "no_session" | "one_shot", string>> = {
   no_session:
@@ -318,16 +331,48 @@ function agentApiEnv(w: RelayWindow): NodeJS.ProcessEnv {
 }
 
 /**
+ * The language server address of a window that was handed over with only its token (a window
+ * started with `ANTIGRAVITY_SERVER_CSRF_TOKEN`, see the adapter's quiet wake): the first loopback
+ * port of the agy process where `agentapi get-conversation-metadata` knows the conversation with
+ * that token. The token goes only to ports that agy process holds. Undefined when none answers.
+ */
+export async function findLsAddress(
+  io: AgentApiIo,
+  exe: string,
+  conversationId: string,
+  agyPid: number,
+  ports: NonNullable<ServeDeps["ports"]> = loopbackPorts,
+): Promise<string | undefined> {
+  for (const port of await ports(agyPid, io.platform).catch(() => [])) {
+    const address = `127.0.0.1:${port}`;
+    const env = { ...io.env, ANTIGRAVITY_LS_ADDRESS: address };
+    if ((await conversationKnown({ ...io, env }, exe, conversationId)) === true) return address;
+  }
+  return undefined;
+}
+
+/**
  * One agy window's relay, until it is stopped, agy exits, or it cannot serve the window. Runs in
  * the daemon (`agyRelayHost`) or, as a fallback, in a process of its own. Prints nothing.
  */
 export async function serveRelay(w: RelayWindow, deps: ServeDeps): Promise<RelayEnd> {
   const exe = w.exe;
+  let conversationId = w.conversationId;
+  const agyPid =
+    w.agyPid !== undefined && Number.isInteger(w.agyPid) && w.agyPid > 0 ? w.agyPid : undefined;
   const io: AgentApiIo = {
     platform: deps.platform,
-    ...(deps.run ? { run: deps.run } : { env: agentApiEnv(w) }),
+    env: agentApiEnv(w),
+    ...(deps.run ? { run: deps.run } : {}),
   };
-  let conversationId = w.conversationId;
+  if (!w.env.ANTIGRAVITY_LS_ADDRESS) {
+    const address =
+      agyPid === undefined
+        ? undefined
+        : await findLsAddress(io, exe, conversationId, agyPid, deps.ports);
+    if (address === undefined) return "no_address";
+    io.env = { ...io.env, ANTIGRAVITY_LS_ADDRESS: address };
+  }
   if ((await conversationKnown(io, exe, conversationId)) === false) return "gone";
 
   const controller = new AbortController();
@@ -335,8 +380,6 @@ export async function serveRelay(w: RelayWindow, deps: ServeDeps): Promise<Relay
   const stop = () => controller.abort();
   deps.signal.addEventListener("abort", stop, { once: true });
   if (deps.signal.aborted) stop();
-  const agyPid =
-    w.agyPid !== undefined && Number.isInteger(w.agyPid) && w.agyPid > 0 ? w.agyPid : undefined;
   const agyTimer =
     agyPid !== undefined
       ? setInterval(() => {
@@ -640,11 +683,10 @@ export async function runAgyRelay(
   // command ends now and prints one short line: the model reads no output as a failure and runs it
   // again, or waits to say something. Running it twice is harmless.
   const handed = await (deps.handOver ?? handOver)(ctx, window(agy.pid));
-  if (handed === "already") {
-    ctx.out(`${RELAY_ALREADY}\n`);
-    return 0;
-  }
   if (!handed) await (deps.detach ?? detach)(ctx, agy.pid).catch(() => undefined);
-  ctx.out(`${RELAY_ON}\n`);
+  // The next model call has nothing to say: the PreInvocation hook ends the turn there, with no
+  // reply and no model call (adapter README, "Quiet relay").
+  await askedMarker(RELAY_HANDED_MARKER, ctx.dataDir).markAsked(conversationId);
+  ctx.out(`${handed === "already" ? RELAY_ALREADY : RELAY_ON}\n`);
   return 0;
 }
