@@ -1517,3 +1517,22 @@ describe("home: away and closed sessions", () => {
     expect(m.frame()).not.toContain("Needs you");
   });
 });
+
+describe("the header when no other computer is linked", () => {
+  it("does not say other computers are connected when this one is alone", async () => {
+    const relay = (peers: unknown[]) =>
+      ({
+        state: "connected",
+        device: { deviceId: "id-desk", name: "desk", fingerprint: "ab:cd" },
+        peers,
+      }) as never;
+    const alone = mount({
+      state: { account: { signedIn: true, plan: "pro" } as never, relay: relay([]) },
+      columns: 120,
+      rows: 30,
+    });
+    await flush();
+    expect(alone.frame()).toContain("not linked yet");
+    expect(alone.frame()).not.toContain("other computers connected");
+  });
+});

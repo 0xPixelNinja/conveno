@@ -713,6 +713,9 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
     ...(remote > 0 ? [{ text: `${remote} on other computers` }] : []),
   ];
   const relay = state.relay?.state;
+  const linkedOthers = state.devices
+    ? state.devices.devices.filter((d) => !d.self).length
+    : (state.relay?.peers?.length ?? 0);
   const middle =
     state.connection === "daemon-down"
       ? "reconnecting…"
@@ -723,7 +726,9 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
           : state.connection === "error"
             ? "can't reach Conveno"
             : relay === "connected"
-              ? "running · other computers connected"
+              ? linkedOthers > 0
+                ? "running · other computers connected"
+                : "running · not linked yet"
               : relay === "connecting" || relay === "disconnected"
                 ? "running · reaching other computers…"
                 : relay === "upgrade_required"

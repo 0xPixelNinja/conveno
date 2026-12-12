@@ -367,6 +367,29 @@ describe("other computers", () => {
     await vi.waitFor(() => expect(confirmPair).toHaveBeenCalledWith("1"));
   });
 
+  it("keeps Add a computer together on one row while waiting", async () => {
+    for (const columns of [50, 60, 70, 80]) {
+      const r = renderAt(
+        <Kit>
+          <DialogProvider>
+            <ComputersScreen
+              store={fakeStore(pro, { pair: () => new Promise(() => undefined) })}
+              deps={fakeDeps()}
+              onBack={() => undefined}
+            />
+          </DialogProvider>
+        </Kit>,
+        columns,
+        24,
+      );
+      await pressUntil(r.stdin, "a", () =>
+        expect(r.lastFrame() ?? "").toContain("Waiting for the other computer"),
+      );
+      expect(r.lastFrame() ?? "").toContain("Don't choose Add a computer there.");
+      r.unmount();
+    }
+  });
+
   it("tells the person what to do on the other computer, in the app", async () => {
     const m2 = mount(
       (s) => <ComputersScreen store={s} deps={fakeDeps()} onBack={() => undefined} />,
