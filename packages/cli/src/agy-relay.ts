@@ -1,4 +1,6 @@
 import { execFile, spawn, spawnSync } from "node:child_process";
+import { open } from "node:fs/promises";
+import { join } from "node:path";
 import { RELAY_HANDED_MARKER, RELAY_SUBCOMMAND } from "@conveno/adapter-antigravity";
 import { connect } from "@conveno/client";
 import {
@@ -11,7 +13,7 @@ import {
   type WakeStop,
 } from "@conveno/core";
 import type { Session } from "@conveno/protocol";
-import { loopbackPorts } from "./agy-port.js";
+import { lsHttpPort } from "./agy-log.js";
 import { watchConversation } from "./agy-watch.js";
 import { type Ctx, connectOpts } from "./ctx.js";
 
@@ -37,7 +39,7 @@ import { type Ctx, connectOpts } from "./ctx.js";
  * The daemon runs the same relay for a window the antigravity `Stop` hook hands over without the
  * model: one attached to agy's shared server (the address and token come from its discovery file)
  * or one `conveno spawn-run` started with `ANTIGRAVITY_SERVER_CSRF_TOKEN` (the runner gave the
- * daemon the token, `wake.token`; `findLsAddress` tries the agy process's own loopback ports). After a hand-over from the chat the command leaves a marker,
+ * daemon the token, `wake.token`; `findLsAddress` reads the port from agy's log). After a hand-over from the chat the command leaves a marker,
  * and the next `PreInvocation` hook ends the turn, so the model writes no reply.
  *
  * `send-message` answers exit 0 and echoes any recipient id, even one no conversation has (agy
@@ -83,8 +85,8 @@ export interface ServeDeps {
   run?: SendRun;
   /** Replaces the reader of agy's log (permission prompts, cancelled turns), for tests. */
   watch?: typeof watchConversation;
-  /** Replaces the lookup of the loopback ports agy listens on, for tests. */
-  ports?: (pid: number, platform: NodeJS.Platform) => Promise<number[]>;
+  /** Replaces the check that the window still shows a conversation, for tests. */
+  shown?: (conversationId: string) => Promise<boolean | undefined>;
 }
 
 /** How the command hands a window to the daemon. True: the daemon runs its relay now. */
@@ -275,8 +277,8 @@ async function reportUnknown(client: ConvenoClient, sessionId: string, ids: stri
 }
 
 /**
- * Why a relay ended. `stopped`: asked to, or agy exited. `no_address`: the window's language
- * server answered on none of agy's loopback ports with the token it was given.
+ * Why a relay ended. `stopped`: asked to, or agy exited. `no_address`: agy's log names no port
+ * for the window's language server, or it did not answer there with the token it was given.
  */
 type RelayEnd = "stopped" | "superseded" | "no_session" | "gone" | "no_address";
 
@@ -332,23 +334,53 @@ function agentApiEnv(w: RelayWindow): NodeJS.ProcessEnv {
 
 /**
  * The language server address of a window that was handed over with only its token (a window
- * `conveno spawn-run` started with `ANTIGRAVITY_SERVER_CSRF_TOKEN`): the first loopback
- * port of the agy process where `agentapi get-conversation-metadata` knows the conversation with
- * that token. The token goes only to ports that agy process holds. Undefined when none answers.
+ * `conveno spawn-run` started with `ANTIGRAVITY_SERVER_CSRF_TOKEN`): the plain HTTP port agy's
+ * log names for that agy process, when `agentapi get-conversation-metadata` knows the
+ * conversation there with that token. Undefined otherwise.
  */
 export async function findLsAddress(
   io: AgentApiIo,
   exe: string,
   conversationId: string,
   agyPid: number,
-  ports: NonNullable<ServeDeps["ports"]> = loopbackPorts,
+  appDataDir: string,
 ): Promise<string | undefined> {
-  for (const port of await ports(agyPid, io.platform).catch(() => [])) {
-    const address = `127.0.0.1:${port}`;
-    const env = { ...io.env, ANTIGRAVITY_LS_ADDRESS: address };
-    if ((await conversationKnown({ ...io, env }, exe, conversationId)) === true) return address;
+  const port = await lsHttpPort(appDataDir, agyPid);
+  if (port === undefined) return undefined;
+  const address = `127.0.0.1:${port}`;
+  const env = { ...io.env, ANTIGRAVITY_LS_ADDRESS: address };
+  return (await conversationKnown({ ...io, env }, exe, conversationId)) === true
+    ? address
+    : undefined;
+}
+
+/**
+ * Does an agy window still show this conversation? agy locks `presence/<id>.lock` in its data
+ * folder while a window has the conversation open, and unlocks it at once on /clear or /resume,
+ * before any hook runs (agy 1.5.29). Undefined when it cannot tell.
+ */
+export async function conversationShown(
+  appDataDir: string,
+  conversationId: string,
+  platform: NodeJS.Platform,
+): Promise<boolean | undefined> {
+  // Checked on Windows only, where the lock blocks reads (seen live). Elsewhere it is not known
+  // whether agy holds the file open or how it locks it.
+  if (platform !== "win32" || !UUID.test(conversationId)) return undefined;
+  let file: Awaited<ReturnType<typeof open>>;
+  try {
+    file = await open(join(appDataDir, "presence", `${conversationId}.lock`), "r");
+  } catch {
+    return undefined;
   }
-  return undefined;
+  try {
+    await file.read(Buffer.alloc(1), 0, 1, 0);
+    return false;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === "EBUSY" ? true : undefined;
+  } finally {
+    await file.close().catch(() => undefined);
+  }
 }
 
 /**
@@ -368,9 +400,9 @@ export async function serveRelay(w: RelayWindow, deps: ServeDeps): Promise<Relay
   };
   if (!w.env.ANTIGRAVITY_LS_ADDRESS) {
     const address =
-      agyPid === undefined
+      agyPid === undefined || w.appDataDir === undefined
         ? undefined
-        : await findLsAddress(io, exe, conversationId, agyPid, deps.ports);
+        : await findLsAddress(io, exe, conversationId, agyPid, w.appDataDir);
     if (address === undefined) return "no_address";
     io.env = { ...io.env, ANTIGRAVITY_LS_ADDRESS: address };
   }
@@ -390,6 +422,13 @@ export async function serveRelay(w: RelayWindow, deps: ServeDeps): Promise<Relay
   agyTimer?.unref();
 
   const runWaker = deps.runWaker ?? sharedWaker;
+  const appDataDir = w.appDataDir;
+  const shown =
+    deps.shown ??
+    ((id: string) =>
+      appDataDir === undefined
+        ? Promise.resolve(undefined)
+        : conversationShown(appDataDir, id, deps.platform));
   const pollMs = deps.pollMs ?? 3_000;
   const findMs = deps.findMs ?? 600_000;
   const retryBase = deps.retryMs ?? 2_000;
@@ -480,6 +519,7 @@ export async function serveRelay(w: RelayWindow, deps: ServeDeps): Promise<Relay
             controller.abort();
             return false;
           }
+          if ((await shown(target)) === false) return false;
           const r = await sendOutcome(io, exe, target, relayText(text, messages.length));
           if (r === "unknown") {
             await reportUnknown(

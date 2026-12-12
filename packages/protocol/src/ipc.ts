@@ -538,7 +538,7 @@ export const ipcMethods = {
    * A window hands the daemon what its own wake needs (Antigravity: the conversation, agy's
    * `agentapi` and the language server's address and CSRF token, from the agent's shell or from
    * agy's shared server; with no token the daemon uses the one `wake.token` gave for `hostPid`, and
-   * with no address it finds the port among agy's own loopback ports). The daemon keeps it in
+   * with no address it reads the port of `hostPid` from agy's log). The daemon keeps it in
    * memory only, never logs or stores it, and runs the wake until the window's process `hostPid`
    * exits. A newer request for the same window replaces the older one (`already: true`).
    * `hosted: false`: this daemon has no wake host for `cli`, or no token for the window.

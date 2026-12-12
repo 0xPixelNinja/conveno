@@ -10,7 +10,8 @@
 ### Fixed
 
 - Antigravity windows Conveno opens are now woken quietly. agy removes the token from its own environment, so the window that starts agy now hands it to the daemon.
-- After `/clear` in an Antigravity window, a message wakes the new conversation, not the old one.
+- After `/clear` in an Antigravity window, a message wakes the new conversation, not the old one. A message sent before the next prompt there now waits for it. Before, it ran in the old conversation, out of sight, and was marked read.
+- Conveno no longer makes an Antigravity window it opened print a TLS handshake error.
 - A session can no longer send a message to itself.
 - When Conveno wakes a Grok window and the turn fails, the sender now gets a failed note with Grok's own error text, such as a usage limit. Before, the sender heard nothing.
 

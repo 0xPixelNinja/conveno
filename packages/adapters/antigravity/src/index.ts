@@ -941,7 +941,7 @@ function agyExe(command: string | null): string | undefined {
  * token when the hook can find them. A window attached to agy's shared server
  * (`AGY_ENABLE_SHARED_SERVER=1 agy --server`) is reached through the server, with the address and
  * token it publishes. For any other window the daemon uses the token `conveno spawn-run` gave it
- * for this agy process (`wake.token`) and finds the port; with none, it does not take the window,
+ * for this agy process (`wake.token`) and reads the port from agy's log; with none, it does not take the window,
  * which then gets the relay.
  */
 async function quietRoute(
