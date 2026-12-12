@@ -35,6 +35,8 @@ Keywords MUST, SHOULD, MAY are used as in RFC 2119.
 Session {
   id: SessionId            name: SessionName        cli: CliKind
   cliVersion?: string(1..64)
+  model?: string(1..200)  (the model and effort a background helper runs on, when known; not stored)
+  variant?: SessionVariant  (set when the session is a desktop app of the CLI)
   deviceId: DeviceId       cwd: string
   repo?: { root: string, remoteUrlHash?: Sha256Hex }
   pid?: int > 0          (the MCP server process)
@@ -48,6 +50,11 @@ Session {
   startedByName?: SessionName | RemoteSessionName   (that session's name now; set by the daemon)
   spawned: bool (default false)   spawnDepth: int >= 0   (see 5.6)
   unreadCount?: int >= 0   (messages queued for it and not yet shown)
+  unreadQuiet?: int >= 0   (how many of those were sent with wake: false)
+  lastSentAt?: IsoTimestamp (when it last sent a message)
+  nativeId?: string        (the CLI's own session id, set by hooks with session.setNative)
+  wakeable?: bool          (can a message wake it? false: it waits for the next prompt)
+  awaitsFirstMessage?: true (an Antigravity window with no first turn yet: messages wait for the person to type)
   needsYou?: NeedsYou[0..8]  (what it waits on the person for, oldest first; section 5.10)
   waitingForYou?: true     (remote sessions only: it waits for the person on its own computer)
   wakeStopped?: { reason: "quick_wakes"|"chain"|"hourly", since }  (section 5.7)
@@ -214,10 +221,13 @@ Session-scoped methods carry the caller's `sessionId` explicitly. The last colum
 | `session.unregister` | `{ sessionId }` | `{ ok: true }` |
 | `session.rename` | `{ sessionId, name }` | `{ session }` |
 | `session.setStatus` | `{ sessionId, status?, statusText? }` (at least one; `statusText: null` clears) | `{ session }` |
-| `session.byHost` | `{ pid, cwd? }` | `{ session: Session \| null }`. The one online session whose `hostPid` equals `pid`. Exact equality only. No match, or two sessions with the same `hostPid`, gives `null`: the daemon never guesses and never looks at `hostPids`. Hooks use it to find their session. With `cwd` (optional, added without a version change), only sessions whose registered `cwd` is the same folder count: trailing separators are ignored, `\` equals `/` and case is ignored on Windows, the same comparison `session.peek` uses. A CLI whose one host process serves several folders (OpenCode 2.x) sends it. Two sessions with the same `hostPid` and the same folder stay ambiguous and give `null`. |
+| `session.byHost` | `{ pid, cwd?, nativeId?, includeOffline? }` | `{ session: Session \| null }`. The one online session whose `hostPid` equals `pid`. Exact equality only. No match, or two sessions with the same `hostPid`, gives `null`: the daemon never guesses and never looks at `hostPids`. Hooks use it to find their session. With `cwd` (optional, added without a version change), only sessions whose registered `cwd` is the same folder count: trailing separators are ignored, `\` equals `/` and case is ignored on Windows, the same comparison `session.peek` uses. A CLI whose one host process serves several folders (OpenCode 2.x) sends it. Two sessions with the same `hostPid` and the same folder stay ambiguous and give `null`. With `nativeId` (the CLI's own session id, see `session.setNative`) the online session that holds it wins; no online session holding it gives `null`. `includeOffline: true` also matches a session that went offline and is still in its removal grace (the online one first), for a hook that puts messages back as its CLI exits. |
 | `session.hostOf` | `{ cli, ppid, launcherPaths? }` (`launcherPaths` at most 4 paths of 1024 chars) | `{ online, complete, hostPid? }`. Added without a version change. The daemon walks up from the hook's parent pid and answers the host CLI's pid, so the hook need not read the process table (on Windows that takes a process start and about 0.2 s; the daemon keeps one WMI query helper running). `online: false` when no online session of `cli` exists: nothing to deliver to. `complete: false` when the daemon could not read the process table, or on Windows when its query helper is still starting (the first request after the daemon starts); the hook then reads it itself, with its own direct-parent fallback. The answer is only a pid: the hook still calls `session.byHost` with it. An older daemon answers method-not-found and the hook reads the table itself. |
 | `session.window` | `{ cli, cwd, windowPid, nativeId? }` | `{ session: Session \| null }`. For a CLI that can tell the windows of one folder apart (OpenCode's terminal app, through its window plugin). The window holds one session for as long as `windowPid` lives: the online session of the folder that no live window holds (one with no conversation first), or, when every one is held, a new copy of the folder's session without an MCP process of its own. `null` when the folder has no online session of `cli` yet; the caller asks again. With `nativeId` the session also follows that conversation (as `session.bind` with a turn start does, but a busy state the window's own wake set is kept), unless another live window holds it. A copy lives while its window does and needs no heartbeat; when a window dies the folder's session stays for its MCP server, or folds into another window's copy (its mail goes with it). Held in memory: a restarted daemon learns its windows from their next call. `session.bind` takes `holderOnly`: only a session that already holds `nativeId` answers, whatever process the hook runs under (agy's shared server runs the hooks of the turns it starts for an attached window), and no window is moved to it. With several sessions in one folder, `session.bind` gives a conversation nobody holds to the one session that has no conversation yet, and to none when that is ambiguous. |
-| `session.forget` | `{ ids?, names?, olderThanMs?, dryRun = false }` (at least one of `ids`, `names`, `olderThanMs`) | `{ forgotten: { id, name }[], skippedOnline: { id, name }[] }`. Removes offline sessions on the person's request. See below. |
+| `session.bind` | `{ cli, nativeId, sessionId?, pid?, hostPid?, ppid?, cwd?, turnStart = false, holderOnly? }` (one of `sessionId`, `hostPid`, `ppid`) | `{ session: Session \| null, needsHost? }`. Binds a conversation (the CLI's own session id) to the window's session. The session that already holds `nativeId` wins; an MCP caller with a row of its own is merged into it. Otherwise the window's session takes the id, but only on a turn start (`turnStart`). A hook may send `ppid` instead of `hostPid`; the answer is then a session, `null`, or `needsHost: true`, and the hook asks again with `hostPid`. `holderOnly`: see `session.window`. |
+| `session.setNative` | `{ sessionId, nativeId }` | `{ session }`. A hook records the CLI's own id for its session (Codex's thread id). One online session holds an id at a time: setting it clears it from any other. |
+| `session.setCwd` | `{ sessionId, cwd, variant? }` | `{ session }`. A hook of a desktop app session says which workspace the app has open. The daemon moves the session there (its folder, repo, and a name made from the folder unless the person renamed it). `variant` marks a session the MCP server could not tell from the CLI. |
+| `session.remove` | `{ sessionId }` | `{ ok: true }`. Removes the session. |
 | `turn.start` | `{ sessionId, typed?, continuation? }` | `{ session }`. A prompt started a turn: status `busy`. Hooks on the prompt event call it. Unless a daemon wake is running as this turn (a CLI that runs a wake as a user-looking turn) or `continuation` is set (Conveno's own ask, such as Antigravity's relay), it is the person's turn: it has 0 hops, it lifts a limit pause (`wakeStopped`), and the hops of what the session still holds start over at 0. `typed` (the CLI says the person typed it): a daemon wake handed over long ago that never became a turn goes back to queued. |
 | `turn.end` | `{ sessionId, allowContinue = true, interrupted?, idle?, outcome?, finalText?, nativeTurnId?, maxChars?, spool? }` (`outcome`: `completed`, `interrupted`, `failed`, `refused` or `max_tokens`; `finalText` up to 200,000 characters) | `TurnDelivery`. A turn ended. If auto mode allows it, the waiting messages are handed over (marked delivered) to continue with, and the session stays `busy`. Otherwise the session becomes `idle` and `messages` is empty. `allowContinue: false` only records the end. A session in `waiting_on_question` is left as it is. `interrupted: true` (the person stopped the turn; Codex's `Interrupt` hook) never continues and always makes the session `idle`; what the last daemon wake handed over counts as unread at once, and no daemon wake is tried until a turn starts or ends again. `idle: true` (the CLI is idle and no turn runs): a daemon wake handed over long ago that never became a turn goes back to queued. For a helper, an `outcome` makes the daemon send the helper's starter the finished note once the helper is idle (section 5.12); for any other session the end is only recorded. `maxChars` (500..200,000): the framed text of what is handed over stays within it, the rest stays queued; a first message that is over it alone stays queued and comes back as a cut preview. `spool`: the name of the turn spool file the hook kept this end in (section 5.12); the daemon removes it. |
 | `turn.wake` | `{ sessionId, listenerId, nativeId?, maxChars? }` (`listenerId`: 8 to 64 of `[A-Za-z0-9_-]`) | `TurnDelivery & { superseded }`. An idle-wake listener asks for work. Same hand-over as `turn.end`, but only while the session is `idle`, and an idle session stays idle when nothing is handed over. The newest `listenerId` of a session wins: an older one gets `superseded: true` and must stop. `nativeId`: the conversation this listener serves; when the session has moved to another one (`session.bind`), the listener gets nothing and `superseded: true`. `maxChars` as in `turn.end`. |
@@ -229,7 +239,10 @@ Session-scoped methods carry the caller's `sessionId` explicitly. The last colum
 | `message.inbox` | `{ sessionId, unreadOnly = true, limit = 50 }` (limit 1..200) | `{ messages, unreadCount }`. `unreadOnly` returns only messages never shown, that is neither delivered by a hook nor read, oldest first. With `unreadOnly: false` the newest messages come first. A response is capped at about 900 KB; the rest stay unread for the next call. |
 | `message.deliver` | `{ sessionId, limit = 20 }` (limit 1..200) | `{ messages, remaining }`. Atomically returns messages not yet delivered (urgent first, then `createdAt`) and marks them delivered, not read. At most about 900 KB of messages are returned per call; `remaining` counts the rest. Hooks use it; `message.inbox` still returns and marks read. |
 | `message.ack` | `{ sessionId, ids }` (1..100 ids) | `{ acked }` |
-| `spawn.request` | `{ sessionId, cli, prompt, cwd?, mode = "visible", name? }` (`mode`: `visible`\|`headless`) | `{ requestId, mode, sessionId? }`; `sessionId` is present only once the new session has registered. Approval from the person missing: error -32003. |
+| `message.requeue` | `{ sessionId, ids }` (1..100 ids) | `{ requeued }`. A waker could not put delivered messages in front of the agent: they go back to queued, and a session the wake made busy is idle again. Read or acked messages stay as they are. |
+| `message.recent` | `{ limit = 50 }` (1..200) | `{ messages }`. The last messages between sessions, oldest first, for the app's activity list. Never system messages or the person's own. `cli` connections only. |
+| `owner.send` | `{ to, text, replyTo?, urgent?, wake? }` | As `message.send`. The person's own voice: the recipient sees `fromName` "you". `cli` connections only. |
+| `permission.ask` | `{ sessionId, title?, kind?, timeoutMs, unanswered? }` (`timeoutMs` 0..1,800,000; `0` waits for the person as long as the helper runs; `unanswered`: `deny` (default) or `allow`) | `{ answer }`: `allow_once`, `allow_always`, `deny`, `unanswered` or `worker_offline`. A helper asks to run a tool call its policy denies. The person answers on Conveno's screen or in the starter's question box; no session answers for them. Section 5.10. |
 | `events.subscribe` | `{ sessionId, topics? }` (default: all) | `{ subscribed }` |
 | `session.notifyWhenDone` | `{ sessionId, target }` | `{ target: { id, name }, done }`. Section 5.7. |
 | `session.note` | `{ sessionId, text }` (1..1800 characters) | `{ sent }`. A background helper's host tells the session that started the helper about the helper itself (a model it could not set, tool calls that were not allowed, a failed prompt, a stop it did not ask for). The daemon posts it as its own `system` notice (`event: "helper.note"`, the text as `detail`), not as a message from the helper. It wakes that session. `sent: false` when no session started the helper. |
@@ -256,27 +269,14 @@ session id it knows. The token is the only boundary, and it is per user.
 key). Names are unique per account: `session.register` and `session.rename` fail with -32006 on
 a collision.
 
-`session.forget` is housekeeping for the machine's user, driven by `conveno forget`. It removes
-only sessions whose status is `offline`, never a live one. `ids` are session ids; `names` are exact
-names or simple globs where `*` matches any run of characters (names are not unique among offline
-sessions, so a name can select several). A session is selected when it matches `ids` or `names`
-(with neither, every session is a candidate), and then, when `olderThanMs` is set, only if it was
-last seen at least that many milliseconds ago; `olderThanMs: 0` therefore means every offline
-session. Online candidates picked by `ids` or `names` come back in `skippedOnline` and are left
-alone; with `olderThanMs` alone they are ignored. Removing a session deletes its mailbox rows, the
-messages addressed to it, in the same transaction. Messages it sent that sit in other sessions'
-mailboxes stay, and their `fromName` and `fromCli` keep the sender readable. With `dryRun` the
-result is the same and nothing changes. The daemon emits no event for a forgotten session. Unknown
-ids and patterns that match nothing are not errors: they appear in neither list. There is
-deliberately no MCP tool for this. Forgetting sessions is something the person does for their own
-machine, not something one agent should do to the others.
-
 Recipient resolution and its errors (all -32002 NotFound):
 
 | Case | Message |
 |---|---|
 | unknown name or id | `No session named "<to>". Run list_sessions to see who is available.` |
 | retired session (a background helper that ended) | `Session "<name>" has ended. Run list_sessions to see who is available.` |
+
+Sending to yourself is -32602 InvalidParams: `A session cannot send a message to itself.` A session that sends to `you` gets -32602 too: `The user reads your replies in this session. Answer there instead of sending a message.`
 
 Away and offline sessions are recipients like any other: the message is queued for them. A name
 several sessions share means the present one, else the newest.
@@ -405,7 +405,7 @@ A window spawn that times out ends the runner's process tree and asks the person
 window: Windows Terminal keeps the tab of an ended process open, and Codex's shared server may finish
 a turn the window started.
 
-`spawn_session` input: `{ cli: "claude"|"codex"|..., cwd?, name?, task?, headless?, mode?, allow? }` (`mode`: `visible`|`headless`|`acp`; `headless: true` is `mode: "headless"`; `allow` see 6.8). It returns
+`spawn_session` input: `{ cli: "claude"|"codex"|..., cwd?, name?, task?, window?, access?, model?, effort? }` (`window: true` opens a terminal window instead of a background helper; `access`: `read`|`edit`|`full`, default the person's Helper access setting, not for window helpers). It returns
 text naming the new session once it has registered, or a tool error. `cwd` must be inside the user's
 home folder or inside a folder where a session connected to Conveno is open (the caller's own folder counts; the default).
 
@@ -563,9 +563,9 @@ not closed.
 
 ### 5.9 Permission relay (removed)
 
-The experimental permission relay (`conveno permissions relay`, the `PermissionRequest` hook, the
+The experimental permission relay (`conveno permissions relay`, the relay's `PermissionRequest` hook for Codex and Claude Code, the
 `permission.relay` and `permission.request` methods and `permission` tickets) is gone. A background
-helper's calls outside its access preset are put to the person with `permission.ask` (section 5.10). Uninstall still removes an old `PermissionRequest` hook entry.
+helper's calls outside its access preset are put to the person with `permission.ask` (section 5.10). Uninstall still removes an old `PermissionRequest` hook entry. Claude Code's current `PermissionRequest` hook belongs to section 5.10.
 
 ### 5.10 Needs you
 

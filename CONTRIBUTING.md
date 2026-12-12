@@ -35,6 +35,10 @@ node packages/cli/dist/bin.js setup
 | `pnpm build` | `tsdown` in every package, through turbo |
 | `pnpm test` | `vitest run` in every package, through turbo, two packages at a time (more starves the daemon, relay and workerd tests of CPU and they time out) |
 | `pnpm check:release` | Check that the published package and the workspace versions agree |
+| `pnpm check:style` | Copy rules on user-facing text (no long dashes, exclamation marks, marketing words or emoji; "computer" in app copy), against `scripts/style-baseline.txt` |
+| `pnpm check:translations` | Check that the translated READMEs match README.md |
+| `pnpm release:bump` | Set the version of every package for a release (see RELEASING.md) |
+| `pnpm refs` | Fetch the read-only reference copies of other CLIs into `reference/` |
 
 Run the scripts through pnpm, not `pnpm -r`: turbo runs the `generate` step that `build`,
 `typecheck` and `test` need.
@@ -58,8 +62,8 @@ Use Conventional Commits: `type(scope): subject`.
 
 - Subject in lowercase imperative mood, no trailing period, 72 characters or fewer.
 - Types: `feat`, `fix`, `docs`, `chore`, `refactor`, `test`, `ci`, `build`, `style`, `perf`.
-- Scopes: `brand`, `protocol`, `cli`, `client`, `daemon`, `mcp`, `core`, `crypto`, `relay`,
-  `adapters`, `e2e`, `release`, `repo`, `deps`.
+- Scopes: `acp`, `brand`, `protocol`, `cli`, `client`, `daemon`, `mcp`, `core`, `crypto`, `relay`,
+  `adapters`, `e2e`, `release`, `repo`, `deps`. An adapter's own name (`grok`, `antigravity`) also works.
 - Use the body to say why, when the diff does not make it obvious.
 
 Examples:
@@ -122,9 +126,9 @@ when" items and the prose are on you.
    `conversationMetaKey`. Add `tools.grok.minimum` to `packages/core/src/compat.json`.
 4. **Only when the CLI needs them:** `packages/core/src/spawn/access.ts` if it words its tool
    calls in a way the access filter must parse; in `packages/cli/src`, `hook-skip.ts` (Grok runs
-   Claude's hooks, so `GROK_HOOK_EVENT` skips them), `watch.ts` and `main.ts` (Grok's idle-wake
-   monitor), `uninstall.ts` (files the adapter leaves in the data folder). Update
-   `packages/cli/README.md` and `tui/DESIGN.md` where they list the tools.
+   Claude's hooks, so `GROK_HOOK_EVENT` skips them), `watch.ts`, `grok-wake.ts` and `main.ts` (Grok's
+   idle wake), `uninstall.ts` (files the adapter leaves in the data folder). Update
+   `tui/DESIGN.md` where it lists the tools.
 5. **Real-CLI check** (`packages/e2e/real-cli`): `clis.ts` (`CLI_IDS`, `BIN`, `LABEL`, `oneShot`, the
    signed-out pattern), `wake.ts` (its start command), the pair and auto steps in `run.mjs`,
    `DEFAULT_CLIS` in `perm.mjs`, the `--clis` help text in `run.mjs`, `wake.mjs` and `perm.mjs`, and
@@ -150,7 +154,7 @@ Every contribution must follow these rules. A pull request that breaks one will 
 1. Never read, store or forward any provider login token or credential file. Adapters read only an
    allowlist of paths.
 2. Spawn only the unmodified official CLI, under its own login or the user's API key.
-3. Spawn only on the user's own machine, when a session or the owner asks. Nothing runs on a schedule
+3. Spawn only on the user's own computer, when a session or the owner asks. Nothing runs on a schedule
    by default.
 4. The relay carries messages between the user's own sessions only. It never calls a model provider
    and never runs agents.

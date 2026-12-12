@@ -40,7 +40,7 @@ SIGINT or SIGTERM after closing cleanly.
 - Shutdown: `daemon.shutdown` replies `{ ok: true }`, then stops listening, closes the store, removes the socket (POSIX) and the lock file, and exits 0. `conveno daemon stop` uses it.
 - Log: unexpected errors, with their stacks, go to `<data>/logs/daemon.log` (mode 0600). At 1 MiB the file moves to `daemon.log.1`, replacing the older one. Request parameters are never logged. The reply to the client names this path.
 - Start log: a client that starts the daemon sends its stdout and stderr to `<data>/logs/daemon-start.log`, truncated at each start. It catches what the daemon prints before its own log is open, such as a crash at startup, and a failed start shows its last lines.
-- Hook lookup: `session.byHost` takes the hook's host pid and returns the one online session whose `hostPid` equals it. No walking to ancestors; none or two matches give `null`.
+- Hook lookup: `session.byHost` takes the hook's host pid and returns the one online session whose `hostPid` equals it, narrowed by `cwd` and `nativeId` when given. No walking to ancestors; none or two matches give `null`.
 - Liveness: every 15 s a session with no heartbeat for 45 s becomes away (`awaySince`), which changes
   nothing else: it keeps its mail, questions to the person and permission requests. Away
   for 10 minutes while its host runs, it counts as closed (`offline`), still with nothing else
@@ -66,8 +66,8 @@ SIGINT or SIGTERM after closing cleanly.
   Open questions (`needs`) and done watches are kept in the store across a restart.
   `session.list` returns open sessions (away ones included); `includeOffline` also returns closed ones.
 - Status text is reduced to one line: control characters become spaces and whitespace collapses.
-- Clients cannot send `system` messages, and `conveno`, `system` and `user` are
-  reserved session names. Binding a session to the connection that registered it is planned.
+- Clients cannot send `system` messages, and `conveno`, `lead`, `orchestrator`, `you`,
+  `system` and `user` are reserved session names. Binding a session to the connection that registered it is planned.
 - Idle exit: after `idleExitMs` with no online sessions, no client that follows every event (the app)
   and no pairing running.
 - `session.unregister` marks the session offline (the row stays so old messages keep their sender).
@@ -81,7 +81,7 @@ No runtime dependencies beyond `protocol` and `core`.
 
 ## Relay client
 
-`src/relay/` connects this machine to the owner's other machines through the relay.
+`src/relay/` connects this computer to the owner's other computers through the relay.
 `server.ts` only wires it in: remote sessions are added to `session.list`, `message.send` falls back
 to them when no local session matches, and `relay.status` and `devices.*` are answered by it.
 
@@ -100,8 +100,8 @@ to them when no local session matches, and `relay.status` and `devices.*` are an
   `relay.db` with its `-wal` and `-shm` files (mode 0600: the signed device list, an unresolved
   conflict about it, this device's name, the ids of envelopes already accepted, messages waiting
   for their sender's session list, and the local alias ids of remote sessions). The relay device id is
-  separate from the session store's. Deleting both files (with the daemon stopped) gives the machine
-  a new identity, which is how a revoked machine can be paired again.
+  separate from the session store's. Deleting both files (with the daemon stopped) gives the computer
+  a new identity, which is how a revoked computer can be paired again.
 - Before it first connects, it binds the login to this device id at the account service, so
   the access token carries it as `did`. It reconnects with exponential backoff up to 60 seconds, and
   waits 60 seconds after an authentication error. When the relay says the list revokes this device,
