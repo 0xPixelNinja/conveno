@@ -1581,6 +1581,27 @@ describe("quiet wake and the quiet relay", () => {
     expect(bind.mock.calls[0]?.[0]).not.toHaveProperty("holderOnly");
   });
 
+  it("never tells a turn the daemon woke quietly to run the relay", async () => {
+    process.env.ANTIGRAVITY_SERVER_CSRF_TOKEN = TOKEN;
+    commandLines.set(8100, "/opt/agy/agy");
+    await apply(await agy.plan(env()));
+    const rule = await read(rulesPath());
+    expect(rule).not.toContain("wake this conversation");
+    expect(rule).toContain("not in a turn Conveno started");
+    const { client, host } = make();
+    expect((await agy.hook("Stop", stopOf(), { client, hostPid: 8100 })).stdout).toBe("");
+    expect(host).toHaveBeenCalledTimes(1);
+    // The woken turn: the daemon's wake runs, so the session is live.
+    const live = { ...me, deliveryTier: "live", status: "busy" };
+    (client as unknown as Record<string, unknown>)["session.bind"] = async () => ({
+      session: live,
+    });
+    for (const event of ["PreInvocation", "Stop"]) {
+      const out = await agy.hook(event, stopOf(), { client, hostPid: 8100 });
+      expect(out.stdout).not.toContain("agy-relay");
+    }
+  });
+
   it("ends the turn after the relay was handed over, once, and counts that turn as completed", async () => {
     const { askedMarker } = await import("@conveno/core");
     await askedMarker("agy-relay-handed").markAsked(CONV);
