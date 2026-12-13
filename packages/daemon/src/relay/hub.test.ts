@@ -1145,6 +1145,26 @@ describe("a link in progress when the login ends", () => {
     expect(s.state).toBe("failed");
     expect(s.error).toMatch(/signed out/);
   });
+
+  it("tells the linked computers it stopped, so their request closes", async () => {
+    const relay = new FakeRelay();
+    const B = raw(relay, "desktop", () => []);
+    relay.list = createChain(B.id, B.pub, TS);
+    let ended = false;
+    const A = await hub(relay, () => undefined, {
+      tokenFn: async (_r, did) => {
+        if (ended)
+          throw new AccountError("session_expired", "The login has expired or was revoked.");
+        return testToken({ sub: "u", plan: "pro", exp: 4e9, did });
+      },
+    });
+    await A.hub.linkStart();
+    ended = true;
+    await A.hub.recheck();
+    expect(
+      await until(() => B.pairs.find((m) => m.type === "abort"), "an abort at the linked computer"),
+    ).toMatchObject({ reason: "cancelled" });
+  });
 });
 
 describe("a login the relay refuses", () => {
