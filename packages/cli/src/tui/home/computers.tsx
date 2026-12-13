@@ -642,7 +642,7 @@ export function ComputersScreen({ store, deps, onBack }: ComputersProps) {
         deps={deps}
         onSignedIn={() => {
           setPhase({ k: "idle" });
-          void actions.refreshAccount();
+          void actions.refreshAccount({ signedIn: true });
         }}
         onCancel={() => setPhase({ k: "idle" })}
       />

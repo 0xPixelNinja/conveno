@@ -28,6 +28,8 @@ export const ERROR_REASONS = [
   "device_not_in_list",
   "list_reset",
   "no_such_device",
+  /** Several computers in the list have the name given: the message lists their ids. */
+  "ambiguous_name",
   "relay_offline",
   /** The other computer is not connected to the relay right now. */
   "computer_offline",

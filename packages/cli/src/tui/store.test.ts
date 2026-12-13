@@ -442,6 +442,24 @@ describe("store: the account is checked with the server", () => {
     expect(client.calls["relay.recheck"]).toHaveBeenCalled();
   });
 
+  it("tells the daemon about a new sign-in even when the plan looks the same as before", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json(status)),
+    );
+    client = fakeClient({ relay: true });
+    const made = await make(client);
+    await writeAccountTokens(dataPaths(made.ctx.platform, made.ctx.dataDir).account, {
+      accessToken: "a",
+      refreshToken: "r",
+      expiresAt: 4e12,
+    });
+    await made.store.actions.refreshAccount();
+    const before = client.calls["relay.recheck"]?.mock.calls.length ?? 0;
+    await made.store.actions.refreshAccount({ signedIn: true });
+    expect(client.calls["relay.recheck"]?.mock.calls.length).toBe(before + 1);
+  });
+
   it("shows a revoked login as signed out", async () => {
     expect(await signedIn(() => new Response("no", { status: 401 }))).toEqual({
       signedIn: false,

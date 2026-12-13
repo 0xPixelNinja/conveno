@@ -181,6 +181,23 @@ describe("a new computer asks to link", () => {
     expect(m.frame()).toContain("Dev-PC stopped linking.");
   });
 
+  it("makes way for a new request when the computer asks again after it stopped", async () => {
+    const m = mount({ requests: [request()] });
+    await m.ready();
+    m.store.set({ requests: [request({ state: "failed", reason: "cancelled" })] });
+    await m.settle();
+    m.store.set({
+      requests: [
+        request({ state: "failed", reason: "cancelled" }),
+        fakeRequest("r2", { name: "Dev-PC" }),
+      ],
+    });
+    await m.settle();
+    await m.ready();
+    expect(m.frame()).not.toContain("stopped linking");
+    expect(m.frame()).toContain("Not me");
+  });
+
   it("shows the plan's limit instead of the buttons", async () => {
     const m = mount({ requests: [request({ reason: "device_limit" })] });
     await m.settle();

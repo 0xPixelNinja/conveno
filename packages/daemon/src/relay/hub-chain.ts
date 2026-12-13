@@ -307,7 +307,8 @@ export async function revoke(
   if (!byId && byName.length > 1) {
     throw new ConvenoError(
       RpcErrorCode.Conflict,
-      `Several devices are named "${p.device}". Revoke by device id instead.`,
+      `Several computers are named "${p.device}": ${byName.map((m) => m.deviceId).join(", ")}.`,
+      "ambiguous_name",
     );
   }
   const target = byId ?? byName[0];
