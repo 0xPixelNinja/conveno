@@ -277,7 +277,7 @@ export function saveIdentity(hub: RelayHub): void {
 function idle(hub: RelayHub, state: RelayStateName, detail: string): void {
   if (state === "logged_out") {
     if (hub.linkReady) announceSignedOut(hub);
-    failLink(hub, LINK_TEXT.signedOut);
+    failLink(hub, LINK_TEXT.signedOut, "cancelled");
   }
   hub.connState = state;
   hub.detail = detail;
