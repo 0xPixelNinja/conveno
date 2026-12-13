@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.7-rc.3 (2026-12-13)
+
+### Fixed
+
+- A new session's first message to a session on another computer now arrives, instead of being refused as from an unknown sender.
+- Checking a message you sent to another computer now says whether it was delivered or refused, not only that it was sent.
+
 ## 0.2.7-rc.2 (2026-12-13)
 
 ### Fixed
