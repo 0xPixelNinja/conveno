@@ -92,14 +92,10 @@ export default {
     }
     const auth = await verifyAccessToken(token, env);
     if (!auth.ok) return fail(auth.status, auth.code, auth.message);
-    // Checked after the token, so a client whose upgrade failed can repeat the request without
-    // the upgrade and learn why: 401/403 with a code, or 426 when the token is fine.
-    if (req.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
-      return fail(426, "upgrade_required", "Connect with a WebSocket upgrade.");
-    }
-    // The room gets only the verified claims, nothing else from the client request.
+    // The room gets only the verified claims, nothing else from the client request. A request
+    // without the upgrade gets the room's checks too: 401/403 with a code (a reset or a deleted
+    // account), or 426 when the token is fine.
     const headers = new Headers({
-      Upgrade: "websocket",
       [ACCOUNT_HEADER]: auth.accountId,
       [DEVICE_HEADER]: auth.deviceId,
       [EXPIRY_HEADER]: String(auth.expiresAt),
@@ -108,6 +104,8 @@ export default {
       [MAX_DEVICES_HEADER]: String(auth.maxDevices),
       [PLAN_HEADER]: auth.plan,
     });
+    if (req.headers.get("Upgrade")?.toLowerCase() === "websocket")
+      headers.set("Upgrade", "websocket");
     const stub = env.ACCOUNT_ROOM.get(env.ACCOUNT_ROOM.idFromName(auth.accountId));
     return stub.fetch(new Request("https://room/connect", { headers }));
   },

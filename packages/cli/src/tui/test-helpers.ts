@@ -37,6 +37,7 @@ export function fakeClient(
   const calls: Record<string, ReturnType<typeof vi.fn>> = {};
   const answers: Record<string, (p: never) => unknown> = {
     "session.list": () => ({ sessions: data.sessions ?? [] }),
+    "relay.recheck": () => ({}),
     "events.subscribe": () => ({ subscribed: [] }),
     "message.recent": () => ({ messages: data.recent ?? [] }),
     "owner.send": (p: { to: string }) => ({

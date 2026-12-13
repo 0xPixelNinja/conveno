@@ -15,7 +15,7 @@ import {
   signedInAccountApi,
 } from "@conveno/core";
 import { COMMANDS, parseFlags } from "./args.js";
-import type { Ctx } from "./ctx.js";
+import { type Ctx, connectOpts } from "./ctx.js";
 import { cmd, fail } from "./fmt.js";
 
 /** Things a test replaces. */
@@ -40,6 +40,20 @@ const accountIo = (
   now: () => ctx.now().getTime(),
   ...(io.fetch ? { fetch: io.fetch } : {}),
 });
+
+/** Tell a running daemon the sign-in changed, so it connects or disconnects now. Never throws. */
+export async function pokeDaemon(ctx: Ctx): Promise<void> {
+  try {
+    const c = await ctx.connect(connectOpts(ctx, false));
+    try {
+      await c["relay.recheck"]({});
+    } finally {
+      await c.close();
+    }
+  } catch {
+    // No daemon running: it reads the sign-in when it starts.
+  }
+}
 
 /** Show the code as ABCD-1234, the way the page asks for it. */
 export const showCode = (code: string): string =>
@@ -127,6 +141,7 @@ export async function runLogin(
       ...(io.sleep ? { sleep: io.sleep } : {}),
     });
     await completeLogin(tokenFile(ctx), session, aio);
+    await pokeDaemon(ctx);
     let plan = "";
     try {
       plan = ` Plan: ${planLine(ctx, await fetchAccountStatus(session, aio))}.`;
@@ -152,6 +167,7 @@ export async function runLogout(
   if (typeof parsed === "number") return parsed;
   const server = accountServer(ctx);
   const r = await logoutAccount(tokenFile(ctx), accountIo(ctx, io, server));
+  await pokeDaemon(ctx);
   if (!r.hadLogin) {
     ctx.out("You were not signed in.\n");
     return 0;

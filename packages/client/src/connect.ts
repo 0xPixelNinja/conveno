@@ -103,6 +103,7 @@ const CLIENT_METHODS = [
   "owner.send",
   "events.subscribe",
   "relay.status",
+  "relay.recheck",
   "devices.list",
   "devices.link",
   "devices.linkStatus",

@@ -309,6 +309,7 @@ Relay and device methods. They are answered by the daemon's relay client (sectio
 | Method | Params | Result |
 |---|---|---|
 | `relay.status` | `{}` | `{ state, detail?, relayUrl, device: { deviceId, name, fingerprint }, peers: DeviceInfo[], list?, conflict? }`. `state` is `logged_out`, `unpaired` (signed in, not in a device list), `connecting`, `connected`, `disconnected`, `device_limit` (the relay refused this device because the plan links no more computers), `revoked` or `upgrade_required`. |
+| `relay.recheck` | `{}` | `{}`. Reads the sign-in again and connects now, instead of at the next periodic check. Sent after a sign-in, a sign-out or a trial start. Answers when the check is done. |
 | `devices.list` | `{}` | `{ devices: DeviceInfo[], revoked: { deviceId, name, revokedAt, revokedBy }[], approvers: ApproverInfo[], list?, conflict? }` |
 | `devices.link` | `{}` | `LinkStatus`. A computer that is not in a device list starts asking its linked computers to approve it (section 6.4). -32003 when not signed in (reason `signed_out` when the login is missing or unusable); -32006 when the device is revoked (`device_removed`), when the list has a conflict (`list_conflict`), and when it is already in a list (`already_paired`), checked in that order. |
 | `devices.linkStatus` | `{ linkId }` | `LinkStatus` |

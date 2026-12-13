@@ -377,6 +377,9 @@ async function devicePost(
  * A login already bound to another id, or an id that was revoked, is `session_expired`: the user
  * must run `conveno login` again (on a device that is not revoked).
  */
+/** The account server says a reset of the account's computers has not finished yet. */
+export const RESET_FINISHING = "Finishing a reset. Try again in a minute.";
+
 export async function bindAccountDevice(
   path: string,
   deviceId: string,
@@ -395,6 +398,7 @@ export async function bindAccountDevice(
       "This login belongs to another computer. Run conveno login on this computer again.",
     );
   }
+  if (res.status === 503) throw new AccountError("server", RESET_FINISHING);
   if (!res.ok) throw new AccountError("server", `The account server answered ${res.status}.`);
   // The 200 body (`DeviceBindResponse`) carries nothing the client needs: the renewed token does.
   return (await refreshAccountTokens(path, io)).accessToken;
@@ -664,6 +668,9 @@ export async function pollDeviceCode(code: DeviceCode, o: PollOptions = {}): Pro
       case "slow_down":
         interval += 5;
         waitFor = interval;
+        continue;
+      case "temporarily_unavailable":
+        // A reset of the account's computers is still finishing: keep polling.
         continue;
       case "access_denied":
         throw new AccountError("denied", "The login was denied in the browser.");

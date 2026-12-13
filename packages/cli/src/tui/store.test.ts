@@ -1,3 +1,4 @@
+import { dataPaths, writeAccountTokens } from "@conveno/core";
 import type { RecentMessage } from "@conveno/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { testCtx } from "../test-utils.js";
@@ -394,5 +395,65 @@ describe("store: linking requests", () => {
     });
     expect(r.state).toBe("checking");
     expect(store.getState().requests.map((x) => x.state)).toEqual(["checking"]);
+  });
+});
+
+describe("store: the account is checked with the server", () => {
+  const status = {
+    user: { id: "u", name: "Sam" },
+    plan: "pro",
+    status: "trialing",
+    trialEnd: 4e9,
+    trialDaysLeft: 9,
+    currentPeriodEnd: null,
+    cancelAtPeriodEnd: false,
+    paymentFailed: false,
+  };
+
+  let client = fakeClient({ relay: true });
+  async function signedIn(answer: () => Response | Promise<Response>) {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => answer()),
+    );
+    client = fakeClient({ relay: true });
+    const made = await make(client);
+    await writeAccountTokens(dataPaths(made.ctx.platform, made.ctx.dataDir).account, {
+      accessToken: "a",
+      refreshToken: "r",
+      expiresAt: 4e12,
+    });
+    await made.store.actions.refreshAccount();
+    return made.store.getState().account;
+  }
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("shows the server's plan and trial", async () => {
+    expect(await signedIn(() => Response.json(status))).toMatchObject({
+      signedIn: true,
+      checked: true,
+      plan: "pro",
+      trialDaysLeft: 9,
+    });
+  });
+
+  it("tells the daemon to read the sign-in again when the account changed", async () => {
+    await signedIn(() => Response.json(status));
+    expect(client.calls["relay.recheck"]).toHaveBeenCalled();
+  });
+
+  it("shows a revoked login as signed out", async () => {
+    expect(await signedIn(() => new Response("no", { status: 401 }))).toEqual({
+      signedIn: false,
+      checked: true,
+      expired: true,
+    });
+  });
+
+  it("keeps the plan unknown when the server cannot be reached", async () => {
+    const account = await signedIn(() => {
+      throw new TypeError("offline");
+    });
+    expect(account).toEqual({ signedIn: true, checked: false });
   });
 });

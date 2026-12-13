@@ -1,4 +1,4 @@
-import { ConvenoError } from "@conveno/core";
+import { ConvenoError, jwtClaim } from "@conveno/core";
 import {
   appendRevoke,
   type ChainEntry,
@@ -49,10 +49,37 @@ export function loadChain(hub: RelayHub, chain: ChainEntry[] | undefined): void 
   }
 }
 
+/** The account and reset counter of the access token this connection was opened with. */
+function loginOf(hub: RelayHub): { sub: string; rep: number } | undefined {
+  const sub = hub.linkToken ? jwtClaim(hub.linkToken, "sub") : undefined;
+  if (!hub.linkToken || typeof sub !== "string") return undefined;
+  const rep = jwtClaim(hub.linkToken, "rep");
+  return { sub, rep: typeof rep === "number" ? rep : 0 };
+}
+
+function rememberLogin(hub: RelayHub): void {
+  const now = loginOf(hub);
+  const was = hub.state.chainSource();
+  if (now && (now.sub !== was?.sub || now.rep !== was.rep)) hub.state.setChainSource(now);
+}
+
+/**
+ * This computer has a list, the relay does not hold it, and the login is another account's or
+ * newer than the one the list was made under: the account's computers were reset, or this is a
+ * different account. A relay that only claims an empty list under the same login is a conflict.
+ */
+function newLogin(hub: RelayHub): boolean {
+  const now = loginOf(hub);
+  if (!hub.chain || !now) return false;
+  const was = hub.state.chainSource();
+  return (was !== undefined && was.sub !== now.sub) || now.rep > (was?.rep ?? 0);
+}
+
 export function setChain(hub: RelayHub, chain: ChainEntry[]): void {
   const before = hub.chainState;
   hub.state.setChain(chain);
   loadChain(hub, chain);
+  rememberLogin(hub);
   noteWebAdds(hub, before);
   for (const id of [...hub.remote.keys()]) if (!member(hub, id)) hub.remote.delete(id);
 }
@@ -110,6 +137,12 @@ export function onRelayList(
   hub.relayChain = relay;
   hub.relayHead = relay ? chainHead(relay) : headOnly;
   hub.relayOnline = online;
+  if (!relay && !hub.pendingList && newLogin(hub)) {
+    hub.o.host.log.note("relay: signed in after a reset or to another account, starting over");
+    forgetList(hub, true);
+    return;
+  }
+  if (relay && hub.chainState?.members.has(hub.identity.deviceId)) rememberLogin(hub);
   if (relay) onWebJoined(hub, relay);
   if (!relay && headOnly && hub.chain && !hub.conflict) {
     setConflict(
@@ -153,13 +186,28 @@ export function onRelayList(
 
 /**
  * The relay holds no list: this is the account's first computer, so it starts the list. If two
- * computers race, the relay keeps the first and this one stays a new computer.
+ * computers race, the relay keeps the first and this one stays a new computer. Any other failure
+ * is retried with a growing wait while the link is up and the relay still holds no list.
  */
 async function createList(hub: RelayHub): Promise<void> {
-  try {
-    await publishList(hub, createChain(hub.identity, hub.record(), hub.ms()));
-  } catch (e) {
-    hub.o.host.log.note(`relay: another computer started the list first (${(e as Error).message})`);
+  const link = hub.link;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await publishList(hub, createChain(hub.identity, hub.record(), hub.ms()));
+      return;
+    } catch (e) {
+      const why = (e as Error).message;
+      if (hub.relayHead !== undefined) {
+        hub.o.host.log.note(`relay: another computer started the list first (${why})`);
+        return;
+      }
+      hub.o.host.log.error(`relay: could not start the device list (${why})`, e);
+      hub.detail = "Could not start the device list. Retrying.";
+    }
+    const wait = Math.min(15_000, 1_000 * 2 ** Math.min(attempt, 4));
+    await new Promise<void>((resolve) => setTimeout(resolve, wait).unref());
+    if (hub.stopped || hub.link !== link || !hub.linkReady || hub.chain || hub.conflict) return;
+    if (hub.relayHead !== undefined) return;
   }
 }
 
@@ -306,10 +354,17 @@ export function reset(hub: RelayHub): IpcResult<"devices.reset"> {
       "The device list has no conflict and this device is not revoked, so there is nothing to reset.",
     );
   }
+  return forgetList(hub);
+}
+
+/** Forget this computer's list and start over; see {@link reset}. */
+function forgetList(
+  hub: RelayHub,
+  answered: boolean = hub.listReceived,
+): IpcResult<"devices.reset"> {
   // Only a connected device that got the relay's answer and was not sent the whole list (it is
   // not a member) or no list at all (the devices were reset) knows its id is free there.
-  const idFree =
-    !isRevoked(hub) && hub.linkReady && hub.listReceived && hub.relayChain === undefined;
+  const idFree = !isRevoked(hub) && hub.linkReady && answered && hub.relayChain === undefined;
   if (linkingActive(hub.linking)) {
     hub.linking.state = "failed";
     hub.linking.resend = undefined;
@@ -318,6 +373,7 @@ export function reset(hub: RelayHub): IpcResult<"devices.reset"> {
   hub.conflict = undefined;
   hub.state.setConflict(undefined);
   hub.state.setChain(undefined);
+  hub.state.setChainSource(undefined);
   loadChain(hub, undefined);
   hub.relayRevoked = false;
   hub.remote.clear();

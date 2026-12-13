@@ -467,6 +467,18 @@ describe("worker", () => {
     expect((await mf.dispatchFetch(new URL("/v1/connect", base))).status).toBe(401);
   });
 
+  it("refuses a plain request with a token from before a reset", async () => {
+    const id = device();
+    await resetDevices("user-plain-reset", 1);
+    const res = await mf.dispatchFetch(new URL("/v1/connect", base), {
+      headers: {
+        Authorization: `Bearer ${await token({ sub: "user-plain-reset", did: id.deviceId, rep: 0 })}`,
+      },
+    });
+    expect(res.status).toBe(401);
+    expect(((await res.json()) as { error: { code: string } }).error.code).toBe("unauthorized");
+  });
+
   it("refuses a missing, forged, expired, foreign or unknown-plan token", async () => {
     expect(await connectError()).toEqual({ status: 401, code: "unauthorized" });
     expect(await connectError("not.a.jwt")).toEqual({ status: 401, code: "unauthorized" });
@@ -948,14 +960,17 @@ describe("account room", () => {
       iat: resetSecond + 1,
     });
     expect(await connectError(straddling)).toEqual({ status: 401, code: "unauthorized" });
-    // `iat` is checked too, in whole seconds: one from the reset's own second is refused.
-    const sameSecond = await token({
+    // `iat` is checked too, in whole seconds: one before the reset's second is refused, one from
+    // the reset's own second is not.
+    const before = await token({
       sub: "user-reset",
       did: c.deviceId,
       rep: 1,
-      iat: resetSecond,
+      iat: resetSecond - 1,
     });
-    expect(await connectError(sameSecond)).toEqual({ status: 401, code: "unauthorized" });
+    expect(await connectError(before)).toEqual({ status: 401, code: "unauthorized" });
+    const sameSecond = await connect(c, "user-reset", resetSecond, 1);
+    await sameSecond.c.close();
     // c is no longer refused, nothing queued survives, and a new list can be started.
     const back = await connect(c, "user-reset", resetSecond + 1, 1);
     expect(back.list).toEqual({ t: "list", v: 1, chain: [] });
@@ -1565,6 +1580,25 @@ describe("ephemeral envelopes and the daily cap", () => {
         expect(db.prepare("SELECT COUNT(*) AS n FROM queue").get()).toEqual({ n: 1 });
       });
       expect(rooms).toBe(1);
+    });
+  });
+
+  it("answers an error frame when the room fails on a frame", async () => {
+    await persisted(async (dir, restart) => {
+      const a = device();
+      const b = device();
+      const { conns } = await account("user-internal", a, b);
+      for (const x of conns) await x.c.close();
+      await restart();
+      onRoomDb(dir, (db) =>
+        db.prepare("UPDATE kv SET value = 'not json' WHERE key = 'list_state'").run(),
+      );
+      await restart();
+      const c = await open(await token({ sub: "user-internal", did: a.deviceId, rep: 0 }));
+      const challenge = await c.next("challenge");
+      c.send(signRelayHello(a, challenge.nonce));
+      expect((await c.next("error")).code).toBe("internal");
+      await c.close();
     });
   });
 

@@ -190,9 +190,6 @@ export class AccountRoom implements DurableObject {
       await this.wipe();
       return new Response(null, { status: 204 });
     }
-    if (req.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
-      return new Response("Expected a WebSocket upgrade.", { status: 426 });
-    }
     const exp = Number(req.headers.get(EXPIRY_HEADER));
     const did = req.headers.get(DEVICE_HEADER);
     const account = req.headers.get(ACCOUNT_HEADER);
@@ -211,15 +208,22 @@ export class AccountRoom implements DurableObject {
     );
     // A deleted account stays deleted, even for a token issued before the deletion.
     if (kv.has("deleted")) return refused("The account was deleted.");
-    // Tokens from before a reset are refused: by epoch, and by `iat` (whole seconds) as well.
+    // Tokens from before a reset are refused: by epoch, and by `iat` (whole seconds) as well. A token from the reset's own second is fine.
     const epoch = Number(req.headers.get(EPOCH_HEADER));
     const iat = Number(req.headers.get(ISSUED_HEADER));
     const resetAt = kv.get("reset_at");
     if (
       !(epoch >= Number(kv.get("epoch") ?? 0)) ||
-      (resetAt !== undefined && !(iat > Math.floor(Number(resetAt) / 1000) * 1000))
+      (resetAt !== undefined && !(iat >= Math.floor(Number(resetAt) / 1000) * 1000))
     ) {
       return refused("The account's devices were reset. Sign in again with conveno login.");
+    }
+    // A plain request gets the same checks, so a client whose upgrade failed learns why.
+    if (req.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
+      return Response.json(
+        { error: { code: "upgrade_required", message: "Connect with a WebSocket upgrade." } },
+        { status: 426 },
+      );
     }
     // Kept for revocation reports.
     this.sql.exec(
@@ -260,6 +264,14 @@ export class AccountRoom implements DurableObject {
   }
 
   async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer): Promise<void> {
+    try {
+      await this.handleMessage(ws, raw);
+    } catch {
+      send(ws, err("internal", "The relay could not handle this frame."));
+    }
+  }
+
+  private async handleMessage(ws: WebSocket, raw: string | ArrayBuffer): Promise<void> {
     const att = attachment(ws);
     if (!att) return void ws.close(1011, "lost state");
     if (typeof raw !== "string") return this.reject(ws, att, "bad_frame", "Frames are JSON text.");

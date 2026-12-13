@@ -239,6 +239,8 @@ export const RELAY_ERROR_CODES = [
    * minimum, or missing). The frame's `minVersion` names the minimum. Retrying cannot help.
    */
   "upgrade_required",
+  /** The relay failed while handling a frame. Nothing was stored. */
+  "internal",
 ] as const;
 export type RelayErrorCode = (typeof RELAY_ERROR_CODES)[number];
 

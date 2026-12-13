@@ -84,6 +84,7 @@ export const LINK_TEXT = {
   waitTimedOut: "Time ran out. Try again.",
   numberTimedOut: "Time ran out. Nothing got linked.",
   replaced: "A new linking attempt replaced this one.",
+  signedOut: "You were signed out on this computer. Sign in, then try again.",
   removed:
     "This computer was removed from your linked computers, so it can't join as it is. Choose Start over on this computer, then try again.",
   webDeclined: "Someone said no on the web. Nothing got linked.",

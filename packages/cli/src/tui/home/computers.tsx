@@ -859,7 +859,7 @@ export function ComputersScreen({ store, deps, onBack }: ComputersProps) {
 
   const a = state.account;
   const line = a?.signedIn
-    ? `Signed in · ${planText(a)}${/pro/i.test(a.plan ?? "") ? "" : ", links 2 computers"}`
+    ? `Signed in · ${planText(a)}${!a.checked || /pro/i.test(a.plan ?? "") ? "" : ", links 2 computers"}`
     : "Checking…";
   const rows = [
     ...machines.map((d) => ({

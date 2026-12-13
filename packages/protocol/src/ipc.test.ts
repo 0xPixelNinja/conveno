@@ -61,6 +61,7 @@ describe("method table", () => {
         "spawn.request",
         "events.subscribe",
         "relay.status",
+        "relay.recheck",
         "devices.list",
         "devices.link",
         "devices.linkStatus",

@@ -6,6 +6,7 @@
 
 import { probeModelMenu } from "@conveno/acp";
 import {
+  AccountError,
   appUrl,
   type ConvenoClient,
   dataPaths,
@@ -89,6 +90,10 @@ const upsert = <T extends { id: string }>(list: T[], item: T): T[] =>
 /** Open and away sessions show in the app. */
 const shown = (s: Session): boolean => s.status !== "offline";
 const online = (list: Session[]): Session[] => list.filter(shown);
+
+/** What the daemon cares about in the account: a change means it looks at the sign-in again. */
+const accountKey = (a: AppState["account"]): string =>
+  `${a?.signedIn}|${a?.expired}|${a?.plan}|${a?.status}`;
 
 export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<Store> {
   // Trying again by itself, the app never starts a service that `conveno uninstall` stopped.
@@ -174,8 +179,8 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
   async function loadAccount(): Promise<void> {
     const file = dataPaths(ctx.platform, ctx.dataDir).account;
     const tokens = await readAccountTokens(file).catch(() => undefined);
-    if (!tokens) return set({ account: { signedIn: false } });
-    set({ account: { signedIn: true } });
+    if (!tokens) return set({ account: { signedIn: false, checked: true } });
+    if (!state.account?.signedIn) set({ account: { signedIn: true, checked: false } });
     try {
       const s = await fetchAccountStatus(tokens.refreshToken, {
         apiBase: signedInAccountApi(file, ctx.env),
@@ -184,6 +189,7 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
       set({
         account: {
           signedIn: true,
+          checked: true,
           plan: s.plan,
           ...(s.status ? { status: s.status } : {}),
           ...(s.status === "trialing" && s.trialDaysLeft !== null && s.trialDaysLeft !== undefined
@@ -191,8 +197,10 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
             : {}),
         },
       });
-    } catch {
-      // Offline or expired: the signed-in line is enough.
+    } catch (e) {
+      if (e instanceof AccountError && e.code === "session_expired") {
+        set({ account: { signedIn: false, checked: true, expired: true } });
+      } else set({ account: { signedIn: true, checked: false } });
     }
   }
 
@@ -507,7 +515,11 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
       }
     },
     async refreshAccount() {
+      const before = accountKey(state.account);
       await loadAccount();
+      if (client && accountKey(state.account) !== before) {
+        await client["relay.recheck"]({}).catch(() => undefined);
+      }
       if (client) await pollRelay(client);
     },
   };

@@ -52,7 +52,7 @@ const device = (name: string, over: Record<string, unknown> = {}) => ({
 const ADDED = "2026-12-01T10:00:00.000Z";
 
 const pro: Partial<AppState> = {
-  account: { signedIn: true, plan: "pro", trialDaysLeft: 12 },
+  account: { signedIn: true, checked: true, plan: "pro", trialDaysLeft: 12 },
   relay: {
     state: "connected",
     device: { deviceId: "id-desk", name: "desk", fingerprint: "ab:cd" },
@@ -66,7 +66,7 @@ const pro: Partial<AppState> = {
 /** This computer, signed in, not in the list yet: the new one. */
 const notLinked: Partial<AppState> = {
   ...pro,
-  account: { signedIn: true, plan: "free" },
+  account: { signedIn: true, checked: true, plan: "free" },
   relay: { ...(pro.relay as object), state: "unpaired" } as never,
   devices: { devices: [device("desk", { self: true })] } as never,
 };
@@ -154,7 +154,7 @@ describe("other computers", () => {
     const m = mount(
       (s) => <ComputersScreen store={s} deps={fakeDeps()} onBack={() => undefined} />,
       {
-        account: { signedIn: false },
+        account: { signedIn: false, checked: true },
       },
     );
     const f = m.frame().replace(/\s+/g, " ");
@@ -167,7 +167,7 @@ describe("other computers", () => {
   it("shows the list to a signed-in free account, which links 2 computers", () => {
     const state = {
       ...pro,
-      account: { signedIn: true, plan: "free" },
+      account: { signedIn: true, checked: true, plan: "free" },
       relay: { ...(pro.relay as object), state: "unpaired" } as never,
     };
     expect(needsSignIn(fakeStore(state).getState())).toBe(false);
@@ -204,7 +204,10 @@ describe("other computers", () => {
     });
     const m = mount(
       (s) => <ComputersScreen store={s} deps={fakeDeps()} onBack={() => undefined} />,
-      { ...notLinked, account: { signedIn: true, plan: "free", status: "canceled" } },
+      {
+        ...notLinked,
+        account: { signedIn: true, checked: true, plan: "free", status: "canceled" },
+      },
       { startLink, refreshAccount: vi.fn(async () => undefined) },
     );
     await m.press("l", () => expect(startLink).toHaveBeenCalled());
@@ -225,7 +228,7 @@ describe("other computers", () => {
     const m = mount(
       (s) => <ComputersScreen store={s} deps={fakeDeps({ signIn })} onBack={() => undefined} />,
       {
-        account: { signedIn: false },
+        account: { signedIn: false, checked: true },
       },
       { refreshAccount },
     );
@@ -247,7 +250,7 @@ describe("other computers", () => {
     const m = mount(
       (s) => <ComputersScreen store={s} deps={fakeDeps({ signIn })} onBack={() => undefined} />,
       {
-        account: { signedIn: false },
+        account: { signedIn: false, checked: true },
       },
     );
     await m.press("\r", () => expect(m.frame()).toContain("Can't reach Conveno. Check"));
@@ -350,6 +353,19 @@ describe("other computers", () => {
     );
     await m.press("l", () => expect(m.frame().replace(/\s+/g, " ")).toContain(LINK_TEXT.none));
     expect(m.frame().replace(/\s+/g, " ")).toContain(LINK_TEXT.web);
+  });
+
+  it("points to Reset all computers when none is on and the web cannot approve", async () => {
+    const startLink = vi.fn(async (onView: (v: LinkView) => void) => {
+      onView({ status: { linkId: "l1", state: "waiting", online: 0 }, sawNumber: false });
+    });
+    const m = mount(
+      (s) => <ComputersScreen store={s} deps={fakeDeps()} onBack={() => undefined} />,
+      notLinked,
+      { startLink },
+    );
+    await m.press("l", () => expect(m.frame().replace(/\s+/g, " ")).toContain(LINK_TEXT.none));
+    expect(m.frame().replace(/\s+/g, " ")).toContain(LINK_TEXT.reachNone);
   });
 
   it("shows the number, answers No by default, and Yes only after moving to it", async () => {
@@ -521,7 +537,7 @@ describe("account", () => {
     const refreshAccount = vi.fn(async () => undefined);
     const m = mount(
       (s) => <AccountScreen store={s} deps={fakeDeps({ signOut })} onBack={() => undefined} />,
-      { account: { signedIn: true, plan: "pro", trialDaysLeft: 1 } },
+      { account: { signedIn: true, checked: true, plan: "pro", trialDaysLeft: 1 } },
       { refreshAccount },
     );
     expect(m.frame()).toContain("You're signed in.");
@@ -542,7 +558,7 @@ describe("account", () => {
 
   it("wraps its text with no space at the start of a row", async () => {
     // 66 columns: the line breaks right after "other", where Ink would start the row with a space.
-    const store = fakeStore({ account: { signedIn: false } });
+    const store = fakeStore({ account: { signedIn: false, checked: true } });
     const m = inDialog(
       <AccountScreen store={store} deps={fakeDeps()} onBack={() => undefined} />,
       "Account",
@@ -562,7 +578,7 @@ describe("account", () => {
     const refreshAccount = vi.fn(async () => undefined);
     const m = mount(
       (s) => <AccountScreen store={s} deps={fakeDeps()} onBack={() => undefined} />,
-      { account: { signedIn: true, plan: "free" } },
+      { account: { signedIn: true, checked: true, plan: "free" } },
       { startTrial, refreshAccount },
     );
     expect(m.frame()).toContain("Plan: Free");
@@ -572,7 +588,7 @@ describe("account", () => {
     await vi.waitFor(() => expect(m.frame()).toContain("Opened the trial page"));
     const before = refreshAccount.mock.calls.length;
     await m.press("r", () => expect(refreshAccount.mock.calls.length).toBeGreaterThan(before));
-    m.store.set({ account: { signedIn: true, plan: "pro", trialDaysLeft: 14 } });
+    m.store.set({ account: { signedIn: true, checked: true, plan: "pro", trialDaysLeft: 14 } });
     await vi.waitFor(() => expect(m.frame()).toContain("Plan: Pro, 14 days of trial left"));
     expect(m.frame()).not.toContain("Start 14-day trial");
     expect(m.frame()).toContain("[ Open account page ]");
@@ -582,7 +598,7 @@ describe("account", () => {
     const openAccountPage = vi.fn(async () => undefined);
     const m = mount(
       (s) => <AccountScreen store={s} deps={fakeDeps()} onBack={() => undefined} />,
-      { account: { signedIn: true, plan: "pro", trialDaysLeft: 3 } },
+      { account: { signedIn: true, checked: true, plan: "pro", trialDaysLeft: 3 } },
       { openAccountPage },
     );
     expect(m.frame()).toContain("Plan: Pro, 3 days of trial left");
@@ -598,7 +614,7 @@ describe("account", () => {
     const m = mount(
       (s) => <AccountScreen store={s} deps={fakeDeps({ signIn })} onBack={() => undefined} />,
       {
-        account: { signedIn: false },
+        account: { signedIn: false, checked: true },
       },
     );
     expect(m.frame()).toContain("You're not signed in.");
@@ -610,17 +626,35 @@ describe("account", () => {
   it("goes back on Back and on esc", async () => {
     const onBack = vi.fn();
     const m = mount((s) => <AccountScreen store={s} deps={fakeDeps()} onBack={onBack} />, {
-      account: { signedIn: false },
+      account: { signedIn: false, checked: true },
     });
     await m.press(ESC, () => expect(onBack).toHaveBeenCalled());
   });
 
+  it("shows a revoked login as signed out with a sign-in button and no trial offer", async () => {
+    const m = mount((s) => <AccountScreen store={s} deps={fakeDeps()} onBack={() => {}} />, {
+      account: { signedIn: false, checked: true, expired: true },
+    });
+    expect(m.frame()).toContain("[ Sign in ]");
+    expect(m.frame()).not.toContain("trial");
+    expect(m.frame()).not.toContain("You're signed in.");
+  });
+
+  it("shows the plan as unknown, with no trial offer, before the server answered", async () => {
+    const m = mount((s) => <AccountScreen store={s} deps={fakeDeps()} onBack={() => {}} />, {
+      account: { signedIn: true, checked: false },
+    });
+    expect(m.frame()).toContain("Plan unknown");
+    expect(m.frame()).not.toContain("Free");
+    expect(m.frame()).not.toContain("Start 14-day trial");
+  });
+
   it("words the plan", () => {
-    expect(planText({ signedIn: true, plan: "pro" })).toBe("Pro");
-    expect(planText({ signedIn: true, plan: "pro", trialDaysLeft: 12 })).toBe(
+    expect(planText({ signedIn: true, checked: true, plan: "pro" })).toBe("Pro");
+    expect(planText({ signedIn: true, checked: true, plan: "pro", trialDaysLeft: 12 })).toBe(
       "Pro, 12 days of trial left",
     );
-    expect(planText({ signedIn: true })).toBe("Free");
+    expect(planText({ signedIn: true, checked: true, plan: "free" })).toBe("Free");
   });
 });
 
@@ -758,7 +792,9 @@ const SCREENS: { name: string; title: string; ready: string; node: () => ReactNo
     ready: "Open account page",
     node: () => (
       <AccountScreen
-        store={fakeStore({ account: { signedIn: true, plan: "pro", trialDaysLeft: 12 } })}
+        store={fakeStore({
+          account: { signedIn: true, checked: true, plan: "pro", trialDaysLeft: 12 },
+        })}
         deps={fakeDeps()}
         onBack={() => undefined}
       />

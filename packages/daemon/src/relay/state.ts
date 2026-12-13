@@ -251,6 +251,16 @@ export class RelayState implements ReplayGuard {
     this.set("chain", chain === undefined ? undefined : JSON.stringify(chain));
   }
 
+  /** The login (account and reset counter) this device's list was last known good under. */
+  chainSource(): { sub: string; rep: number } | undefined {
+    const raw = this.get("chain_source");
+    return raw === undefined ? undefined : (JSON.parse(raw) as { sub: string; rep: number });
+  }
+
+  setChainSource(source: { sub: string; rep: number } | undefined): void {
+    this.set("chain_source", source === undefined ? undefined : JSON.stringify(source));
+  }
+
   /** An unresolved disagreement about the device list, until the owner accepts a head. */
   conflict(): DeviceListConflict | undefined {
     const raw = this.get("conflict");

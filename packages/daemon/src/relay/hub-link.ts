@@ -91,6 +91,18 @@ export function evaluate(hub: RelayHub): Promise<void> {
   return hub.evaluating;
 }
 
+/** The sign-in or the plan may have changed: renew and connect now, not at the next timer. */
+export async function recheck(hub: RelayHub): Promise<Record<string, never>> {
+  hub.loginRefused = true;
+  hub.lastRenewAt = 0;
+  if (!hub.link && hub.retryTimer) {
+    clearTimeout(hub.retryTimer);
+    hub.retryTimer = undefined;
+  }
+  await evaluate(hub);
+  return {};
+}
+
 export async function evaluateOnce(hub: RelayHub): Promise<void> {
   if (hub.stopped) return;
   if (isRevoked(hub)) {
@@ -98,9 +110,11 @@ export async function evaluateOnce(hub: RelayHub): Promise<void> {
   }
   if (hub.upgradeRequired) return idle(hub, "upgrade_required", hub.upgradeRequired);
   const self = hub.identity.deviceId;
-  // The relay said the plan links no more computers. A plan bought since shows only in a new
+  // The relay refused the login, or said the plan links no more computers. A plan bought since shows only in a new
   // token, so look for one now and then; the retry below connects with it.
-  if (hub.deviceLimit && !hub.retryTimer && hub.ms() - hub.lastRenewAt >= hub.renewMs) {
+  const limited = hub.deviceLimit && !hub.retryTimer && hub.ms() - hub.lastRenewAt >= hub.renewMs;
+  if (hub.loginRefused || limited) {
+    hub.loginRefused = false;
     hub.lastRenewAt = hub.ms();
     try {
       await hub.renewToken();
@@ -261,7 +275,10 @@ export function saveIdentity(hub: RelayHub): void {
 }
 
 function idle(hub: RelayHub, state: RelayStateName, detail: string): void {
-  if (state === "logged_out" && hub.linkReady) announceSignedOut(hub);
+  if (state === "logged_out") {
+    if (hub.linkReady) announceSignedOut(hub);
+    failLink(hub, LINK_TEXT.signedOut);
+  }
   hub.connState = state;
   hub.detail = detail;
   disconnect(hub);
@@ -336,6 +353,9 @@ export function onDown(
     idle(hub, "upgrade_required", hub.upgradeRequired);
     return;
   }
+  // The login was cut off (a reset, a sign-out): the next attempt asks the account server, not
+  // the cached token.
+  if (code === "unauthorized") hub.loginRefused = true;
   let delay: number;
   if (code === "device_limit") {
     // Only a plan change or a removed computer helps, so look again every few minutes, not every
@@ -412,10 +432,8 @@ function onFrame(hub: RelayHub, f: RelayFrame): void {
       hub.lastErrorCode = f.code;
       hub.lastErrorMin = f.minVersion;
       hub.lastErrorMax = f.maxDevices;
-      if (f.code === "list_rejected") {
-        failPendingList(hub, f.message);
-        onJoinRejected(hub, f.reason);
-      }
+      failPendingList(hub, f.message);
+      if (f.code === "list_rejected") onJoinRejected(hub, f.reason);
       return;
     default:
       return;

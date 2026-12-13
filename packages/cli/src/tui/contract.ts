@@ -148,7 +148,16 @@ export interface AppState {
   /** New computers asking this one to link them, as the daemon has them. */
   requests: LinkRequest[];
   /** `status` is the subscription's (Stripe) status; `canceled` once a subscription has ended. */
-  account?: { signedIn: boolean; plan?: string; status?: string; trialDaysLeft?: number };
+  account?: {
+    signedIn: boolean;
+    /** The server answered, so `plan` and `status` are its. Without it, the plan is unknown. */
+    checked: boolean;
+    /** The server refused the login: it ended, or the computers were reset. */
+    expired?: boolean;
+    plan?: string;
+    status?: string;
+    trialDaysLeft?: number;
+  };
   setup?: { clis: CliCheck[]; health: HealthItem[] };
   /** The last 50 things that happened, oldest first. */
   activity: ActivityEntry[];

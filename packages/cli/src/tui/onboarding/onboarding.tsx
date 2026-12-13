@@ -976,7 +976,15 @@ function FinishStep({
       if (s.signedInNow && !s.linked) {
         lines.push(
           ...blank(2),
-          ...text(s.first ? FIRST_COMPUTER_TEXT : s.skipped ? NOT_LINKED_TEXT : SIGNED_IN_TEXT),
+          ...text(
+            s.first
+              ? FIRST_COMPUTER_TEXT
+              : s.limited
+                ? `${SIGNED_IN_TEXT} ${LINK_TEXT.limit}`
+                : s.skipped
+                  ? NOT_LINKED_TEXT
+                  : SIGNED_IN_TEXT,
+          ),
         );
       }
       // Only a tool whose settings this setup changed has anything to reload.
@@ -1359,6 +1367,7 @@ export function Onboarding({
       .catch(() => ({ kind: "unknown" }) as const)
       .then((r) => {
         if (!live.current || ctl.signal.aborted) return;
+        if (r.kind === "signed_out") membershipCtl.current = null;
         dispatch({ type: "membership", kind: r.kind === "new" ? { name: r.name } : r.kind });
       });
   }, [s.step, s.link]);

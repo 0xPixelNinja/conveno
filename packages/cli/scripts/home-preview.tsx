@@ -231,7 +231,7 @@ await show({
   file: "home-100x30-pairing.txt",
   state: {
     ...team(14),
-    account: { signedIn: true, plan: "pro" },
+    account: { signedIn: true, checked: true, plan: "pro" },
     relay: {
       state: "connected",
       device: { deviceId: "d1", name: "desk", fingerprint: "ab:cd" },

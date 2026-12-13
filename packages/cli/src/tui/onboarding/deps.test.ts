@@ -5,10 +5,11 @@ import {
   dataPaths,
   type ProcessIo,
   readSettings,
+  writeAccountTokens,
   writeSettings,
 } from "@conveno/core";
 import type { CliKind } from "@conveno/protocol";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { type TestCtx, testCtx } from "../../test-utils.js";
 import { allowAdapterDownloads, createOnboardingDeps, needsOnboarding } from "./deps.js";
 
@@ -285,5 +286,52 @@ describe("probing the tools", () => {
     ctl.abort();
     await all;
     expect(finished).toBe(true);
+  });
+});
+
+describe("onboarding on a computer whose login ended", () => {
+  const relay = (over: Record<string, unknown>) => ({
+    state: "connected",
+    device: { name: "Dev-PC" },
+    peers: [],
+    ...over,
+  });
+  const withDaemon = async (client: Record<string, unknown>) => {
+    ctx = await testCtx({ connect: (async () => client) as never });
+    return createOnboardingDeps(ctx);
+  };
+
+  it("is not signed in when the account server refuses the saved login", async () => {
+    vi.stubGlobal("fetch", async () => new Response("no", { status: 401 }));
+    try {
+      ctx = await testCtx();
+      await writeAccountTokens(dataPaths(ctx.platform, ctx.dataDir).account, {
+        accessToken: "a",
+        refreshToken: "r",
+        expiresAt: 4e12,
+      });
+      expect(await createOnboardingDeps(ctx).signedIn()).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("goes to sign-in when the daemon reports the login as ended", async () => {
+    const deps = await withDaemon({ "relay.status": async () => relay({ state: "logged_out" }) });
+    expect(await deps.membership(new AbortController().signal)).toEqual({ kind: "signed_out" });
+  });
+
+  it("starts the list again for a former member instead of calling it the first computer", async () => {
+    const answers = [
+      relay({ conflict: { kind: "not_prefix", detail: "x", at: "t" } }),
+      relay({ list: { head: "h", length: 1 } }),
+    ];
+    const reset = vi.fn(async () => ({ reset: true, newIdentity: false }));
+    const deps = await withDaemon({
+      "relay.status": async () => answers.shift() ?? answers[0],
+      "devices.reset": reset,
+    });
+    expect(await deps.membership(new AbortController().signal)).toEqual({ kind: "first" });
+    expect(reset).toHaveBeenCalledTimes(1);
   });
 });

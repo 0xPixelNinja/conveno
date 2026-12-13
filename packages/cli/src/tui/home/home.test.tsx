@@ -1317,7 +1317,7 @@ describe("home: ASCII mode", () => {
   const OUTSIDE = /[\u0080-\uffff]/;
   it("draws only plain characters on the page and in each dialog", async () => {
     const m = mount({
-      state: { ...team(14), account: { signedIn: true, plan: "pro" } as never },
+      state: { ...team(14), account: { signedIn: true, checked: true, plan: "pro" } as never },
       ascii: true,
       columns: 140,
       rows: 40,
@@ -1347,7 +1347,7 @@ describe("home: Other computers when the lists do not match", () => {
     });
     const m = mount({
       state: {
-        account: { signedIn: true, plan: "pro" } as never,
+        account: { signedIn: true, checked: true, plan: "pro" } as never,
         relay: {
           state: "connected",
           device: { deviceId: "id-desk", name: "desk", fingerprint: "ab:cd" },
@@ -1382,14 +1382,20 @@ describe("the header at the computer limit", () => {
         peers: [],
       }) as never;
     const limited = mount({
-      state: { account: { signedIn: true, plan: "free" } as never, relay: relay("device_limit") },
+      state: {
+        account: { signedIn: true, checked: true, plan: "free" } as never,
+        relay: relay("device_limit"),
+      },
       columns: 120,
       rows: 30,
     });
     await flush();
     expect(limited.frame()).toContain("running · computer limit reached");
     const free = mount({
-      state: { account: { signedIn: true, plan: "free" } as never, relay: relay("unpaired") },
+      state: {
+        account: { signedIn: true, checked: true, plan: "free" } as never,
+        relay: relay("unpaired"),
+      },
       columns: 120,
       rows: 30,
     });
@@ -1527,12 +1533,31 @@ describe("the header when no other computer is linked", () => {
         peers,
       }) as never;
     const alone = mount({
-      state: { account: { signedIn: true, plan: "pro" } as never, relay: relay([]) },
+      state: { account: { signedIn: true, checked: true, plan: "pro" } as never, relay: relay([]) },
       columns: 120,
       rows: 30,
     });
     await flush();
     expect(alone.frame()).toContain("not linked yet");
     expect(alone.frame()).not.toContain("other computers connected");
+  });
+});
+
+describe("the header when signed out", () => {
+  it("says signed out when the login ended", async () => {
+    const m = mount({
+      state: {
+        account: { signedIn: false, checked: true, expired: true } as never,
+        relay: {
+          state: "logged_out",
+          device: { deviceId: "id-desk", name: "desk", fingerprint: "ab:cd" },
+          peers: [],
+        } as never,
+      },
+      columns: 120,
+      rows: 30,
+    });
+    await flush();
+    expect(m.frame()).toContain("signed out");
   });
 });

@@ -240,7 +240,7 @@ const device = (name: string, self: boolean, over: Record<string, unknown> = {})
   ...over,
 });
 const linked: Partial<AppState> = {
-  account: { signedIn: true, plan: "pro" },
+  account: { signedIn: true, checked: true, plan: "pro" },
   relay,
   devices: {
     devices: [
@@ -251,12 +251,12 @@ const linked: Partial<AppState> = {
   } as never,
 };
 const alone: Partial<AppState> = {
-  account: { signedIn: true, plan: "pro", trialDaysLeft: 9 },
+  account: { signedIn: true, checked: true, plan: "pro", trialDaysLeft: 9 },
   relay,
   devices: { devices: [device("desk", true)] } as never,
 };
 const free: Partial<AppState> = {
-  account: { signedIn: true, plan: "free" },
+  account: { signedIn: true, checked: true, plan: "free" },
   relay: { ...(relay as object), state: "unpaired" } as never,
   devices: { devices: [device("Dev-PC", true, { addedAt: undefined })] } as never,
 };
@@ -272,7 +272,7 @@ const asking = (over: Partial<LinkRequest> = {}): LinkRequest =>
 const withRequests = (list: LinkRequest[]): Partial<AppState> => ({ ...linked, requests: list });
 const held: Partial<AppState> = {
   ...team(5),
-  account: { signedIn: true, plan: "pro" },
+  account: { signedIn: true, checked: true, plan: "pro" },
   relay,
   devices: {
     devices: [
@@ -734,33 +734,48 @@ const cases: Case[] = [
     must: ["pnpm add -g conveno@latest"],
   },
   // Account (through home, as the menu opens it)
-  { id: "account-out", state: { ...team(5), account: { signedIn: false } }, keys: menu("account") },
+  {
+    id: "account-out",
+    state: { ...team(5), account: { signedIn: false, checked: true } },
+    keys: menu("account"),
+  },
   {
     id: "signin-code",
-    state: { ...team(5), account: { signedIn: false } },
+    state: { ...team(5), account: { signedIn: false, checked: true } },
     deps: codeDeps,
     keys: [...menu("account"), "\r", "WAIT"],
     must: [CODE, "https://app.conveno.dev/device"],
   },
   {
     id: "signin-error",
-    state: { ...team(5), account: { signedIn: false } },
+    state: { ...team(5), account: { signedIn: false, checked: true } },
     deps: failDeps,
     keys: [...menu("account"), "\r", "WAIT"],
     must: ["https://api.conveno.dev", "ECONNREFUSED"],
+  },
+  {
+    id: "account-expired",
+    node: screen("account", { account: { signedIn: false, checked: true, expired: true } }),
+  },
+  {
+    id: "account-unknown",
+    node: screen("account", { account: { signedIn: true, checked: false } }),
   },
   { id: "account-free", node: screen("account", free) },
   { id: "signout", node: screen("account", linked), keys: ["\x1b[C", "\r"] },
   { id: "account-trial", node: screen("account", alone) },
   { id: "account-pro", node: screen("account", linked) },
   // Other computers
-  { id: "computers-out", node: screen("computers", { account: { signedIn: false } }) },
+  {
+    id: "computers-out",
+    node: screen("computers", { account: { signedIn: false, checked: true } }),
+  },
   { id: "computers-free", node: screen("computers", free) },
   { id: "computers-alone", node: screen("computers", alone) },
   { id: "computers-linked", node: screen("computers", linked) },
   {
     id: "computers-signin-code",
-    node: screen("computers", { account: { signedIn: false } }, {}, codeDeps),
+    node: screen("computers", { account: { signedIn: false, checked: true } }, {}, codeDeps),
     keys: ["\r", "WAIT"],
     must: [CODE, "https://app.conveno.dev/device"],
   },

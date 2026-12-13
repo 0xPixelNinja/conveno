@@ -95,6 +95,8 @@ export interface State {
   signedInNow: boolean;
   /** Set after sign-in: this computer is the first one, so nothing needs linking. */
   first: boolean;
+  /** Set after sign-in when the plan's limit turned this computer away. */
+  limited?: boolean;
   /** Set after sign-in when this computer is not in the list yet. */
   link?: LinkState;
   /** The new computer is linked: the last screen has no sign-in line to add. */
@@ -142,7 +144,7 @@ export type Action =
   | { type: "signInDone" }
   | { type: "signInCancel" }
   | { type: "later" }
-  | { type: "membership"; kind: "first" | "unknown" | { name: string } }
+  | { type: "membership"; kind: "first" | "unknown" | "signed_out" | "limit" | { name: string } }
   | { type: "linkView"; view: LinkView }
   | { type: "linkQuiet" }
   | { type: "linkNotStarted"; error: { text: string; limit?: boolean } }
@@ -551,6 +553,17 @@ export function reduce(s: State, a: Action): State {
       if (s.step !== "link" || s.link) return s;
       if (a.kind === "first") return { ...s, step: "finish", first: true };
       if (a.kind === "unknown") return { ...s, step: "finish" };
+      if (a.kind === "limit") return { ...s, step: "finish", limited: true };
+      if (a.kind === "signed_out") {
+        return {
+          ...s,
+          step: "account",
+          signedIn: false,
+          signedInNow: false,
+          signIn: "idle",
+          notice: "Your sign-in ended. Sign in again.",
+        };
+      }
       return { ...s, link: { name: a.kind.name, attempt: 1, quiet: false, peers: [] } };
     }
     case "linkView": {

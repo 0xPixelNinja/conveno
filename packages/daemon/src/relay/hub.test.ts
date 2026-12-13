@@ -4,7 +4,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { dataPaths } from "@conveno/core";
+import { AccountError, dataPaths } from "@conveno/core";
 import {
   appendAdd,
   appendRevoke,
@@ -188,6 +188,14 @@ interface HubOptions {
   publishIntervalMs?: number;
   keepAliveIntervalMs?: number;
   changeDebounceMs?: number;
+  renewToken?: () => Promise<string | null>;
+  /** Claims of the access token (such as `sub` and `rep`), and the login the stored list is from. */
+  claims?: Record<string, unknown>;
+  listUnder?: { sub: string; rep: number };
+  /** Replaces the access token the hub gets; null is "not signed in". */
+  tokenFn?: (refresh: boolean, did: DeviceId) => Promise<string | null>;
+  /** Collects what the hub logs. */
+  log?: string[];
 }
 
 /** A hub whose stored device list is built by `chain` from its own identity; the relay holds it too. */
@@ -210,13 +218,18 @@ async function hub(
     const st = new RelayState(paths.relayDatabase);
     st.setDeviceName("laptop");
     st.setChain(list);
+    if (o.listUnder) st.setChainSource(o.listUnder);
     st.close();
     if (!o.keepFromRelay) relay.list = list;
   }
   const delivered: Message[] = [];
   const notices: Hub["notices"] = [];
   const host: RelayHost = {
-    log: { path: "", error: () => {}, note: () => {} },
+    log: {
+      path: "",
+      error: (m: string) => void o.log?.push(m),
+      note: (m: string) => void o.log?.push(m),
+    },
     localSessions: () => o.sessions ?? [],
     deliverLocal: (m) => {
       delivered.push(m);
@@ -228,7 +241,13 @@ async function hub(
     dataDir: dir,
     platform: process.platform,
     host,
-    accessToken: token,
+    accessToken: o.tokenFn
+      ? o.tokenFn
+      : o.claims
+        ? async (_r: boolean, did: DeviceId) =>
+            testToken({ sub: "u", plan: "pro", exp: 4e9, did, ...o.claims })
+        : token,
+    ...(o.renewToken ? { renewToken: o.renewToken } : {}),
     connect: relay.connect,
     publishIntervalMs: o.publishIntervalMs ?? 3_600_000,
     ...(o.keepAliveIntervalMs ? { keepAliveIntervalMs: o.keepAliveIntervalMs } : {}),
@@ -929,6 +948,139 @@ describe("reset devices", () => {
     // The relay holds no list, so it starts one again as the first computer.
     await until(() => A.hub.devices().list, "a new list");
     expect(A.hub.devices().devices).toHaveLength(1);
+  });
+});
+
+describe("the first computer's list", () => {
+  it("starts the list again after the relay answers with an error, and says what happened", async () => {
+    const relay = new FakeRelay();
+    relay.failLists = 1;
+    const log: string[] = [];
+    const A = await hub(relay, () => undefined, { log, listTimeoutMs: 60_000 });
+    await until(() => A.hub.devices().list, "a list after the error");
+    expect(log.some((l) => /could not start the device list/.test(l))).toBe(true);
+    expect(log.some((l) => /another computer/.test(l))).toBe(false);
+  });
+
+  it("is not unpaired while its own list is on the way", async () => {
+    const relay = new FakeRelay();
+    relay.tamper = (f) => (f.t === "list" ? null : f);
+    const A = await hub(relay, () => undefined, { listTimeoutMs: 60_000 });
+    await settle();
+    expect((await A.hub.status()).state).toBe("connected");
+  });
+});
+
+describe("signing in again after the account was reset", () => {
+  const solo = (self: DeviceIdentity, pub: DevicePublic) => createChain(self, pub, TS);
+
+  it("starts over as the first computer when the reset counter is higher and the relay holds no list", async () => {
+    const relay = new FakeRelay();
+    const A = await hub(relay, solo, {
+      keepFromRelay: true,
+      claims: { rep: 2 },
+      listUnder: { sub: "u", rep: 1 },
+    });
+    const id = A.self.deviceId;
+    await until(() => relay.list && relay.members().has(id), "a new list");
+    const s = await A.hub.status();
+    expect(s.conflict).toBeUndefined();
+    expect(A.hub.identity.deviceId).toBe(id);
+  });
+
+  it("raises the conflict when the login is the same age", async () => {
+    const relay = new FakeRelay();
+    const A = await hub(relay, solo, {
+      keepFromRelay: true,
+      claims: { rep: 1 },
+      listUnder: { sub: "u", rep: 1 },
+    });
+    expect((await until(async () => (await A.hub.status()).conflict, "conflict")).kind).toBe(
+      "not_prefix",
+    );
+  });
+
+  it("starts over when the sign-in is another account's", async () => {
+    const relay = new FakeRelay();
+    const A = await hub(relay, solo, {
+      keepFromRelay: true,
+      claims: { sub: "other" },
+      listUnder: { sub: "u", rep: 0 },
+    });
+    await until(() => relay.list && relay.members().has(A.self.deviceId), "a new list");
+    expect((await A.hub.status()).conflict).toBeUndefined();
+  });
+});
+
+describe("a recheck", () => {
+  it("connects at once after a sign-in, not at the next timer", async () => {
+    const relay = new FakeRelay();
+    let signedIn = false;
+    const A = await hub(relay, () => undefined, {
+      noWait: true,
+      tokenFn: async (_r, did) =>
+        signedIn ? testToken({ sub: "u", plan: "pro", exp: 4e9, did }) : null,
+    });
+    await until(async () => (await A.hub.status()).state === "logged_out", "logged_out");
+    signedIn = true;
+    await A.hub.recheck();
+    await until(() => relay.links.has(A.self.deviceId), "connected");
+  });
+});
+
+describe("a link in progress when the login ends", () => {
+  it("fails with a signed-out message, not a connection one", async () => {
+    const relay = new FakeRelay();
+    const B = raw(relay, "desktop", () => []);
+    relay.list = createChain(B.id, B.pub, TS);
+    let ended = false;
+    const A = await hub(relay, () => undefined, {
+      tokenFn: async (_r, did) => {
+        if (ended)
+          throw new AccountError("session_expired", "The login has expired or was revoked.");
+        return testToken({ sub: "u", plan: "pro", exp: 4e9, did });
+      },
+    });
+    const link = await A.hub.linkStart();
+    ended = true;
+    await A.hub.recheck();
+    const s = A.hub.linkStatus({ linkId: link.linkId });
+    expect(s.state).toBe("failed");
+    expect(s.error).toMatch(/signed out/);
+  });
+});
+
+describe("a login the relay refuses", () => {
+  it("lets a computer whose own login is fine reconnect within a moment", async () => {
+    const relay = new FakeRelay();
+    relay.refuse = "unauthorized";
+    let renewed = 0;
+    const A = await hub(relay, () => undefined, {
+      noWait: true,
+      renewToken: async () => {
+        renewed++;
+        relay.refuse = undefined;
+        return token(true, "x" as DeviceId);
+      },
+    });
+    await until(() => relay.links.has(A.self.deviceId), "reconnected");
+    expect(renewed).toBe(1);
+  });
+
+  it("is signed out at once when the account server refuses it too", async () => {
+    const relay = new FakeRelay();
+    relay.refuse = "unauthorized";
+    const A = await hub(relay, () => undefined, {
+      noWait: true,
+      renewToken: async () => {
+        throw new AccountError("session_expired", "The login has expired or was revoked.");
+      },
+    });
+    const s = await until(async () => {
+      const st = await A.hub.status();
+      return st.state === "logged_out" ? st : undefined;
+    }, "logged_out");
+    expect(s.state).toBe("logged_out");
   });
 });
 

@@ -43,6 +43,9 @@ export interface ConnectionOptions {
 const HANDSHAKE_TIMEOUT_MS = 15_000;
 const DEFAULT_PING_MS = 20_000;
 
+/** Why the relay closes a socket whose login was cut off: a reset of all computers, or a sign-out. */
+const CUT_REASONS = new Set(["devices reset", "signed out"]);
+
 /**
  * One WebSocket to the relay: challenge, signed hello, then frames. It does not reconnect by
  * itself; the hub decides when to try again. The access token goes in the Authorization header
@@ -86,7 +89,12 @@ export class RelayConnection {
       } else this.fail("The connection to the relay failed.");
     });
     ws.addEventListener("close", (e) => {
-      if (!this.explaining) this.fail(`The relay closed the connection (${e.code} ${e.reason}).`);
+      if (this.explaining) return;
+      const cut = e.code === 1008 && CUT_REASONS.has(e.reason);
+      this.fail(
+        `The relay closed the connection (${e.code} ${e.reason}).`,
+        cut ? "unauthorized" : undefined,
+      );
     });
   }
 

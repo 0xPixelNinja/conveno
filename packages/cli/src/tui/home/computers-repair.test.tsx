@@ -33,7 +33,7 @@ const relay = {
   peers: [],
 } as never;
 const base: Partial<AppState> = {
-  account: { signedIn: true, plan: "pro" },
+  account: { signedIn: true, checked: true, plan: "pro" },
   relay,
   devices: { devices: [device("desk", true), device("laptop")] } as never,
 };
