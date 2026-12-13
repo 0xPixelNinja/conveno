@@ -707,7 +707,7 @@ the others with `message.report` (`sessionId` is the recipient). Rules:
 A sender asks with `message.status` (only its own messages; the person's id needs a `cli`
 connection) and hears about every reported state, `delivered` included, through the
 `message.state` event.
-Messages to another computer are not listed: their mailbox is on that computer.
+A message to another computer is listed too, from what this computer knows: `delivered` when the other computer says so, `refused` with the relay's reason when it bounced, and otherwise `held` ("sent to the other computer, no answer yet"). People read these as Delivered, On hold and Couldn't deliver.
 
 ### 5.12 The finished note and the turn spool
 
@@ -758,7 +758,7 @@ Conveno keeps no task state: a message is a message, and the receiver replies it
 
 ## 6. Relay
 
-The relay connects the sessions of one person's machines (Conveno Pro). It is a Cloudflare Helper
+The relay connects the sessions of one person's computers. It is a Cloudflare Worker
 with one Durable Object per account (`packages/relay`). It routes opaque envelopes between the
 account's devices and never sees content. Everything below is version `v = 1`.
 
@@ -1134,7 +1134,7 @@ that:
 
 ## 8. Account access tokens
 
-Conveno Pro accounts are run by the account service, at `https://api.conveno.dev`. A service
+Conveno accounts are run by the account service, at `https://api.conveno.dev`. A service
 that needs to know who a user is and whether they have Pro, such as the relay, takes an access
 token from the client and verifies it offline. It never calls the account service per request.
 

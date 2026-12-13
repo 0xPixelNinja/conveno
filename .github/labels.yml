@@ -25,7 +25,7 @@
   description: "The end-to-end encrypted relay"
 - name: "area: crypto"
   color: "0A6C82"
-  description: "Device keys, pairing, sealing"
+  description: "Device keys, linking, sealing"
 - name: "area: protocol"
   color: "0A6C82"
   description: "Wire protocol and schemas"

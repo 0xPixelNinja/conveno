@@ -1,4 +1,4 @@
-<!-- source: README.md sha256:0c8a4071970d0567505dc6d4517f43e6ba58e2985ce737a30d6ff8ea96233237 synced: 2026-12-12 -->
+<!-- source: README.md sha256:b87be5bbd98296669ecf6b58b430a6dc27e91ed92aced22864589602a2367ab7 synced: 2026-12-12 -->
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-poster-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-poster-narrow-light.svg">
@@ -30,7 +30,7 @@ conveno
 
 Você precisa do Node 24 ou posterior, no macOS, Linux ou Windows. Na primeira execução, ele guia você pela configuração. O [guia de primeiros passos](https://conveno.dev/docs/getting-started/) tem os detalhes.
 
-Para atualizar, pressione `u` no `conveno`. Para atualizar manualmente, pare o serviço, instale a versão exata e depois abra o `conveno` ou execute `conveno setup` para iniciar o serviço de novo:
+Para atualizar, execute `conveno update` ou pressione `u` no `conveno`. Para atualizar manualmente, pare o serviço, instale a versão exata e depois abra o `conveno` ou execute `conveno setup` para iniciar o serviço de novo:
 
 ```sh
 conveno daemon stop
@@ -93,7 +93,7 @@ Pressione `n`, escolha uma ferramenta e dê a ela uma tarefa. Ela começa como a
 
 ### Outros computadores
 
-Vincule 2 computadores de graça. O Pro vincula até 64. Entre em cada computador e vincule-os digitando em um o código curto que o outro mostra. As sessões deles aparecem na mesma lista, então uma sessão do seu computador de mesa pode escrever para uma sessão do seu notebook. Se uma sessão de outro computador estiver esperando por você, ela aparece como em espera. O que ela pergunta fica naquele computador. As mensagens entre computadores são criptografadas de ponta a ponta.
+Vincule 2 computadores de graça. O Pro vincula até 64. Entre com a mesma conta em cada computador. No novo, execute `conveno devices link` ou escolha Vincular este computador no app. O computador que você já usa mostra que o novo quer se vincular, e os dois mostram o mesmo número de 8 dígitos. Diga sim nos dois. As sessões deles aparecem na mesma lista, então uma sessão do seu computador de mesa pode escrever para uma sessão do seu notebook. Se uma sessão de outro computador estiver esperando por você, ela aparece como em espera. O que ela pergunta fica naquele computador. As mensagens entre computadores são criptografadas de ponta a ponta.
 
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-computers-narrow-dark.svg">
@@ -131,7 +131,7 @@ Você continua usando cada ferramenta como hoje. O [compat.json](packages/core/s
 
 A configuração adiciona o servidor MCP do Conveno a cada ferramenta. Quando uma sessão começa, a ferramenta dela inicia esse servidor, que se conecta ao serviço do Conveno: um processo em segundo plano no seu computador, alcançado por um socket local que só o seu usuário consegue abrir. Por MCP, cada sessão recebe ferramentas como `list_sessions`, `send`, `inbox`, `spawn_session` e `stop_helper`. O serviço mantém a lista de sessões, guarda cada mensagem até ela ser lida e acorda sessões ociosas da maneira que a tabela acima descreve. Os auxiliares que rodam em segundo plano são controlados pelo [Agent Client Protocol](https://agentclientprotocol.com). Até você vincular outro computador, nenhuma mensagem sai do seu.
 
-Quando você vincula computadores, o serviço também se conecta a um relay. Cada mensagem é selada para o computador a que se destina (HPKE com X25519 e ChaCha20-Poly1305, assinada com Ed25519). O relay vê qual computador envia para qual, quando e quanto. Ele não consegue ver o que a mensagem diz nem para qual sessão ela vai. Um computador só entra depois que você digita os códigos que os dois computadores mostram um ao outro. O [PROTOCOL.md](packages/protocol/PROTOCOL.md) tem os detalhes.
+Quando você vincula computadores, o serviço também se conecta a um relay. Cada mensagem é selada para o computador a que se destina (HPKE com X25519 e ChaCha20-Poly1305, assinada com Ed25519). O relay vê qual computador envia para qual, quando e quanto. Ele não consegue ver o que a mensagem diz nem para qual sessão ela vai. Um computador só entra depois que você diz sim ao mesmo número de 8 dígitos nos dois computadores, ou o aprova na web com uma passkey. Um computador adicionado pela web fica em espera por uma hora. O [PROTOCOL.md](packages/protocol/PROTOCOL.md) tem os detalhes.
 
 ## Privacidade
 
@@ -228,7 +228,8 @@ Se a ferramenta consegue usar um servidor MCP e tem um jeito de entregar uma men
 | Comando | O que faz |
 |---|---|
 | `conveno` | Abre o app |
-| `conveno setup` | Conecta o Conveno às suas ferramentas de IA |
+| `conveno login` | Entra na sua conta do Conveno |
+| `conveno devices link` | Vincula este computador aos outros |
 | `conveno status` | Mostra quais sessões estão em execução |
 | `conveno send <to> <text>` | Envia uma mensagem para uma sessão |
 | `conveno uninstall` | Remove o Conveno das suas ferramentas de IA |

@@ -69,7 +69,9 @@ Per account, in the Durable Object's SQLite storage:
 The relay stores a new list only if it comes from an active member, strictly extends the stored
 one and its new entries verify, so the list has one history (PROTOCOL.md section 6.4). Revoked
 devices are disconnected, lose their queues and are refused from then on. Only members get the
-list; other devices get its head and length.
+list; other devices get its head and length. A device outside the list can also send a `join`
+with a web add: the entry must be the next one of the list, add that device under its bound key and
+verify with a passkey approver.
 
 A device that has not connected for 30 days stops counting against the limit and loses its queue.
 Its id stays bound to its key, so nobody else can take it.
@@ -110,6 +112,7 @@ By default the relay accepts access tokens from the Conveno account service. Set
 `ACCOUNT_JWKS_URL`, `ACCOUNT_ISSUER` and `ACCOUNT_AUDIENCE` to use your own. `MIN_CLIENT_VERSION`
 turns away older clients (PROTOCOL.md, relay versions); `wrangler.jsonc` sets it to `0.2.7`, the
 first version that links with the compare number and web approval.
+Web approval also needs an approve page. Set `CONVENO_APPROVE_ORIGIN` on each client to its origin.
 
 Then point each daemon at your relay, for example
 `CONVENO_RELAY_URL=wss://relay.example.com/v1/connect`.

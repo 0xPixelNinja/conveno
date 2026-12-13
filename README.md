@@ -29,7 +29,7 @@ conveno
 
 You need Node 24 or later, on macOS, Linux or Windows. The first run walks you through setup. [Getting started](https://conveno.dev/docs/getting-started/) has the details.
 
-To update, press `u` in `conveno`. To update by hand, stop the service, install the exact version, then open `conveno` or run `conveno setup` to start the service again:
+To update, run `conveno update`, or press `u` in `conveno`. To update by hand, stop the service, install the exact version, then open `conveno` or run `conveno setup` to start the service again:
 
 ```sh
 conveno daemon stop
@@ -92,7 +92,7 @@ Press `n`, pick a tool and give it a task. It starts as a helper, a background s
 
 ### Other computers
 
-Link 2 computers for free. Pro links up to 64. Sign in on each computer, then link them by typing the short code each one shows into the other. Their sessions show up in the same list, so a session on your desktop can message a session on your laptop. If a session on another computer is waiting for you, it shows as waiting. What it asks stays on that computer. Messages between computers are encrypted end to end.
+Link 2 computers for free. Pro links up to 64. Sign in with the same account on each computer. On the new one, run `conveno devices link` or pick Link this computer in the app. The computer you already use shows that the new one wants to link, and both show the same 8-digit number. Say yes on both. Their sessions show up in the same list, so a session on your desktop can message a session on your laptop. If a session on another computer is waiting for you, it shows as waiting. What it asks stays on that computer. Messages between computers are encrypted end to end.
 
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-computers-narrow-dark.svg">
@@ -130,7 +130,7 @@ You keep using each tool as you do now. [compat.json](packages/core/src/compat.j
 
 Setup adds Conveno's MCP server to each tool. When a session starts, its tool launches that server, which connects to the Conveno service: a background process on your computer, reached through a local socket that only your user can open. Over MCP, each session gets tools such as `list_sessions`, `send`, `inbox`, `spawn_session` and `stop_helper`. The service keeps the session list, holds each message until it is read and wakes idle sessions in the way the table above describes. Helpers that run in the background are driven over the [Agent Client Protocol](https://agentclientprotocol.com). Until you link another computer, no message leaves yours.
 
-Once you link computers, the service also connects to a relay. Each message is sealed for the computer it goes to (HPKE with X25519 and ChaCha20-Poly1305, signed with Ed25519). The relay sees which computer sends to which, when and how much. It can't see what a message says or which session it is for. A computer joins only after you type the codes the two computers show into each other. [PROTOCOL.md](packages/protocol/PROTOCOL.md) has the details.
+Once you link computers, the service also connects to a relay. Each message is sealed for the computer it goes to (HPKE with X25519 and ChaCha20-Poly1305, signed with Ed25519). The relay sees which computer sends to which, when and how much. It can't see what a message says or which session it is for. A computer joins only after you say yes to the same 8-digit number on both computers, or approve it on the web with a passkey. A computer added from the web is held for an hour. [PROTOCOL.md](packages/protocol/PROTOCOL.md) has the details.
 
 ## Privacy
 
@@ -228,6 +228,8 @@ If the tool can use an MCP server and has a way to deliver a message to a sessio
 |---|---|
 | `conveno` | Open the app |
 | `conveno setup` | Connect Conveno to your AI tools |
+| `conveno login` | Sign in to your Conveno account |
+| `conveno devices link` | Link this computer to your others |
 | `conveno status` | See which sessions are running |
 | `conveno send <to> <text>` | Send a message to a session |
 | `conveno uninstall` | Remove Conveno from your AI tools |

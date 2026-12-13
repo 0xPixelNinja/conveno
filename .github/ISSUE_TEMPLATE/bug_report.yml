@@ -52,5 +52,5 @@ body:
     id: logs
     attributes:
       label: Logs
-      description: Output of `conveno doctor` and relevant log lines. Remove secrets and private paths first.
+      description: Output of `conveno doctor` and relevant log lines. For a problem linking computers, also the output of `conveno relay status`. Remove secrets and private paths first.
       render: text

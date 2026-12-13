@@ -1,4 +1,4 @@
-<!-- source: README.md sha256:0c8a4071970d0567505dc6d4517f43e6ba58e2985ce737a30d6ff8ea96233237 synced: 2026-12-12 -->
+<!-- source: README.md sha256:b87be5bbd98296669ecf6b58b430a6dc27e91ed92aced22864589602a2367ab7 synced: 2026-12-12 -->
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-poster-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-poster-narrow-light.svg">
@@ -30,7 +30,7 @@ conveno
 
 Node 24 이상이 필요하며, macOS, Linux, Windows에서 사용할 수 있습니다. 처음 실행하면 설정을 차례대로 안내합니다. 자세한 내용은 [시작하기](https://conveno.dev/docs/getting-started/)를 참고하세요.
 
-업데이트하려면 `conveno`에서 `u`를 누르세요. 직접 업데이트하려면 서비스를 멈추고, 정확한 버전을 설치한 뒤, `conveno`를 열거나 `conveno setup`을 실행해 서비스를 다시 시작하세요.
+업데이트하려면 `conveno update`를 실행하거나 `conveno`에서 `u`를 누르세요. 직접 업데이트하려면 서비스를 멈추고, 정확한 버전을 설치한 뒤, `conveno`를 열거나 `conveno setup`을 실행해 서비스를 다시 시작하세요.
 
 ```sh
 conveno daemon stop
@@ -93,7 +93,7 @@ Claude Code에게 점심 전까지 실패하는 인증 테스트를 고치고 �
 
 ### 다른 컴퓨터
 
-컴퓨터 2대는 무료로 연결할 수 있습니다. Pro는 최대 64대까지 연결합니다. 각 컴퓨터에서 로그인한 다음, 컴퓨터마다 표시되는 짧은 코드를 서로 상대방에게 입력해 연결합니다. 세션이 같은 목록에 나타나므로, 데스크톱의 세션이 노트북의 세션에 메시지를 보낼 수 있습니다. 다른 컴퓨터의 세션이 사용자를 기다리고 있으면 대기 중으로 표시됩니다. 그 세션이 묻는 내용은 그 컴퓨터에만 남습니다. 컴퓨터 사이의 메시지는 종단 간 암호화됩니다.
+컴퓨터 2대는 무료로 연결할 수 있습니다. Pro는 최대 64대까지 연결합니다. 각 컴퓨터에서 같은 계정으로 로그인합니다. 새 컴퓨터에서 `conveno devices link`를 실행하거나 앱에서 이 컴퓨터 연결을 고르세요. 이미 쓰던 컴퓨터에 새 컴퓨터가 연결을 원한다고 표시되고, 두 컴퓨터에 같은 8자리 숫자가 나타납니다. 두 곳 모두에서 예를 선택하세요. 세션이 같은 목록에 나타나므로, 데스크톱의 세션이 노트북의 세션에 메시지를 보낼 수 있습니다. 다른 컴퓨터의 세션이 사용자를 기다리고 있으면 대기 중으로 표시됩니다. 그 세션이 묻는 내용은 그 컴퓨터에만 남습니다. 컴퓨터 사이의 메시지는 종단 간 암호화됩니다.
 
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-computers-narrow-dark.svg">
@@ -131,7 +131,7 @@ T3 Code는 여러 에이전트를 한곳에서 실행하는 앱이며, 각각을
 
 설정은 각 도구에 Conveno의 MCP 서버를 추가합니다. 세션이 시작되면 그 도구가 이 서버를 실행하고, 서버는 Conveno 서비스에 연결됩니다. Conveno 서비스는 컴퓨터에서 도는 백그라운드 프로세스이며, 사용자 본인만 열 수 있는 로컬 소켓으로 접속합니다. 각 세션은 MCP를 통해 `list_sessions`, `send`, `inbox`, `spawn_session`, `stop_helper` 같은 도구를 얻습니다. 서비스는 세션 목록을 관리하고, 메시지가 읽힐 때까지 보관하며, 위 표에 적힌 방식으로 대기 중인 세션을 깨웁니다. 백그라운드에서 실행되는 헬퍼는 [Agent Client Protocol](https://agentclientprotocol.com)로 제어합니다. 다른 컴퓨터를 연결하기 전에는 어떤 메시지도 컴퓨터 밖으로 나가지 않습니다.
 
-컴퓨터를 연결하면 서비스가 릴레이에도 연결됩니다. 각 메시지는 받을 컴퓨터용으로 봉인됩니다(X25519와 ChaCha20-Poly1305를 쓰는 HPKE이며, 서명은 Ed25519입니다). 릴레이는 어느 컴퓨터가 어느 컴퓨터로, 언제, 얼마나 보냈는지는 볼 수 있습니다. 하지만 메시지 내용이 무엇인지, 어느 세션으로 가는지는 볼 수 없습니다. 컴퓨터는 두 컴퓨터가 보여 주는 코드를 서로 입력한 뒤에야 합류합니다. 자세한 내용은 [PROTOCOL.md](packages/protocol/PROTOCOL.md)를 참고하세요.
+컴퓨터를 연결하면 서비스가 릴레이에도 연결됩니다. 각 메시지는 받을 컴퓨터용으로 봉인됩니다(X25519와 ChaCha20-Poly1305를 쓰는 HPKE이며, 서명은 Ed25519입니다). 릴레이는 어느 컴퓨터가 어느 컴퓨터로, 언제, 얼마나 보냈는지는 볼 수 있습니다. 하지만 메시지 내용이 무엇인지, 어느 세션으로 가는지는 볼 수 없습니다. 컴퓨터는 두 컴퓨터에 나타나는 같은 8자리 숫자에 양쪽에서 예라고 답하거나, 웹에서 패스키로 승인한 뒤에야 합류합니다. 웹에서 추가한 컴퓨터는 한 시간 동안 보류됩니다. 자세한 내용은 [PROTOCOL.md](packages/protocol/PROTOCOL.md)를 참고하세요.
 
 ## 개인정보
 
@@ -228,7 +228,8 @@ Conveno는 모델을 직접 호출하지 않으며 API 키도 없습니다. 각 
 | 명령어 | 하는 일 |
 |---|---|
 | `conveno` | 앱 열기 |
-| `conveno setup` | Conveno를 AI 도구에 연결 |
+| `conveno login` | Conveno 계정에 로그인 |
+| `conveno devices link` | 이 컴퓨터를 다른 컴퓨터와 연결 |
 | `conveno status` | 실행 중인 세션 확인 |
 | `conveno send <to> <text>` | 세션에 메시지 보내기 |
 | `conveno uninstall` | AI 도구에서 Conveno 제거 |

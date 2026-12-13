@@ -83,14 +83,14 @@ No runtime dependencies beyond `protocol` and `core`.
 `server.ts` only wires it in: remote sessions are added to `session.list`, `message.send` falls back
 to them when no local session matches, and `relay.status` and `devices.*` are answered by it.
 
-- It connects only when this device is paired (or a pairing runs) and `account.json` holds a
+- It connects only when this device is linked (or a link is in progress) and `account.json` holds a
   login. Any plan connects: the relay turns a new device away (`device_limit`) once the plan's
   limit is reached (2 computers on the free plan), and the daemon then looks for a fresh token
-  every few minutes, since a plan bought meanwhile shows only in a new one. A paired computer that the relay pauses (Pro ended, and it is not among the most recently used) reports the same state. The access token comes from `currentAccessToken` in `@conveno/core`, which renews it when
+  every few minutes, since a plan bought meanwhile shows only in a new one. A linked computer that the relay pauses (Pro ended, and it is not among the most recently used) reports the same state. The access token comes from `currentAccessToken` in `@conveno/core`, which renews it when
   it is about to expire; only then is the account server contacted. When the relay closes the
   connection at the token's expiry, the next attempt uses a renewed token. Otherwise
   `relay.status` says why the relay is off, from the stored token alone.
-- Files: `device-key.json` (this device's Ed25519 and X25519 secret keys, written when it first pairs or connects, mode 0600; on Windows an
+- Files: `device-key.json` (this device's Ed25519 and X25519 secret keys, written when it first links or connects, mode 0600; on Windows an
   ACL that grants only the current user, set with `icacls` from System32 on a temporary file before it
   is renamed into place; the temporary file is created in `.key-staging`, a folder that is itself
   user-only and passes that ACL on, so the keys are never in a file with broader access; a key file
@@ -99,7 +99,7 @@ to them when no local session matches, and `relay.status` and `devices.*` are an
   conflict about it, this device's name, the ids of envelopes already accepted, messages waiting
   for their sender's session list, and the local alias ids of remote sessions). The relay device id is
   separate from the session store's. Deleting both files (with the daemon stopped) gives the computer
-  a new identity, which is how a revoked computer can be paired again.
+  a new identity, which is how a revoked computer can be linked again.
 - Before it first connects, it binds the login to this device id at the account service, so
   the access token carries it as `did`. It reconnects with exponential backoff up to 60 seconds, and
   waits 60 seconds after an authentication error. When the relay says the list revokes this device,
@@ -109,9 +109,11 @@ to them when no local session matches, and `relay.status` and `devices.*` are an
   one, it records a conflict, sends nothing to other devices and accepts nothing from them until
   the owner runs `conveno devices accept <head>`. A relay list that leaves this device out (the
   relay sends such a device only the head) or no list at all (after the owner reset the devices)
-  is a conflict too, which only `conveno devices reset` and pairing again end. Pairing and
+  is a conflict too, which only `conveno devices reset` and linking again end. Linking and
   revocation count only once the relay accepted the new list. The relay, not the daemon, tells the
   account service about a revocation.
+- A computer added from the web (a passkey approver signs the add) is held for an hour: this daemon
+  ignores its messages and shares nothing with it until the hour is over or someone picks Keep it.
 - An envelope's id is recorded as seen in the same `relay.db` transaction as the message it holds,
   and is checked against the seen ids before its signature, so a replay costs no signature check.
 - Sessions on other devices are listed as `<device>:<session>` with a local alias id, so they never

@@ -18,7 +18,7 @@ The initialize result carries an `instructions` string (`SERVER_INSTRUCTIONS`). 
 - `rename`: change this session's name
 - `set_status`: a short status line that other sessions see in `list_sessions`
 - `notify_when_done`: get woken once when another session finishes or goes offline
-- `message_status`: where a sent message is now (stored, delivered, read)
+- `message_status`: where a sent message is now: Saved for its next turn, Delivered, Read, Waiting until it's free, Couldn't deliver or Not sure it arrived. It covers messages to other computers too
 - `show_need`: show the user a question from a helper you started, as a question box in this window. Only the user answers it
 - `handoff`: send a summary of the work so far to another session
 - `spawn_session`: start a helper, a background session with no window, with a first task

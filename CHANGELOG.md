@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.7 (2026-12-13)
+
+The stable release of the 0.2.7 test builds (rc.1 to rc.4, below). In short:
+
+- Linking computers is a yes on both: sign in on the new computer, and both computers show the same 8-digit number. No codes to type.
+- You can also approve a new computer on the web with a passkey. Your other computers wait an hour before sharing with it, unless you choose Keep it.
+- The background service starts when you log in and keeps running, so linked computers stay reachable.
+- Reset all computers on the dashboard signs every computer out, and each starts over cleanly when you sign in again.
+- A new session's first message to another computer arrives, and checking a sent message says whether it was delivered.
+- New command: `conveno update`.
+- Every computer needs 0.2.7 to link. Run `conveno update` on each.
+
 ## 0.2.7-rc.4 (2026-12-13)
 
 ### Fixed
@@ -36,7 +48,7 @@
 - You can also approve a new computer on the web with a passkey you set up once from a linked computer. It is less secure, so your other computers tell you and wait an hour before sharing with it, unless you choose Keep it.
 - After three refusals within an hour, a computer stops showing new requests for an hour and tells you once.
 - Computers can rename themselves at any time, also after linking.
-- `conveno devices link` and `conveno devices approve` replace `pair` and `join`. `conveno devices requests` lists waiting requests.
+- `conveno devices link` (on the new computer) and `conveno devices approve` (on one you already use) replace `join` and `pair`. `conveno devices requests` lists waiting requests.
 - Every computer needs Conveno 0.2.7 to link.
 - The background service no longer stops by itself after 10 minutes without a session. It keeps running, so linked computers stay reachable.
 - `conveno setup` and `conveno daemon start` now set the service to start when you log in (a systemd user unit on Linux, a LaunchAgent on macOS, a Run entry on Windows). On Linux and macOS it also starts again after a crash. `conveno daemon stop` keeps it stopped until your next login, and `conveno uninstall` removes the login start.
