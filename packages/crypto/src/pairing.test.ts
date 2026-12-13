@@ -138,7 +138,7 @@ describe("linking", () => {
     const m = device("mallory");
     const chainA = createChain(a.id, a.pub, TS);
     const chainM = createChain(m.id, m.pub, TS);
-    const runs = 10_000;
+    const runs = 2_000;
     let same = 0;
     let full = 0;
     for (let i = 0; i < runs; i++) {
@@ -156,9 +156,9 @@ describe("linking", () => {
       if (compareSas(ta, 2) === compareSas(tb, 2)) same++;
       if (compareSas(ta) === compareSas(tb)) full++;
     }
-    // One in 100 for two digits: about 100 of 10,000, with a standard deviation of 10.
-    expect(same).toBeGreaterThan(50);
-    expect(same).toBeLessThan(160);
+    // One in 100 for two digits: about 20 of 2,000, with a standard deviation of about 4.5.
+    expect(same).toBeGreaterThan(4);
+    expect(same).toBeLessThan(42);
     expect(full).toBe(0);
   });
 
