@@ -234,12 +234,12 @@ Each step is one card. `esc` goes back a step (never out of the Working step).
    closes, one line says what happened: "Setup stopped. Nothing was changed." or "Setup stopped.
    Codex was set up; the rest wasn't." A step that does not stop within 4 seconds is named: "Codex
    may not have finished. Run conveno doctor to check." The process then exits at once.
-5. **Other computers** (optional). "Have another computer? Sign in and its tools join your team."
+5. **Other computers** (optional). "Have another computer? Sign in and its tools join this one."
    Buttons: "Maybe later" (default), "Sign in". Sign in uses the existing login flow (browser) with
    a waiting animation and a Cancel button (esc too). It shows the code to check and, for when the
    browser does not open, "Didn't open? Go to this page and type the code:" with the page's
    short address (no code in it) on a row of its own; the home Account screen does the same.
-   Failure falls back to "Maybe later" with one
+   After sign-in a step offers Link this computer. Failure falls back to "Maybe later" with one
    line. Skipped when already signed in, and when nothing was set up.
 6. **Done.** "Conveno is ready." in bold, the connected tools as `✓ Name   note` rows, "Open Claude
    Code as usual and try:" with the example in the entry colour (a picked tool's name and another

@@ -160,7 +160,7 @@ describe("helper needs in the starter's window", () => {
   it("an unrelated session's question never reaches the starter's window", async () => {
     const t = await team();
     const strangerC = await h.authed("adapter");
-    const stranger = (await register(strangerC, { name: "larynth", cli: "claude", hostPid: 90 }))
+    const stranger = (await register(strangerC, { name: "stranger", cli: "claude", hostPid: 90 }))
       .session;
     // It was once messaged by the starter's helper, which is not a task from anyone.
     await t.helperC.call("message.send", {

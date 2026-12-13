@@ -83,7 +83,7 @@ function relaySummary(r: IpcResult<"relay.status"> | undefined): string {
     case "upgrade_required":
       return "off, Conveno needs an update";
     case "unpaired":
-      return "off, no paired computers";
+      return "off, not linked";
     default:
       return "off";
   }

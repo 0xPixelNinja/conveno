@@ -209,6 +209,7 @@ const device = (name: string, self: boolean, sessions: number) => ({
   self,
   online: true,
   sessions,
+  addedAt: "2026-12-01T10:00:00.000Z",
 });
 
 async function drawComputers(cols: number): Promise<string> {

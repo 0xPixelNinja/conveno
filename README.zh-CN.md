@@ -1,4 +1,4 @@
-<!-- source: README.md sha256:0c8a4071970d0567505dc6d4517f43e6ba58e2985ce737a30d6ff8ea96233237 synced: 2026-12-12 -->
+<!-- source: README.md sha256:b87be5bbd98296669ecf6b58b430a6dc27e91ed92aced22864589602a2367ab7 synced: 2026-12-12 -->
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-poster-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-poster-narrow-light.svg">
@@ -30,7 +30,7 @@ conveno
 
 需要 Node 24 或更高版本，支持 macOS、Linux 和 Windows。首次运行会带你完成设置。详情见[快速开始](https://conveno.dev/docs/getting-started/)。
 
-要更新，在 `conveno` 中按 `u`。手动更新时，先停止服务，安装确切的版本，再打开 `conveno` 或运行 `conveno setup` 以重新启动服务：
+要更新，运行 `conveno update`，或在 `conveno` 中按 `u`。手动更新时，先停止服务，安装确切的版本，再打开 `conveno` 或运行 `conveno setup` 以重新启动服务：
 
 ```sh
 conveno daemon stop
@@ -93,7 +93,7 @@ conveno
 
 ### 其他电脑
 
-2 台电脑可以免费关联。Pro 最多可关联 64 台。在每台电脑上登录，然后把两台电脑各自显示的短代码输入到对方，即可将它们关联起来。它们的会话会出现在同一个列表里，所以桌面电脑上的会话可以给笔记本电脑上的会话发消息。如果另一台电脑上的某个会话在等你，它会显示为等待中，它的问题只保留在那台电脑上。电脑之间的消息是端到端加密的。
+2 台电脑可以免费关联。Pro 最多可关联 64 台。在每台电脑上用同一个账号登录。在新电脑上运行 `conveno devices link`，或在应用里选择关联这台电脑。你已在用的电脑会显示新电脑想要关联，两台电脑显示同一个 8 位数字。在两边都选是。它们的会话会出现在同一个列表里，所以桌面电脑上的会话可以给笔记本电脑上的会话发消息。如果另一台电脑上的某个会话在等你，它会显示为等待中，它的问题只保留在那台电脑上。电脑之间的消息是端到端加密的。
 
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-computers-narrow-dark.svg">
@@ -131,7 +131,7 @@ T3 Code 是一个在同一处运行多个代理的应用，每一个都要你自
 
 设置会把 Conveno 的 MCP 服务器添加到每个工具中。会话启动时，它的工具会启动这个服务器，服务器再连接到 Conveno 服务。Conveno 服务是你电脑上的一个后台进程，通过只有你的用户才能打开的本地套接字访问。每个会话通过 MCP 获得 `list_sessions`、`send`、`inbox`、`spawn_session` 和 `stop_helper` 等工具。该服务保存会话列表，在消息被读取前一直保留，并按上表所述的方式唤醒空闲会话。在后台运行的协助会话通过 [Agent Client Protocol](https://agentclientprotocol.com) 驱动。在你关联另一台电脑之前，没有任何消息离开你的电脑。
 
-关联电脑之后，服务还会连接到中继。每条消息都会为目标电脑加密封装（HPKE，使用 X25519 和 ChaCha20-Poly1305，并用 Ed25519 签名）。中继能看到哪台电脑发给哪台电脑、何时发送、数据量多大，但看不到消息的内容，也看不到消息发给哪个会话。只有当你把两台电脑各自显示的代码输入到对方之后，这台电脑才会加入。详情见 [PROTOCOL.md](packages/protocol/PROTOCOL.md)。
+关联电脑之后，服务还会连接到中继。每条消息都会为目标电脑加密封装（HPKE，使用 X25519 和 ChaCha20-Poly1305，并用 Ed25519 签名）。中继能看到哪台电脑发给哪台电脑、何时发送、数据量多大，但看不到消息的内容，也看不到消息发给哪个会话。只有当你在两台电脑上都对同一个 8 位数字选择是，或在网页上用通行密钥批准之后，这台电脑才会加入。从网页添加的电脑会被暂缓一小时。详情见 [PROTOCOL.md](packages/protocol/PROTOCOL.md)。
 
 ## 隐私
 
@@ -228,7 +228,8 @@ Conveno 自己不调用任何模型，也没有 API 密钥。每个会话都在�
 | 命令 | 作用 |
 |---|---|
 | `conveno` | 打开应用 |
-| `conveno setup` | 将 Conveno 连接到你的 AI 工具 |
+| `conveno login` | 登录你的 Conveno 账号 |
+| `conveno devices link` | 将这台电脑与你的其他电脑关联 |
 | `conveno status` | 查看哪些会话正在运行 |
 | `conveno send <to> <text>` | 向某个会话发送消息 |
 | `conveno uninstall` | 从你的 AI 工具中移除 Conveno |

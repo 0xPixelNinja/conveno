@@ -94,7 +94,7 @@ ASCII frames: `c`, `c-`, `c--`, `c---`, `c--- *`, `c--- *`. Colour: the `c` and 
 
 - Show it only after 400 ms of waiting (`showAfterMs`). Faster work prints no spinner.
 - It always ends by replacing the line with a final `✓`, `!` or `x` result line.
-- Static line, no animation: when `CONVENO_REDUCED_MOTION=1`, when `NO_COLOR` is set, or when stdout is not a TTY. Print the line once as `c─── ●  Waiting for the other device`.
+- Static line, no animation: when `CONVENO_REDUCED_MOTION=1`, when `NO_COLOR` is set, or when stdout is not a TTY. Print the line once as `c─── ●  Waiting for the other computer`.
 
 ## 4. Layout
 
@@ -107,7 +107,7 @@ ASCII frames: `c`, `c-`, `c--`, `c---`, `c--- *`, `c--- *`. Colour: the `c` and 
 - Timestamps are local time, 24-hour `HH:MM:SS`, `quiet`. Dates appear only when the day is not today (`2026-11-20`). Durations: `3h 12m`, `00:02:14` for running clocks, `09:42 left` for countdowns.
 - Paths shorten the home directory to `~`. Show the exact path whenever a file will be changed.
 - Blank line between blocks. No blank line at the start. One trailing blank line is not printed.
-- Tables group by device when more than one device is paired: device name in bold, `(this device)` quiet, then its rows.
+- Tables group by computer when more than one computer is linked: computer name in bold, `(this computer)` quiet, then its rows.
 - A helper's row ends with `helper · started by <name>`, or `helper · started by you`. Rows use the status glyph for their state (section 3): ink `●` busy, quiet `○` idle, yellow `◉` waiting, quiet `-` offline, red `x` error.
 - Counts come last: `7 ok, 1 warning, 0 problems`. Singular and plural are correct (`1 warning`).
 - Standard output holds results; warnings, errors and prompts go to stderr, so `conveno status | cat` stays clean.
@@ -116,7 +116,7 @@ ASCII frames: `c`, `c-`, `c--`, `c---`, `c--- *`, `c--- *`. Colour: the `c` and 
 
 Two kinds of screen, two layouts.
 
-Plain command output (`status`, `doctor`, `pair`, `login`, errors) is everything above: unboxed, width `min(columns, 100)`, printed once.
+Plain command output (`status`, `doctor`, `link`, `login`, errors) is everything above: unboxed, width `min(columns, 100)`, printed once.
 
 The full-screen app (`conveno` with no command: home, every screen it opens, and the setup flow) uses the whole window and draws titled boxes:
 
@@ -180,7 +180,7 @@ Exit codes: `0` ok, `1` the command failed, `2` usage error or `--strict` warnin
 - `›` is `quiet`. The question is ink. The choices are `quiet`.
 - Capital letter is the default. `Enter` takes it. Destructive actions default to `N`.
 - Numbered choices print as `1  Option` in a margin; the prompt shows the range `[1-3, or type a reply]`.
-- Free text shows a quiet default in brackets: `› Device name [macbook-air]`.
+- Free text shows a quiet default in brackets: `› Computer name [macbook-air]`.
 - The answer typed by the user stays on the prompt line. After answering, print one `✓` result line.
 - Without a TTY and without `--yes`, never hang: fail with exit 2, `x Needs a terminal to confirm`, `fix  Run again with --yes`.
 - `init` always shows the exact file changes before asking. Never ask for consent to something not yet shown.
@@ -189,13 +189,13 @@ Exit codes: `0` ok, `1` the command failed, `2` usage error or `--strict` warnin
 
 - Write like a secretary taking minutes: who, what, when, decided.
 - Name the object every time: `codex@api-2`, `~/.claude.json`, `T-0042`. Not "the session", not "the file".
-- Past tense for what Conveno did (`Wrote`, `Paired`, `Answered`). Present for state (`running`, `waiting`). Imperative for fixes (`Run`, `Restart`).
+- Past tense for what Conveno did (`Wrote`, `Linked`, `Answered`). Present for state (`running`, `waiting`). Imperative for fixes (`Run`, `Restart`).
 - Sentence case. No title case, no all caps except column heads.
 - Commands to run are always written out in full, in bold ink, with no surrounding quotes.
 - Numbers have units: `10s`, `212 bytes`, `2 days`.
 - Do not say: please, simply, just, easy, magic, seamless, oops, awesome, successfully. No emoji. No exclamation marks.
 - Say "end-to-end encrypted" or "the relay sees only ciphertext". Do not say "secure" without saying how.
-- Say `helper`, `handoff`, `delivery tier`, `device`, `pairing`. Do not invent synonyms.
+- Say `helper`, `handoff`, `delivery tier`, `computer`, `linking`. Do not invent synonyms.
 
 ## 7. Delivery tiers in text
 

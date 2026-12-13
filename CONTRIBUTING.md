@@ -136,8 +136,7 @@ when" items and the prose are on you.
 6. **Docs:** say in the PR which conveno.dev pages need updating (the CLI pages, the commands
    reference, the landing page and the getting-started, delivery, spawn and troubleshooting pages).
 7. **Reference sources:** `scripts/refs.json`, for the vendor's docs and source (`pnpm refs`).
-8. **Root docs:** the tables in `README.md` (supported CLIs, delivery, what setup changes, and
-   compatibility), and `CONTRIBUTING.md` above if the list of adapters changes.
+8. **Root docs:** the "Works with" table in `README.md`, and `CONTRIBUTING.md` above if the list of adapters changes.
 
 Finish with `pnpm build`, `pnpm typecheck`, `pnpm test` and `pnpm lint`.
 

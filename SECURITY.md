@@ -27,7 +27,7 @@ advisory if you want.
 
 In scope:
 
-- **Cryptography.** Device keys, pairing, sealed envelopes, signatures and the device list
+- **Cryptography.** Device keys, linking, sealed envelopes, signatures and the device list
   (`packages/crypto`).
 - **The relay.** Anything that lets the relay, or someone who reaches it, read, forge, replay or reorder
   message content, or learn more than account ids, device ids, timestamps and message sizes.
@@ -85,7 +85,7 @@ claims a permission mode it does not have.
 
 ## What the account service stores
 
-The local mesh never contacts the account service. It exists only for Conveno Pro. What it stores
+The local mesh never contacts the account service. It is used only when you sign in. What it stores
 and for how long is in the [privacy policy](https://conveno.dev/privacy/).
 
 Access tokens carry only the user id, the plan, the relay device id the login is bound to and the
@@ -93,7 +93,7 @@ relay epoch.
 
 ## Relay threat model
 
-The relay (Conveno Pro) connects the sessions of one person's computers. The parties are the owner's
+The relay connects the sessions of one person's computers. The parties are the owner's
 devices (each a daemon with its own keys), the relay (`packages/relay`, hosted at
 `relay.conveno.dev`), and the account service (`api.conveno.dev`), which signs in the owner and
 issues the access tokens the relay checks. The construction is in `packages/protocol/PROTOCOL.md`
@@ -105,15 +105,16 @@ Confidentiality and integrity of content hold even if the relay and the account 
 compromised. Every message travels in an envelope sealed with HPKE (RFC 9180) auth mode to one
 device's X25519 key and signed with the sender's Ed25519 key. Neither service holds a device's
 secret keys, so neither can read an envelope, forge one, or alter or redirect one. Neither can add a
-device to your list: a new device is only added after you type each device's 8-digit code into the
-other one (an attacker in the middle has one chance in 10^8 per attempt), and every entry of the
-list is signed by a device already in it.
+device to your list: a new device is only added after both devices show the same 8-digit number and
+you say yes on each (an attacker in the middle has one chance in 10^8 per attempt), or after a
+passkey approver signs a web add. Every entry of the list is signed by a device already in it, or by
+an approver.
 
 What the relay sees: ciphertext and routing metadata only. That is the account id; each device's
 id, name and public keys (the device list is stored at the relay, signed, so the relay can check
 it); which device sends to which and when; envelope ids, sizes and timestamps and the list head each
 envelope was sent under; when devices connect; and IP addresses, as any web server sees them (not
-stored). During pairing it sees both devices' public keys and nonces.
+stored). While computers link, it sees both devices' public keys and nonces.
 
 What the relay cannot see: message content, session names, CLIs, repositories, paths, status texts, message kinds, or which session talks to which. All of that is inside the sealed envelopes.
 
@@ -129,12 +130,12 @@ only one that extends their own. This is the model of Keybase's sigchain with th
 sequencer, and of WhatsApp's linked devices, where the server enforces revocation.
 
 The relay sends the list only to its active members. Any other device of the account, such as one
-being paired, gets only the list's head and length, which is what it needs to check the list its
+being linked, gets only the list's head and length, which is what it needs to check the list its
 inviter hands it. A device id that is in the list must prove, in its hello, the key the list gives
 it; only an id outside the list is bound to the first key that proves it, and that binding gives
-it nothing but the head and pairing messages.
+it nothing but the head and linking messages.
 
-Revoking a device (`conveno devices revoke <name>`) appends a signed revocation and publishes it.
+Revoking a device (`conveno devices revoke <name|id>`) appends a signed revocation and publishes it.
 Once the relay accepts it, the relay closes the revoked device's connection, drops what it queued
 and what waits for it, and refuses its id from then on, whatever key or token it presents. The
 relay then tells the account service, server to server, which ends every login bound to that
@@ -165,7 +166,7 @@ an envelope, which they do when either connects or its sessions change.
 
 ### Reset devices: the owner's way back
 
-If no device the owner trusts is left in the list, the owner resets the devices on the account
+If no device the owner trusts is left in the list, the owner picks Reset all computers on the account
 page. It needs a recent GitHub sign-in in the browser; a passkey sign-in or a device's CLI login
 cannot do it. The account service ends every other login of the account, bound to a device or not,
 and every pending `conveno login` code, lets the owner delete passkeys in the same step, and adds
@@ -179,13 +180,21 @@ reset are ignored, so a thief's revocation cannot keep the owner's device ids re
 
 Deleting a passkey is a smaller reset: it ends every other login and raises the epoch, and the relay
 closes connections opened with an older token, but keeps the device list, so the owner's devices
-sign in again without pairing.
+sign in again without linking.
 
 After a full reset, every device sees that the relay's list no longer holds it and raises a
 conflict; the owner signs each device in again (`conveno login`), runs `conveno devices reset` on
-it, and pairs it again with the 8-digit codes. Someone who takes over the account can do the same,
+it, and links it again. Someone who takes over the account can do the same,
 so a stolen account becomes a loud outage of every device, never quiet access to messages: a reset
-adds no device, and pairing still needs the codes on two devices.
+adds no device, and linking still needs a yes on a linked device or a passkey approval.
+
+### Linking from the web
+
+When no linked computer is at hand, the owner can add a new computer at approve.conveno.dev with a
+passkey. Passkey approvers are set up once, from a linked computer, and the add is signed by the
+approver. Other computers hold a computer added from the web for an hour, and share nothing with it
+unless someone picks Keep it. The details are in section 6.4 of `packages/protocol/PROTOCOL.md`,
+"Linking from the web".
 
 ### What a stolen device gives
 
@@ -201,7 +210,7 @@ first wins, and from then on the other side is cut off. In an account with two d
 can sign a revocation of yours, and the relay accepts it: the thief's device is an active member.
 The remedy is reset devices (above): it ends every login but the browser session you reset from,
 and every login code, including any the thief holds; the relay forgets the list and refuses the
-thief's old tokens by their epoch; you delete any passkey you did not add; and you pair your own
+thief's old tokens by their epoch; you delete any passkey you did not add; and you link your own
 devices again. With three or more devices,
 revoke the stolen one from any remaining device first. Revocation does not reach back to messages
 the device already received; there is no forward secrecy for a device's long-term key.
@@ -217,7 +226,7 @@ the device already received; there is no forward secrecy for a device's long-ter
   bind a new device id, but that id is not in the list, so it gets only the list's head; it cannot
   end another device's login or revoke it. Membership changes only through the list at the relay.
   Such a person can reset the devices (see above), which signs every device out and makes the
-  owner pair them again: a visible denial of service, not access.
+  owner link them again: a visible denial of service, not access.
 - If a stolen device also holds a browser signed in to GitHub, the thief can sign in to the account
   and reset the devices. End the GitHub sessions too.
 - The account's plan is checked when a device connects and again when its 15-minute token expires,
