@@ -346,7 +346,13 @@ async function openSession(c, { cwd = c.cwd, ownHost = false } = {}) {
   if (ownHost) {
     writeFileSync(
       holder,
-      'import { spawn } from "node:child_process";\nspawn(process.env.HOLD_BIN, ["mcp", "--cli", "claude"], { stdio: "inherit" }).on("exit", (c) => process.exit(c ?? 1));\n',
+      [
+        'import { spawn } from "node:child_process";',
+        'const win = process.platform === "win32";',
+        `const bin = win ? '"' + process.env.HOLD_BIN + '"' : process.env.HOLD_BIN;`,
+        'spawn(bin, ["mcp", "--cli", "claude"], { stdio: "inherit", shell: win }).on("exit", (c) => process.exit(c ?? 1));',
+        "",
+      ].join("\n"),
     );
   }
   const { Client } = await import(pathToFileURL(join(sdk, "client", "index.js")).href);
@@ -354,8 +360,8 @@ async function openSession(c, { cwd = c.cwd, ownHost = false } = {}) {
     pathToFileURL(join(sdk, "client", "stdio.js")).href
   );
   const transport = new StdioClientTransport({
-    command: ownHost ? "sh" : c.bin,
-    args: ownHost ? ["-c", '"$0" mcp --cli claude; exit $?', c.bin] : ["mcp", "--cli", "claude"],
+    command: ownHost ? process.execPath : c.bin,
+    args: ownHost ? [holder] : ["mcp", "--cli", "claude"],
     env: Object.fromEntries(
       Object.entries({ ...c.env, ...(ownHost ? { HOLD_BIN: c.bin } : {}) }).filter(
         ([, v]) => v !== undefined,
