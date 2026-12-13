@@ -292,8 +292,11 @@ export interface AppActions {
   checkUpdate(): Promise<{ current: string; latest?: string }>;
   /** Install this version the way this Conveno was installed. `onLine` gets progress lines. */
   installUpdate(version: string, onLine?: (line: string) => void): Promise<UpdateOutcome>;
-  /** Read the account and the other computers again, such as after signing in or out. */
-  refreshAccount(): Promise<void>;
+  /**
+   * Read the account and the other computers again, such as after signing in or out. With
+   * `signedIn`, the service reads the new sign-in even when the plan looks unchanged.
+   */
+  refreshAccount(o?: { signedIn?: boolean }): Promise<void>;
 }
 
 export interface Store {

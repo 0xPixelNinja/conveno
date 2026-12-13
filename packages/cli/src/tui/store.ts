@@ -514,10 +514,10 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
         if (stopped) void reconnect();
       }
     },
-    async refreshAccount() {
+    async refreshAccount(o) {
       const before = accountKey(state.account);
       await loadAccount();
-      if (client && accountKey(state.account) !== before) {
+      if (client && (o?.signedIn || accountKey(state.account) !== before)) {
         await client["relay.recheck"]({}).catch(() => undefined);
       }
       if (client) await pollRelay(client);

@@ -153,7 +153,7 @@ export function AccountScreen({ store, deps, onBack }: AccountProps) {
         onSignedIn={() => {
           setPhase("idle");
           setNote({ text: "You're signed in.", ok: true });
-          void store.actions.refreshAccount();
+          void store.actions.refreshAccount({ signedIn: true });
         }}
         onCancel={() => setPhase("idle")}
       />

@@ -819,6 +819,22 @@ describe("the relay's list", () => {
   });
 });
 
+describe("removing a computer by name", () => {
+  it("lists the ids when several computers share the name, and removes none", async () => {
+    const relay = new FakeRelay();
+    const B = raw(relay, "laptop", () => []);
+    const C = raw(relay, "laptop", () => []);
+    const A = await hub(relay, (self, pub) =>
+      appendAdd(appendAdd(createChain(self, pub, TS), self, B.pub, TS), self, C.pub, TS),
+    );
+    const err = await A.hub.revoke({ device: "laptop" }).catch((e: unknown) => e);
+    expect(err).toMatchObject({ reason: "ambiguous_name" });
+    expect((err as Error).message).toContain(B.pub.deviceId);
+    expect((err as Error).message).toContain(C.pub.deviceId);
+    expect(A.hub.devices().devices).toHaveLength(3);
+  });
+});
+
 describe("attacks on the device list", () => {
   /** A (hub), B (a stolen device) and C (the owner's other device), all in the relay's list. */
   async function three(o: HubOptions = {}) {

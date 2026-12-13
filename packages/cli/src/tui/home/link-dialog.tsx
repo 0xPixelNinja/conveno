@@ -164,6 +164,15 @@ export function LinkDialog({ store, requestId }: { store: Store; requestId: stri
     if (gone) entry.close();
   }, [gone, entry]);
 
+  // An ended request makes way for a new one, which opens next.
+  const newer =
+    r !== undefined &&
+    isFinal(r) &&
+    state.requests.some((x) => x.requestId !== requestId && x.state === "new");
+  useEffect(() => {
+    if (newer) entry.close();
+  }, [newer, entry]);
+
   useEffect(() => {
     if (phase !== "done") return;
     const t = setTimeout(() => entryRef.current.close(), DONE_CLOSE_MS);

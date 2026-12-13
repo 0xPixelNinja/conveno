@@ -53,6 +53,15 @@ async function withClient(
         ref: "e_signed_out",
       });
     }
+    if (e instanceof ConvenoError && e.reason === "ambiguous_name") {
+      return fail(ctx, {
+        what: "Several computers have that name",
+        detail: [e.message],
+        fix: `Run ${cmd(t, "conveno devices revoke <id>")} with one of these ids.`,
+        exit: 1,
+        ref: "e_ambiguous_name",
+      });
+    }
     return fail(ctx, {
       what: "The background service refused the request",
       detail: [plainError(e)],
