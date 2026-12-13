@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.7-rc.4 (2026-12-13)
+
+### Fixed
+
+- After signing in from the app, your computer connects at once, instead of up to half a minute later.
+- A computer signed out while it asks to link tells your other computers, so their request closes.
+- A new link request shows at once, instead of waiting behind the end of an earlier one.
+- Removing a computer by a name that several share lists their ids.
+
 ## 0.2.7-rc.3 (2026-12-13)
 
 ### Fixed
