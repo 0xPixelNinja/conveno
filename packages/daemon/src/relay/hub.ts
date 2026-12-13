@@ -18,6 +18,7 @@ import {
   type LinkStatus,
   type Message,
   type MessageId,
+  type MessageStatus,
   newDeviceId,
   type RelayFrame,
   type RelayState as RelayStateName,
@@ -35,7 +36,7 @@ import {
   accountRenewToken,
 } from "./hub-account.js";
 import { accept, loadChain, type PendingList, reset, revoke } from "./hub-chain.js";
-import { type SentMessage, sendRemote } from "./hub-envelopes.js";
+import { type SentMessage, sendRemote, sentStatuses } from "./hub-envelopes.js";
 import { evaluate, recheck, start, stop } from "./hub-link.js";
 import {
   LINK_TIMES,
@@ -120,6 +121,8 @@ export interface RelayHubOptions {
   keepAliveIntervalMs?: number;
   /** Changes within this time are sent as one publish. Default 1.5 s. */
   changeDebounceMs?: number;
+  /** How long a message from an unlisted session waits for its computer's list. Default 2 min. */
+  heldMessageMs?: number;
   /** Time limits of linking and web approval, and how often they are checked. */
   linkTimes?: Partial<LinkTimes>;
   /** The origin passkeys are bound to. Default: `CONVENO_APPROVE_ORIGIN`, else the hosted page. */
@@ -173,6 +176,7 @@ export class RelayHub {
   readonly publishMs: number;
   readonly keepAliveMs: number;
   readonly changeDebounceMs: number;
+  readonly heldMessageMs: number;
   /** The last list sent to any peer, to skip publishes when nothing changed. */
   lastPublished?: string;
   readonly times: LinkTimes;
@@ -277,6 +281,7 @@ export class RelayHub {
     this.publishMs = o.publishIntervalMs ?? 60_000;
     this.keepAliveMs = o.keepAliveIntervalMs ?? 600_000;
     this.changeDebounceMs = o.changeDebounceMs ?? 1_500;
+    this.heldMessageMs = o.heldMessageMs ?? 2 * 60_000;
     this.times = { ...LINK_TIMES, ...o.linkTimes };
     this.approveOrigin = o.approveOrigin ?? approveOrigin();
     this.listTimeoutMs = o.listTimeoutMs ?? 15_000;
@@ -340,6 +345,11 @@ export class RelayHub {
   /** Why a `<computer>:<name>` that matched no remote session cannot be reached, if it can't. */
   unreachable(to: string): Unreachable | undefined {
     return unreachable(this, to);
+  }
+
+  /** How far messages `from` sent to other devices got. */
+  sentStatuses(from: SessionId, ids: readonly MessageId[]): MessageStatus[] {
+    return sentStatuses(this, from, ids);
   }
 
   /** Send a message to a session on another device. Throws when that cannot be done now. */

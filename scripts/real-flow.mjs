@@ -260,7 +260,13 @@ function makeComputer(work, name, urls, account) {
     CONVENO_API_URL: account.url,
     CONVENO_RELAY_URL: urls.relay,
   };
-  for (const k of ["CLAUDE_CONFIG_DIR", "CODEX_HOME", "OPENCODE_CONFIG", "CONVENO_ASCII"])
+  for (const k of [
+    "CLAUDE_CODE_SESSION_ID",
+    "CLAUDE_CONFIG_DIR",
+    "CODEX_HOME",
+    "OPENCODE_CONFIG",
+    "CONVENO_ASCII",
+  ])
     delete env[k];
   const data = dataDir(process.platform, env, home);
   mkdirSync(data, { recursive: true });
@@ -330,20 +336,32 @@ function numberShown(out) {
         ?.trim();
 }
 
-async function openSession(c) {
+// `ownHost`: run under a node process that stays, so the session has its own host and is a new session.
+async function openSession(c, { cwd = c.cwd, ownHost = false } = {}) {
   const sdk = [join(c.pkg, "node_modules"), join(c.pkg, "..", "..")]
     .map((d) => join(d, "@modelcontextprotocol", "sdk", "dist", "esm"))
     .find((d) => existsSync(d));
   check(sdk, "the installed MCP SDK was not found");
+  const holder = join(c.home, "holder.mjs");
+  if (ownHost) {
+    writeFileSync(
+      holder,
+      'import { spawn } from "node:child_process";\nspawn(process.env.HOLD_BIN, ["mcp", "--cli", "claude"], { stdio: "inherit" }).on("exit", (c) => process.exit(c ?? 1));\n',
+    );
+  }
   const { Client } = await import(pathToFileURL(join(sdk, "client", "index.js")).href);
   const { StdioClientTransport } = await import(
     pathToFileURL(join(sdk, "client", "stdio.js")).href
   );
   const transport = new StdioClientTransport({
-    command: c.bin,
-    args: ["mcp", "--cli", "claude"],
-    env: Object.fromEntries(Object.entries(c.env).filter(([, v]) => v !== undefined)),
-    cwd: c.cwd,
+    command: ownHost ? "sh" : c.bin,
+    args: ownHost ? ["-c", '"$0" mcp --cli claude; exit $?', c.bin] : ["mcp", "--cli", "claude"],
+    env: Object.fromEntries(
+      Object.entries({ ...c.env, ...(ownHost ? { HOLD_BIN: c.bin } : {}) }).filter(
+        ([, v]) => v !== undefined,
+      ),
+    ),
+    cwd,
     stderr: "pipe",
   });
   const client = new Client({ name: "real-flow", version: "0.0.0" });
@@ -427,6 +445,28 @@ async function main(work) {
     });
     check(got.includes(text), "message missing");
     log(`message from ${sa.me} arrived at ${sb.me}`);
+
+    // A session that starts and sends at once: its computer's list has to reach b first.
+    const fresh = join(a.home, "fresh");
+    mkdirSync(fresh, { recursive: true });
+    const sc = await openSession(a, { cwd: fresh, ownHost: true });
+    const idOf = async (x) => /Session id: (\S+)/.exec(await x.call("whoami"))?.[1];
+    check((await idOf(sc)) !== (await idOf(sa)), "a's new session reused the first");
+    sessions.push(sc);
+    const first = `first words from ${a.name} ${randomBytes(4).toString("hex")}`;
+    const sentFirst = await sc.call("send", { to: remote, text: first });
+    const firstId = /message id (\w+)/.exec(sentFirst)?.[1];
+    check(firstId, `no message id in: ${sentFirst}`);
+    await waitFor("the first message of a new session to reach b", async () => {
+      const inbox = await sb.call("inbox");
+      return inbox.includes(first) ? inbox : undefined;
+    });
+    await waitFor("a to see the first message delivered", async () => {
+      const st = await sc.call("message_status", { ids: [firstId] });
+      return st.includes("Delivered") ? st : undefined;
+    });
+    check(!(await sc.call("inbox", { unread_only: false })).includes("not delivered"), "bounced");
+    log(`first message from ${sc.me} arrived at ${sb.me}`);
   } finally {
     for (const s of sessions) await s.close();
     for (const c of computers) await run(c.bin, ["daemon", "stop"], { cwd: c.home, env: c.env });

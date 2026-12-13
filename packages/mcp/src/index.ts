@@ -987,7 +987,7 @@ export function createServer(opts: CreateServerOptions): McpServer {
     tool(async (me, a: { ids: MessageId[] }) => {
       const res = await client["message.status"]({ sessionId: me.id, ids: a.ids });
       if (res.statuses.length === 0) {
-        return "No status for those ids. Only messages you sent to a session on this computer are listed.";
+        return "No status for those ids. Only messages you sent are listed.";
       }
       return res.statuses
         .map((st) => `${st.id}: ${deliveryWords(st.state, st.detail)}.`)

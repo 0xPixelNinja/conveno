@@ -275,7 +275,7 @@ export const deliveryIpcMethods = {
     result: z.object({ updated: z.number().int().min(0) }),
   },
   // A sender asks how far its messages got. Only messages `sessionId` sent are listed (a `cli`
-  // connection may pass the owner's id). Messages to another computer are not listed.
+  // connection may pass the owner's id). A message to another computer reads held until that computer answers.
   "message.status": {
     params: z.object({
       sessionId: SessionId,

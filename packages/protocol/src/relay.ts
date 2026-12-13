@@ -302,6 +302,13 @@ export const RelayPayload = z.discriminatedUnion("type", [
   z.object({ type: z.literal("signed_out") }),
   /** A linked computer ends the hold on a computer that was linked from the web. */
   z.object({ type: z.literal("keep"), deviceId: DeviceId }),
+  /** A message the recipient device put in a session's mailbox. */
+  z.object({
+    type: z.literal("delivered"),
+    messageId: MessageId,
+    toSession: SessionId,
+    fromSession: SessionId,
+  }),
   /** A message the recipient device could not deliver. */
   z.object({
     type: z.literal("bounce"),

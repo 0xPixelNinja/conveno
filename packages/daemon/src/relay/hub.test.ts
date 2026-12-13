@@ -27,6 +27,7 @@ import {
   type DeviceId,
   type LinkRequest,
   type Message,
+  type MessageId,
   newDeviceId,
   newMessageId,
   newSessionId,
@@ -38,7 +39,8 @@ import {
 } from "@conveno/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import { type RelayHost, RelayHub, remoteSessionName, upgradeText } from "./hub.js";
-import { publishTo } from "./hub-sessions.js";
+import { expireHeld } from "./hub-envelopes.js";
+import { publishTo, sessionsChanged } from "./hub-sessions.js";
 import { RelayState } from "./state.js";
 import { FakeRelay, loadOrCreateIdentity, testToken } from "./test-relay.js";
 
@@ -188,6 +190,7 @@ interface HubOptions {
   publishIntervalMs?: number;
   keepAliveIntervalMs?: number;
   changeDebounceMs?: number;
+  heldMessageMs?: number;
   renewToken?: () => Promise<string | null>;
   /** Claims of the access token (such as `sub` and `rep`), and the login the stored list is from. */
   claims?: Record<string, unknown>;
@@ -252,6 +255,7 @@ async function hub(
     publishIntervalMs: o.publishIntervalMs ?? 3_600_000,
     ...(o.keepAliveIntervalMs ? { keepAliveIntervalMs: o.keepAliveIntervalMs } : {}),
     ...(o.changeDebounceMs ? { changeDebounceMs: o.changeDebounceMs } : {}),
+    ...(o.heldMessageMs ? { heldMessageMs: o.heldMessageMs } : {}),
     ...(o.listTimeoutMs ? { listTimeoutMs: o.listTimeoutMs } : {}),
     ...(o.clientVersion ? { clientVersion: o.clientVersion } : {}),
     ...(o.now ? { now: o.now } : {}),
@@ -360,13 +364,47 @@ describe("messages from another device", () => {
     expect(m.fromName).toBe("desktop:api");
   });
 
-  it("refuses a message from a session the device does not publish", async () => {
+  it("holds a message from a session the list lacks, and delivers it when the list has it", async () => {
     const { A, B } = await twoDevices();
+    B.send(A.pub, { type: "sessions", deviceName: "desktop", seq: 1, sessions: [] });
+    await settle();
+    const api = published("api");
+    const to = newSessionId();
+    const m = text(api.id, to);
+    B.send(A.pub, { type: "message", toSession: to, message: m });
+    await settle();
+    expect(A.delivered).toHaveLength(0);
+    expect(B.got.some((p) => p.type === "bounce")).toBe(false);
+    B.send(A.pub, { type: "sessions", deviceName: "desktop", seq: 2, sessions: [api] });
+    const got = await until(() => A.delivered[0], "delivery after the list");
+    expect(got.fromName).toBe("desktop:api");
+    expect(await until(() => B.got.find((p) => p.type === "delivered"), "delivered")).toMatchObject(
+      { messageId: m.id, toSession: to, fromSession: api.id },
+    );
+    expect(B.got.some((p) => p.type === "bounce")).toBe(false);
+  });
+
+  it("bounces a message from a session the device never lists after the wait", async () => {
+    let now = Date.now();
+    const relay = new FakeRelay();
+    let a: DevicePublic | undefined;
+    const B = raw(relay, "desktop", () => (a ? [a] : []));
+    const A = await hub(
+      relay,
+      (self, pub) => appendAdd(createChain(self, pub, TS), self, B.pub, TS),
+      { now: () => new Date(now), heldMessageMs: 1_000 },
+    );
+    a = A.pub;
     B.send(A.pub, { type: "sessions", deviceName: "desktop", seq: 1, sessions: [] });
     await settle();
     const forged = newSessionId();
     const to = newSessionId();
     B.send(A.pub, { type: "message", toSession: to, message: text(forged, to) });
+    await settle();
+    expireHeld(A.hub);
+    expect(B.got.some((p) => p.type === "bounce")).toBe(false);
+    now += 1_500;
+    expireHeld(A.hub);
     const bounce = await until(() => B.got.find((p) => p.type === "bounce"), "bounce");
     expect(bounce).toMatchObject({ reason: "unknown_sender", fromSession: forged });
     expect(A.delivered).toHaveLength(0);
@@ -595,6 +633,65 @@ describe("bounces", () => {
     expect(A.notices[0]?.detail).toBe(
       `Message ${m.id} to session "desktop:api" on desktop was not delivered: the session has too many unread messages.`,
     );
+  });
+
+  it("a session's first message right after it starts is preceded by the list that has it", async () => {
+    const relay = new FakeRelay();
+    let a: DevicePublic | undefined;
+    const B = raw(relay, "desktop", () => (a ? [a] : []));
+    const sessions: Session[] = [];
+    const A = await hub(
+      relay,
+      (self, pub) => appendAdd(createChain(self, pub, TS), self, B.pub, TS),
+      { sessions },
+    );
+    a = A.pub;
+    B.send(A.pub, {
+      type: "sessions",
+      deviceName: "desktop",
+      seq: 1,
+      sessions: [published("api")],
+    });
+    const target = await until(() => A.hub.remoteSessions()[0], "remote session");
+    B.got.length = 0;
+    const fresh = published("fresh");
+    sessions.push(fresh as unknown as Session);
+    sessionsChanged(A.hub);
+    A.hub.sendRemote(target, text(fresh.id, target.id));
+    await until(() => B.got.some((p) => p.type === "message"), "message at B");
+    expect(B.got.map((p) => p.type)).toEqual(["sessions", "message"]);
+    const list = B.got[0] as Extract<RelayPayload, { type: "sessions" }>;
+    expect(list.sessions.map((x) => x.id)).toEqual([fresh.id]);
+  });
+
+  it("reports a message to another computer as pending, delivered or bounced", async () => {
+    const { A, B } = await twoDevices();
+    const api = published("api");
+    B.send(A.pub, { type: "sessions", deviceName: "desktop", seq: 1, sessions: [api] });
+    const target = await until(() => A.hub.remoteSessions()[0], "remote session");
+    const me = newSessionId();
+    const one = text(me, target.id);
+    const two = text(me, target.id);
+    A.hub.sendRemote(target, one);
+    A.hub.sendRemote(target, two);
+    const state = (id: MessageId) => A.hub.sentStatuses(me, [id])[0];
+    expect(state(one.id)).toMatchObject({
+      to: target.id,
+      state: "held",
+      detail: "sent to the other computer, no answer yet",
+    });
+    expect(A.hub.sentStatuses(newSessionId(), [one.id])).toEqual([]);
+    B.send(A.pub, { type: "delivered", messageId: one.id, toSession: api.id, fromSession: me });
+    B.send(A.pub, {
+      type: "bounce",
+      messageId: two.id,
+      toSession: api.id,
+      fromSession: me,
+      reason: "session_offline",
+    });
+    await until(() => state(two.id)?.state === "refused", "bounce");
+    expect(state(one.id)?.state).toBe("delivered");
+    expect(state(two.id)?.detail).toBe("the session is offline");
   });
 
   it("the payload schema refuses free-text reasons", () => {

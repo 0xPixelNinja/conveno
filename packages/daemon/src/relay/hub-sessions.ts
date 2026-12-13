@@ -1,5 +1,5 @@
 import { baseName } from "@conveno/core";
-import type { DeviceId, PublishedSession, Session } from "@conveno/protocol";
+import type { DeviceId, PublishedSession, Session, SessionId } from "@conveno/protocol";
 import type { RelayHub } from "./hub.js";
 import { member } from "./hub-chain.js";
 import { sendPayload } from "./hub-envelopes.js";
@@ -83,6 +83,22 @@ export function publishTo(hub: RelayHub, deviceId: DeviceId): void {
   hub.publishSeq = Math.max(hub.publishSeq + 1, hub.ms());
   // Ephemeral: the list is sent again on every connect, change and keep-alive.
   sendPayload(hub, deviceId, { type: "sessions", seq: hub.publishSeq, ...list }, true);
+}
+
+/** Whether the last list sent to peers has this session. */
+export function lastListHas(hub: RelayHub, id: SessionId): boolean {
+  if (!hub.lastPublished) return false;
+  const l = JSON.parse(hub.lastPublished) as { sessions: PublishedSession[] };
+  return l.sessions.some((s) => s.id === id);
+}
+
+/** Send the list to every online computer now, in place of the debounced publish. */
+export function flushPublish(hub: RelayHub): void {
+  if (hub.publishTimer) {
+    clearTimeout(hub.publishTimer);
+    hub.publishTimer = undefined;
+  }
+  publishAll(hub);
 }
 
 export function publishAll(hub: RelayHub): void {

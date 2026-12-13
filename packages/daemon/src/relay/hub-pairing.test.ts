@@ -762,7 +762,9 @@ describe("linking from the web", () => {
       toDevice: A.id,
       toSession: to,
       toName: "api",
+      toLocal: to,
       at: Date.now(),
+      state: "pending",
     });
     sendPayload(C.hub, A.id, { type: "message", toSession: to, message });
     await until(() => C.notices.find((n) => n.event === "message.bounced"), "the bounce");
