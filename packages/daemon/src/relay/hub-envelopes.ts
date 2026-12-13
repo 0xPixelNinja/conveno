@@ -4,6 +4,8 @@ import {
   type BounceReason,
   type DeviceId,
   type Message,
+  type MessageId,
+  type MessageStatus,
   newMessageId,
   OWNER_ALIAS,
   OWNER_SESSION_ID,
@@ -16,13 +18,17 @@ import {
 } from "@conveno/protocol";
 import type { RelayHub } from "./hub.js";
 import { member, setConflict } from "./hub-chain.js";
-import { DAILY_LIMIT_TEXT, relayDownMessage, remoteSessionName } from "./hub-sessions.js";
+import {
+  DAILY_LIMIT_TEXT,
+  flushPublish,
+  lastListHas,
+  relayDownMessage,
+  remoteSessionName,
+} from "./hub-sessions.js";
 import { held, onKeep } from "./hub-web.js";
 
-/** Messages that arrive before the sending device's session list wait this long for it. */
+/** Most messages held per device while they wait for its session list. */
 const HELD_MESSAGES_PER_DEVICE = 50;
-
-const HELD_MESSAGE_MS = 2 * 60_000;
 
 /** Ids of messages sent to other devices, so only a bounce for one of them is accepted. */
 const SENT_MAX = 1_000;
@@ -46,7 +52,12 @@ export interface SentMessage {
   /** The session id on the other device. */
   toSession: SessionId;
   toName: string;
+  /** The alias the sender knows the target by. */
+  toLocal: SessionId;
   at: number;
+  state: "pending" | "delivered" | "bounced";
+  reason?: BounceReason;
+  settledAt?: number;
 }
 
 /**
@@ -189,18 +200,19 @@ function onPayload(hub: RelayHub, from: DeviceId, p: RelayPayload, envelopeId: s
     case "keep":
       onKeep(hub, from, p.deviceId);
       return;
+    case "delivered": {
+      const sent = sentTo(hub, from, p);
+      if (sent?.state !== "pending") return;
+      sent.state = "delivered";
+      sent.settledAt = hub.ms();
+      return;
+    }
     case "bounce": {
-      // Only for a message this device sent to that device and session; the text is ours.
-      const sent = hub.sent.get(p.messageId);
-      if (
-        !sent ||
-        sent.toDevice !== from ||
-        sent.toSession !== p.toSession ||
-        sent.fromSession !== p.fromSession
-      ) {
-        return;
-      }
-      hub.sent.delete(p.messageId);
+      const sent = sentTo(hub, from, p);
+      if (sent?.state !== "pending") return;
+      sent.state = "bounced";
+      sent.reason = p.reason;
+      sent.settledAt = hub.ms();
       const device = hub.chainState?.members.get(from)?.name ?? "another device";
       hub.o.host.notify(
         sent.fromSession,
@@ -212,11 +224,50 @@ function onPayload(hub: RelayHub, from: DeviceId, p: RelayPayload, envelopeId: s
   }
 }
 
+/** The message this device sent to that device and session, for a bounce or delivery notice. */
+function sentTo(
+  hub: RelayHub,
+  from: DeviceId,
+  p: { messageId: MessageId; toSession: SessionId; fromSession: SessionId },
+): SentMessage | undefined {
+  const sent = hub.sent.get(p.messageId);
+  return sent &&
+    sent.toDevice === from &&
+    sent.toSession === p.toSession &&
+    sent.fromSession === p.fromSession
+    ? sent
+    : undefined;
+}
+
+/** How far messages `from` sent to sessions on other devices got. */
+export function sentStatuses(
+  hub: RelayHub,
+  from: SessionId,
+  ids: readonly MessageId[],
+): MessageStatus[] {
+  const out: MessageStatus[] = [];
+  for (const id of ids) {
+    const m = hub.sent.get(id);
+    if (m?.fromSession !== from) continue;
+    const base = { id, to: m.toLocal, at: new Date(m.settledAt ?? m.at).toISOString() };
+    out.push(
+      m.state === "delivered"
+        ? { ...base, state: "delivered" }
+        : m.state === "bounced" && m.reason
+          ? { ...base, state: "refused", detail: BOUNCE_TEXT[m.reason] }
+          : { ...base, state: "held", detail: "sent to the other computer, no answer yet" },
+    );
+  }
+  return out;
+}
+
 /**
  * A message from a session on another device. It is delivered only when `from` is one of the
  * sessions that device publishes, and it is shown with a local alias id and the name
  * `<device>:<session>`, with the device name from the signed list, whatever the sender put in
- * the message. One that arrives before the device's session list is stored durably and waits.
+ * the message. One from a session the device's list does not have yet (a new session's list
+ * follows its first message) is stored durably and waits for the next list, up to
+ * `heldMessageMs`.
  */
 function onMessage(
   hub: RelayHub,
@@ -231,21 +282,17 @@ function onMessage(
     return;
   }
   const r = hub.remote.get(from);
-  if (!r) {
+  // The owner (the user, typing on a paired device) is the same person on every paired device.
+  // The envelope is signed by a device in the verified device list (openEnvelope), so a device
+  // outside the pairing cannot reach this point.
+  const isOwner = p.message.from === OWNER_SESSION_ID;
+  const sender = isOwner ? undefined : r?.sessions.find((s) => s.id === p.message.from);
+  if (!r || (!isOwner && !sender)) {
     if (hub.state.heldCount(from) >= HELD_MESSAGES_PER_DEVICE) {
       bounce(hub, from, p, "unknown_sender");
       return;
     }
     hub.state.hold(id, from, p, since);
-    return;
-  }
-  // The owner (the user, typing on a paired device) is the same person on every paired device.
-  // The envelope is signed by a device in the verified device list (openEnvelope), so a device
-  // outside the pairing cannot reach this point.
-  const isOwner = p.message.from === OWNER_SESSION_ID;
-  const sender = isOwner ? undefined : r.sessions.find((s) => s.id === p.message.from);
-  if (!isOwner && !sender) {
-    bounce(hub, from, p, "unknown_sender");
     return;
   }
   if (p.message.kind === "system") {
@@ -272,6 +319,14 @@ function onMessage(
   ) as Message;
   const reason = hub.o.host.deliverLocal(message, p.toSession, p.hops ?? 0);
   if (reason !== undefined) bounce(hub, from, p, reason);
+  else {
+    sendPayload(hub, from, {
+      type: "delivered",
+      messageId: p.message.id,
+      toSession: p.toSession,
+      fromSession: p.message.from,
+    });
+  }
 }
 
 function bounce(hub: RelayHub, to: DeviceId, p: MessagePayload, reason: BounceReason): void {
@@ -287,7 +342,7 @@ function bounce(hub: RelayHub, to: DeviceId, p: MessagePayload, reason: BounceRe
 export function expireHeld(hub: RelayHub): void {
   const now = hub.ms();
   for (const h of hub.state.held()) {
-    if (now - h.since <= HELD_MESSAGE_MS) continue;
+    if (now - h.since <= hub.heldMessageMs) continue;
     hub.state.unhold(h.id);
     const r = safeParse(RelayPayload, h.payload);
     if (r.ok && r.value.type === "message") bounce(hub, h.from, r.value, "unknown_sender");
@@ -309,6 +364,8 @@ export function sendRemote(hub: RelayHub, target: Session, message: Message, hop
   }
   const real = hub.state.unalias(target.id);
   if (!real) throw new ConvenoError(RpcErrorCode.NotFound, `No session "${target.name}".`);
+  // The receiver checks the sender against the last list it got, which has to land first.
+  if (message.from !== OWNER_SESSION_ID && !lastListHas(hub, message.from)) flushPublish(hub);
   const ok = sendPayload(hub, real.device, {
     type: "message",
     toSession: real.remote,
@@ -327,7 +384,9 @@ export function sendRemote(hub: RelayHub, target: Session, message: Message, hop
     toDevice: real.device,
     toSession: real.remote,
     toName: target.name,
+    toLocal: target.id,
     at: hub.ms(),
+    state: "pending",
   });
   if (hub.sent.size > SENT_MAX) {
     const oldest = hub.sent.keys().next().value;

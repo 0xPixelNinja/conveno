@@ -151,7 +151,7 @@ export function status(daemon: Daemon, conn: Conn, p: IpcParams<"message.status"
       to: recipient,
       ...deliveryStateOf(entry),
     }));
-  return { statuses };
+  return { statuses: [...statuses, ...(daemon.relay?.sentStatuses(p.sessionId, p.ids) ?? [])] };
 }
 
 /**
