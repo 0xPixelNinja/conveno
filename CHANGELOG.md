@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.7-rc.2 (2026-12-13)
+
+### Fixed
+
+- After all computers are reset, or a login ends, Conveno notices at once and asks you to sign in. The Account screen checks with the server and shows your real plan.
+- A computer that was linked before a reset starts over cleanly when you sign in again, instead of showing a conflict.
+- The first computer of an account sets itself up reliably and tries again if the relay does not answer.
+- Signing in shows up right away, and a link that is running stops with a plain message when the computer signs out.
+- While a reset is still finishing, sign-in says so and waits.
+- The relay answers with an error instead of going quiet when something goes wrong.
+
 ## 0.2.7-rc.1 (2026-12-12)
 
 ### Changed
