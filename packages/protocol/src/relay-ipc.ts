@@ -203,6 +203,11 @@ export const WEB_APPROVAL_STATES = [
 
 export const relayIpcMethods = {
   "relay.status": { params: z.object({}), result: RelayStatusResult },
+  /**
+   * Read the sign-in again now and connect, instead of at the next periodic check. Sent after a
+   * sign-in, a sign-out or a trial start. Answers when the check is done.
+   */
+  "relay.recheck": { params: z.object({}), result: z.object({}) },
   "devices.list": {
     params: z.object({}),
     result: z.object({

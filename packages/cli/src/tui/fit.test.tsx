@@ -98,7 +98,7 @@ describe.each(SIZES)("at %ix%i", (columns, rows) => {
       },
     });
     const frame = await frameOf(
-      home({ ...team(), account: { signedIn: false } }, {}, d),
+      home({ ...team(), account: { signedIn: false, checked: true } }, {}, d),
       columns,
       rows,
       [...menu("account"), "\r", 30],

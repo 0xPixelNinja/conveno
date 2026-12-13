@@ -57,7 +57,12 @@ const done = (cli: CliKind, lines: string[]): Action[] => [
 const BACKUPS = "Backups go to ~/.local/share/conveno/backups/<timestamp>/";
 const setup = play(
   initialState("welcome"),
-  { type: "loaded", tools: picked.map((id) => tool(id)), signedIn: false, chosen: [] },
+  {
+    type: "loaded",
+    tools: picked.map((id) => tool(id)),
+    signedIn: false,
+    chosen: [],
+  },
   { type: "begin" },
   { type: "pick", ids: picked },
   { type: "submitTools" },
@@ -211,7 +216,7 @@ async function drawComputers(cols: number): Promise<string> {
     sessions: team(),
     activity,
     setup: setupOf(),
-    account: { signedIn: true, plan: "free" },
+    account: { signedIn: true, checked: true, plan: "free" },
     relay: {
       state: "connected",
       device: { deviceId: "desk", name: "desk", fingerprint: "ab:cd" },

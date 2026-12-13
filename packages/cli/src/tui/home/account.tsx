@@ -10,8 +10,9 @@ import { Keys, Quiet, useRoom } from "./parts.js";
 import { SignIn } from "./signin.js";
 import { reasonOf } from "./util.js";
 
-/** `Pro, 12 days of trial left`, `Pro`, `Free`. */
+/** `Pro, 12 days of trial left`, `Pro`, `Free`, or `Plan unknown` before the server answered. */
 export function planText(a: NonNullable<AppState["account"]>): string {
+  if (!a.checked || !a.plan) return "Plan unknown";
   const plan = a.plan ?? "";
   if (/pro/i.test(plan)) {
     const days = a.trialDaysLeft;
@@ -28,12 +29,14 @@ export function planText(a: NonNullable<AppState["account"]>): string {
  * gets no second trial (Checkout charges at once), so an ended plan does not offer one.
  */
 export function canStartTrial(a: AppState["account"]): boolean {
-  return a?.signedIn === true && !/pro/i.test(a.plan ?? "") && !a.status;
+  return a?.signedIn === true && a.checked && !!a.plan && !/pro/i.test(a.plan) && !a.status;
 }
 
 /** Signed in and the Pro subscription has ended. */
 export function proEnded(a: AppState["account"]): boolean {
-  return a?.signedIn === true && !/pro/i.test(a.plan ?? "") && a.status === "canceled";
+  return (
+    a?.signedIn === true && a.checked && !!a.plan && !/pro/i.test(a.plan) && a.status === "canceled"
+  );
 }
 
 /** How often the account is read again while the person may be in the browser. */
@@ -64,12 +67,13 @@ export function AccountScreen({ store, deps, onBack }: AccountProps) {
   const k = useKit();
   const room = useRoom();
   const dialog = useDialog();
-  const account = useStoreState(store).account;
+  const state = useStoreState(store);
+  const account = state.account;
   const [button, setButton] = useState("");
   const [trialOpened, setTrialOpened] = useState(false);
   const [phase, setPhase] = useState<"idle" | "signing-in" | "signing-out">("idle");
   const [note, setNote] = useState<{ text: string; ok: boolean } | undefined>();
-  const signedIn = account?.signedIn === true;
+  const signedIn = account?.signedIn === true && state.relay?.state !== "logged_out";
   const trial = canStartTrial(account);
   useAccountRefresh(store, trial && trialOpened);
   useKeys(
@@ -163,7 +167,7 @@ export function AccountScreen({ store, deps, onBack }: AccountProps) {
       ) : signedIn ? (
         <>
           <Text {...k.ink}>You're signed in.</Text>
-          <Quiet>{`Plan: ${planText(account)}`}</Quiet>
+          <Quiet>{account.checked ? `Plan: ${planText(account)}` : planText(account)}</Quiet>
           {trial ? (
             <Quiet>Free links 2 computers. Try Pro free for 14 days to link more.</Quiet>
           ) : null}
@@ -172,8 +176,9 @@ export function AccountScreen({ store, deps, onBack }: AccountProps) {
         <>
           <Text {...k.ink}>You're not signed in.</Text>
           <Quiet>
-            Conveno works without an account. Sign in to link 2 computers free, or try Pro free for
-            14 days to link more.
+            {account.expired || account.signedIn
+              ? "Your sign-in ended. Sign in again to link your computers."
+              : "Conveno works without an account. Sign in to link 2 computers free, or try Pro free for 14 days to link more."}
           </Quiet>
         </>
       )}

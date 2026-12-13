@@ -24,6 +24,8 @@ export function relayCall(daemon: Daemon, req: ParsedIpcRequest): unknown {
   switch (req.method) {
     case "relay.status":
       return relay.status();
+    case "relay.recheck":
+      return relay.recheck();
     case "devices.list":
       return relay.devices();
     case "devices.link":

@@ -22,6 +22,9 @@ class ScriptedSocket {
     this.sent.push(data);
   }
   close(): void {}
+  closeWith(code: number, reason: string): void {
+    for (const f of this.listeners.get("close") ?? []) f({ code, reason });
+  }
   receiveRaw(data: string): void {
     for (const f of this.listeners.get("message") ?? []) f({ data });
   }
@@ -136,4 +139,19 @@ it("counts a late pong: one lost pong is not a dead connection", () => {
   vi.advanceTimersByTime(10_000); // 40 s after ready, 10 s after the pong
   expect(c.down).toEqual([]);
   c.conn.stop();
+});
+
+it.each(["devices reset", "signed out"])(
+  "reads a relay close of %s as a refused login",
+  (reason) => {
+    const c = ready();
+    c.ws.closeWith(1008, reason);
+    expect(c.down[0]?.code).toBe("unauthorized");
+  },
+);
+
+it("does not read an ordinary close as a refused login", () => {
+  const c = ready();
+  c.ws.closeWith(1006, "");
+  expect(c.down[0]?.code).toBeUndefined();
 });

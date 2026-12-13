@@ -9,6 +9,7 @@ import {
   completeLogin,
   dataPaths,
   defaultProcessIo,
+  fetchAccountStatus,
   localDeviceDetails,
   loginAccountApi,
   type ProcessIo,
@@ -18,6 +19,7 @@ import {
   readSettings,
   requestDeviceCode,
   SPAWN_TABLE,
+  signedInAccountApi,
   versionLabel,
   writeSettings,
 } from "@conveno/core";
@@ -97,6 +99,10 @@ export type Membership =
   | { kind: "first" }
   /** It is not in the list yet and has to ask. */
   | { kind: "new"; name: string }
+  /** The plan links no more computers than are linked. */
+  | { kind: "limit" }
+  /** The login ended (a reset, a sign-out elsewhere): sign in again first. */
+  | { kind: "signed_out" }
   /** The daemon did not say in time, or this computer is in a state Other computers explains. */
   | { kind: "unknown" };
 
@@ -557,7 +563,20 @@ export function createOnboardingDeps(ctx: Ctx): OnboardingDeps {
     saveWorkerAccess: async (access) => {
       saveWorkerAccess(ctx, { access });
     },
-    signedIn: async () => (await readAccountTokens(tokenFile(ctx)).catch(() => null)) !== null,
+    signedIn: async () => {
+      const file = tokenFile(ctx);
+      const tokens = await readAccountTokens(file).catch(() => null);
+      if (!tokens) return false;
+      try {
+        await fetchAccountStatus(tokens.refreshToken, {
+          apiBase: signedInAccountApi(file, ctx.env),
+          now: () => ctx.now().getTime(),
+        });
+      } catch (e) {
+        return !(e instanceof AccountError && e.code === "session_expired");
+      }
+      return true;
+    },
     signIn: async ({ signal, onCode }) => {
       // The computer reports itself with the login, so the web app lists it at once.
       const io = { ...accountIo(ctx), device: localDeviceDetails() };
@@ -572,6 +591,9 @@ export function createOnboardingDeps(ctx: Ctx): OnboardingDeps {
         const session = await pollDeviceCode(code, { ...io, signal });
         if (signal.aborted) return { ok: false, reason: "Sign-in was cancelled." };
         await completeLogin(tokenFile(ctx), session, io);
+        await daemon()
+          .then((c) => c["relay.recheck"]({}))
+          .catch(() => undefined);
         return { ok: true };
       } catch (e) {
         if (e instanceof AccountError && e.code === "network") {
@@ -588,12 +610,21 @@ export function createOnboardingDeps(ctx: Ctx): OnboardingDeps {
       const until = Date.now() + MEMBERSHIP_WAIT_MS;
       while (!signal.aborted && Date.now() < until) {
         try {
-          const r = await (await daemon())["relay.status"]({});
+          const c = await daemon();
+          const r = await c["relay.status"]({});
+          if (r.state === "logged_out") return { kind: "signed_out" };
+          // A computer that was in the list before a reset: the relay holds none now.
+          if (r.conflict && !r.conflict.relay) {
+            await c["devices.reset"]({});
+            await new Promise((resolve) => setTimeout(resolve, MEMBERSHIP_POLL_MS));
+            continue;
+          }
           if (r.state === "unpaired") return { kind: "new", name: r.device.name };
           if (r.state === "connected" && r.list) {
             return r.peers.length === 0 ? { kind: "first" } : { kind: "unknown" };
           }
-          if (["device_limit", "revoked", "upgrade_required"].includes(r.state)) {
+          if (r.state === "device_limit") return { kind: "limit" };
+          if (["revoked", "upgrade_required"].includes(r.state)) {
             return { kind: "unknown" };
           }
         } catch {

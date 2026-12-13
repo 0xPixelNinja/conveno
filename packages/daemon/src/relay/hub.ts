@@ -36,7 +36,7 @@ import {
 } from "./hub-account.js";
 import { accept, loadChain, type PendingList, reset, revoke } from "./hub-chain.js";
 import { type SentMessage, sendRemote } from "./hub-envelopes.js";
-import { evaluate, start, stop } from "./hub-link.js";
+import { evaluate, recheck, start, stop } from "./hub-link.js";
 import {
   LINK_TIMES,
   type Linking,
@@ -224,6 +224,8 @@ export class RelayHub {
   dailyLimitUntil = 0;
   /** The relay refused this device for the plan's device limit, and it has not connected since. */
   deviceLimit = false;
+  /** The relay refused the login: renew with the account server before the next connect. */
+  loginRefused = false;
   /** What the owner is told about the plan's limit, while `deviceLimit` holds. */
   limitText = "";
   readonly online = new Set<DeviceId>();
@@ -347,6 +349,11 @@ export class RelayHub {
 
   async status(): Promise<IpcResult<"relay.status">> {
     return status(this);
+  }
+
+  /** The sign-in may have changed: look now, and try again at once if the plan's limit held it. */
+  async recheck(): Promise<IpcResult<"relay.recheck">> {
+    return recheck(this);
   }
 
   devices(): IpcResult<"devices.list"> {

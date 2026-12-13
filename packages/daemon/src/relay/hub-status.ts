@@ -34,11 +34,16 @@ export async function status(hub: RelayHub): Promise<IpcResult<"relay.status">> 
   return out;
 }
 
-/** Connected, and the relay's list does not include this computer: it can ask to link. */
+/**
+ * Connected, and the relay's list does not include this computer: it can ask to link. Not while
+ * the relay holds no list (this computer is about to start it) or its own list is on the way.
+ */
 function unpaired(hub: RelayHub): boolean {
   return (
     hub.connState === "connected" &&
     hub.listReceived &&
+    hub.relayHead !== undefined &&
+    !hub.pendingList &&
     !hub.chainState?.members.has(hub.identity.deviceId)
   );
 }

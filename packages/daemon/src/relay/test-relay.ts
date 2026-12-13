@@ -65,6 +65,10 @@ export class FakeRelay {
   /** When each device last connected, as a counter: the most recently used keep a plan's places. */
   readonly used = new Map<DeviceId, number>();
   useCount = 0;
+  /** How many of the next list frames the relay answers with an `internal` error and drops. */
+  failLists = 0;
+  /** An error code every connection attempt is refused with. */
+  refuse?: string;
   /** Connection attempts, by device. */
   readonly attempts = new Map<DeviceId, number>();
 
@@ -261,6 +265,10 @@ export class FakeRelay {
         q.filter((e) => !(e.t === "envelope" && e.id === g.id)),
       );
     } else if (g.t === "list") {
+      if (this.failLists > 0) {
+        this.failLists--;
+        return void this.error(from.deviceId, "internal", "The relay could not handle this frame.");
+      }
       this.publish(from.deviceId, g.chain);
     } else if (g.t === "join") {
       this.join(from, g.entry);
@@ -305,6 +313,7 @@ class FakeLink implements RelayLink {
           min,
         );
       }
+      if (this.relay.refuse) return void this.o.events.down(this.relay.refuse, this.relay.refuse);
       const did = claim(this.o.token, "did");
       if (did === undefined) return void this.o.events.down("unauthorized", "unauthorized");
       if (did !== this.deviceId)

@@ -620,6 +620,28 @@ describe("sign in", () => {
     expect(t.done).toEqual(["home"]);
   });
 
+  it("a computer the plan turned away says so instead of that it isn't linked yet", async () => {
+    let approve: (() => void) | undefined;
+    const t = start({
+      membership: { kind: "limit" },
+      signIn: () => new Promise((resolve) => (approve = () => resolve({ ok: true }))),
+    });
+    await signedIn(t, () => approve?.());
+    await t.see("Conveno is ready.");
+    expect(squash(t.frame())).toContain(LINK_TEXT.limit);
+    expect(squash(t.frame())).not.toContain("isn't linked yet");
+  });
+
+  it("a computer whose login ended is asked to sign in again", async () => {
+    let approve: (() => void) | undefined;
+    const t = start({
+      membership: { kind: "signed_out" },
+      signIn: () => new Promise((resolve) => (approve = () => resolve({ ok: true }))),
+    });
+    await signedIn(t, () => approve?.());
+    await t.see("Sign in again");
+  });
+
   it("a computer that is not in the list goes straight to Link this computer and asks", async () => {
     let approve: (() => void) | undefined;
     const t = start({

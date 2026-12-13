@@ -20,6 +20,7 @@ import {
   loginAccountApi,
   logoutAccount,
   pollDeviceCode,
+  RESET_FINISHING,
   readAccountTokens,
   relayUrl,
   requestAccessToken,
@@ -190,6 +191,16 @@ describe("relay device binding", () => {
     expect((await readAccountTokens(file))?.accessToken).toBe(bound);
   });
 
+  it("says a reset is still finishing when the server cannot bind yet", async () => {
+    await writeAccountTokens(file, saved());
+    const fetch = (async () =>
+      reply(503, { error: RESET_FINISHING })) as unknown as typeof globalThis.fetch;
+    await expect(bindAccountDevice(file, DID, { fetch })).rejects.toMatchObject({
+      code: "server",
+      message: RESET_FINISHING,
+    });
+  });
+
   it("says device_revoked for a revoked id, and session_expired for a login bound elsewhere", async () => {
     await writeAccountTokens(file, saved());
     for (const [status, code] of [
@@ -260,6 +271,16 @@ describe("device login", () => {
     ]);
     await pollDeviceCode(dc, { fetch: p.fetchFn, sleep: p.sleep, now: () => NOW });
     expect(p.sleeps).toEqual([5000, 10_000, 10_000]);
+  });
+
+  it("keeps polling while a reset of the computers is still finishing", async () => {
+    const p = poller([
+      () => reply(503, { error: "temporarily_unavailable" }),
+      pending,
+      () => reply(200, { access_token: "s" }),
+    ]);
+    const token = await pollDeviceCode(dc, { fetch: p.fetchFn, sleep: p.sleep, now: () => NOW });
+    expect(token).toBe("s");
   });
 
   it("treats a 429 like slow_down and keeps polling", async () => {

@@ -379,6 +379,22 @@ describe("conveno account", () => {
   });
 });
 
+describe("conveno account when the server cannot be reached", () => {
+  it("shows no plan", async () => {
+    const ctx = await testCtx({ env: { CONVENO_API_URL: fake.url } });
+    try {
+      await loggedIn(ctx);
+      const offline = async () => {
+        throw new TypeError("offline");
+      };
+      expect(await runAccount(ctx, [], { fetch: offline as never })).toBe(1);
+      expect(ctx.outText()).not.toContain("Free");
+    } finally {
+      await ctx.cleanup();
+    }
+  });
+});
+
 describe("conveno logout", () => {
   it("signs out on the server and deletes the file", async () => {
     const ctx = await testCtx({ env: { CONVENO_API_URL: fake.url } });

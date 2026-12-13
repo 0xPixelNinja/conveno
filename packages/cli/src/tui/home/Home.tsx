@@ -730,13 +730,19 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
               ? linkedOthers > 0
                 ? "running · other computers connected"
                 : "running · not linked yet"
-              : relay === "connecting" || relay === "disconnected"
-                ? "running · reaching other computers…"
-                : relay === "upgrade_required"
-                  ? "running · update Conveno to reach other computers"
-                  : relay === "device_limit"
-                    ? "running · computer limit reached"
-                    : "running";
+              : relay === "logged_out" || state.account?.expired
+                ? "running · signed out"
+                : relay === "unpaired"
+                  ? "running · not linked yet"
+                  : relay === "revoked"
+                    ? "running · removed from your computers"
+                    : relay === "connecting" || relay === "disconnected"
+                      ? "running · reaching other computers…"
+                      : relay === "upgrade_required"
+                        ? "running · update Conveno to reach other computers"
+                        : relay === "device_limit"
+                          ? "running · computer limit reached"
+                          : "running";
 
   // At 80 columns the list fits down to "n new helper"; lower priorities go first (see DESIGN.md).
   const update = state.update && !state.update.installed ? state.update : undefined;

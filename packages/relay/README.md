@@ -103,7 +103,7 @@ Both are optional. A relay without them works on its own.
 Build the bundle first:
 
 ```sh
-pnpm --filter @conveno/relay build
+pnpm --filter @conveno/relay build   # bundles @conveno/crypto and @conveno/protocol from their sources
 ```
 
 By default the relay accepts access tokens from the Conveno account service. Set

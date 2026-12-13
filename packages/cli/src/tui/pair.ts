@@ -132,7 +132,7 @@ export const LINK_TEXT = {
   keepsAsking: "Someone keeps asking to link. If it isn't you, sign out everywhere on conveno.dev.",
   waiting: "Waiting for a yes",
   webLinked: "Linked from the web. Your other computers wait an hour before they share with it.",
-  reachNone: "Can't reach any of them? You can start again on conveno.dev.",
+  reachNone: "Can't reach any of them? Use Reset all computers on conveno.dev.",
 } as const;
 
 /** The web line of the asking screen, with the code the approve page shows. */

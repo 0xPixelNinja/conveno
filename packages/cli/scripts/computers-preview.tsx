@@ -46,17 +46,17 @@ const relay = {
   peers: [],
 } as never;
 const linked: Partial<AppState> = {
-  account: { signedIn: true, plan: "pro" },
+  account: { signedIn: true, checked: true, plan: "pro" },
   relay,
   devices: { devices: [device("desk", true), device("laptop", false)] } as never,
 };
 const alone: Partial<AppState> = {
-  account: { signedIn: true, plan: "pro", trialDaysLeft: 9 },
+  account: { signedIn: true, checked: true, plan: "pro", trialDaysLeft: 9 },
   relay,
   devices: { devices: [device("desk", true)] } as never,
 };
 const free: Partial<AppState> = {
-  account: { signedIn: true, plan: "free" },
+  account: { signedIn: true, checked: true, plan: "free" },
   relay: { ...(relay as object), state: "unpaired" } as never,
   devices: { devices: [device("desk", true, { addedAt: undefined })] } as never,
 };
@@ -104,7 +104,7 @@ const cases: Case[] = [
   {
     title: "Other computers, signed out",
     screen: "computers",
-    state: { account: { signedIn: false } },
+    state: { account: { signedIn: false, checked: true } },
   },
   { title: "Other computers, free plan", screen: "computers", state: free },
   { title: "Other computers, only this one so far", screen: "computers", state: alone },
@@ -169,7 +169,11 @@ const cases: Case[] = [
     state: conflicted,
     keys: ["f", "\r", "\x1b[B", "\r"],
   },
-  { title: "Account, signed out", screen: "account", state: { account: { signedIn: false } } },
+  {
+    title: "Account, signed out",
+    screen: "account",
+    state: { account: { signedIn: false, checked: true } },
+  },
   { title: "Account, free plan", screen: "account", state: free },
   { title: "Account, trial with days left", screen: "account", state: alone },
   { title: "Account, Pro", screen: "account", state: linked },
