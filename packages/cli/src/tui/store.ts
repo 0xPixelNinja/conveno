@@ -75,8 +75,19 @@ const initial = (): AppState => ({
 
 const reason = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 /** `stopped` when `conveno uninstall` stopped the service, so the app waits instead of starting it. */
-const downState = (e: unknown): "daemon-down" | "stopped" =>
-  (e as { kind?: unknown } | null)?.kind === "uninstalled" ? "stopped" : "daemon-down";
+const downState = (e: unknown): "daemon-down" | "stopped" => {
+  const kind = (e as { kind?: unknown } | null)?.kind;
+  return kind === "uninstalled" || kind === "stopped" ? "stopped" : "daemon-down";
+};
+
+/** What a failed connect changes: the state, and for a held stop, that Start is what brings it back. */
+const downPatch = (e: unknown, service: AppState["service"]): Partial<AppState> => ({
+  connection: downState(e),
+  connectionDetail: reason(e),
+  ...((e as { kind?: unknown } | null)?.kind === "stopped"
+    ? { service: { ...service, heldStopped: true } }
+    : {}),
+});
 
 function upsertBy<T>(list: T[], item: T, key: (x: T) => string): T[] {
   const i = list.findIndex((x) => key(x) === key(item));
@@ -120,7 +131,7 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
   };
 
   const live = (): ConvenoClient => {
-    if (held) {
+    if (held || (state.connection === "stopped" && state.service?.heldStopped)) {
       throw new Error(
         "Conveno's background service is stopped. Start it from Background service in the menu.",
       );
@@ -283,7 +294,7 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
         set({});
         break;
       } catch (e) {
-        set({ connection: downState(e), connectionDetail: reason(e) });
+        set(downPatch(e, state.service));
       }
     }
     reconnecting = false;
@@ -605,7 +616,7 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
   try {
     await attach(await open());
   } catch (e) {
-    set({ connection: downState(e), connectionDetail: reason(e) });
+    set(downPatch(e, state.service));
     void reconnect();
   }
   if (!opts.skipExtras) {

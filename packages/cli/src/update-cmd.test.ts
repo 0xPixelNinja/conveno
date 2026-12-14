@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { InstallDeps, ProcHandle } from "./installers.js";
@@ -90,6 +90,15 @@ describe("conveno update", () => {
     expect(await main(["update"], c)).toBe(0);
     expect(c.outText()).toContain(`Updated to ${NEXT}`);
     expect(started).toHaveBeenCalled();
+  });
+
+  it("starts Conveno again after an update even when it was stopped before, and leaves no hold", async () => {
+    const { c, started } = await setup({ latest: NEXT });
+    writeFileSync(join(c.dataDir, "stopped"), "");
+    expect(await main(["update"], c)).toBe(0);
+    expect(started).toHaveBeenCalled();
+    expect(existsSync(join(c.dataDir, "stopped"))).toBe(false);
+    expect(existsSync(join(c.dataDir, "uninstalled"))).toBe(false);
   });
 
   it("exits 1 with the message when the registry cannot be reached", async () => {

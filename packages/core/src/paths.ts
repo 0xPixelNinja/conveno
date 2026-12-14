@@ -42,6 +42,13 @@ export function dataPaths(platform: string, dir: string) {
      * not start it again. Setup and the `conveno` commands remove it.
      */
     uninstalled: p.join(dir, "uninstalled"),
+    /**
+     * Left by `conveno daemon stop` and Stop in the app: nothing starts the daemon again (an AI
+     * tool's MCP server, a CLI command) until the person starts it. `conveno daemon start` and the
+     * app's Start remove it first, and the daemon removes it when it starts, so the next login
+     * brings Conveno back.
+     */
+    stopped: p.join(dir, "stopped"),
     backups: p.join(dir, "backups"),
     /** The CLI writes its error logs here, and the daemon writes `daemon.log`. */
     logs: p.join(dir, "logs"),

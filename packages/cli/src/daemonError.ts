@@ -65,6 +65,12 @@ export function daemonProblem(t: Theme, e: unknown): DaemonProblem {
       };
     case "connection":
       return { why, fix: `Run ${status}, then try again.`, notRunning: false };
+    case "stopped":
+      return {
+        why,
+        fix: `Run ${start}, or start it from the Conveno app (Background service).`,
+        notRunning: false,
+      };
     case "no_daemon":
       return {
         why,

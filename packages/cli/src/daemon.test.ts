@@ -1,3 +1,4 @@
+import * as fs from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -257,6 +258,117 @@ describe("runDaemon start through the service manager", () => {
     );
     expect(calls).not.toContain("spawn");
     expect(ctx.outText()).toContain("Conveno restarted.");
+    await ctx.cleanup();
+  });
+});
+
+describe("the stopped hold", () => {
+  const { existsSync } = fs;
+  const fakeDaemon = (calls: string[], hold: () => boolean) => {
+    let alive = true;
+    return (async (o: { autoStart?: boolean }) => {
+      if (!alive) {
+        if (o.autoStart === false) throw new Error("ECONNREFUSED");
+        calls.push(`start(hold ${hold() ? "on" : "off"})`);
+        alive = true;
+      }
+      return {
+        close: async () => undefined,
+        "daemon.shutdown": async () => {
+          calls.push(`shutdown(hold ${hold() ? "on" : "off"})`);
+          alive = false;
+          return { ok: true };
+        },
+      };
+    }) as unknown as Ctx["connect"];
+  };
+  const holdPath = (ctx: Ctx) => join(ctx.dataDir, "stopped");
+
+  it("daemon stop writes the hold before it shuts the daemon down", async () => {
+    const calls: string[] = [];
+    let ctxRef: Ctx | undefined;
+    const ctx = await testCtx({
+      connect: fakeDaemon(calls, () => (ctxRef ? existsSync(holdPath(ctxRef)) : false)),
+    });
+    ctxRef = ctx;
+    expect(await runDaemon(ctx, ["stop"])).toBe(0);
+    expect(calls).toEqual(["shutdown(hold on)"]);
+    expect(existsSync(holdPath(ctx))).toBe(true);
+    await ctx.cleanup();
+  });
+
+  it("daemon stop on a daemon that is not running still holds", async () => {
+    const ctx = await testCtx({
+      connect: (async () => {
+        throw new Error("ECONNREFUSED");
+      }) as unknown as Ctx["connect"],
+    });
+    expect(await runDaemon(ctx, ["stop"])).toBe(0);
+    expect(existsSync(holdPath(ctx))).toBe(true);
+    await ctx.cleanup();
+  });
+
+  it("a stop that fails takes the hold back", async () => {
+    const ctx = await testCtx({
+      connect: (async () => ({
+        close: async () => undefined,
+        "daemon.shutdown": async () => {
+          throw new Error("no");
+        },
+      })) as unknown as Ctx["connect"],
+    });
+    expect(await runDaemon(ctx, ["stop"])).toBe(1);
+    expect(existsSync(holdPath(ctx))).toBe(false);
+    await ctx.cleanup();
+  });
+
+  it("start removes the hold before it connects with auto-start", async () => {
+    const calls: string[] = [];
+    let ctxRef: Ctx | undefined;
+    const base = fakeDaemon(calls, () => (ctxRef ? existsSync(holdPath(ctxRef)) : false));
+    let up = false;
+    const ctx = await testCtx({
+      connect: (async (o: { autoStart?: boolean }) => {
+        if (!up && o.autoStart === false) throw new Error("ECONNREFUSED");
+        if (!up) {
+          up = true;
+          calls.push(`start(hold ${ctxRef && existsSync(holdPath(ctxRef)) ? "on" : "off"})`);
+        }
+        return (base as (o: unknown) => unknown)(o);
+      }) as unknown as Ctx["connect"],
+    });
+    ctxRef = ctx;
+    await writeFile(holdPath(ctx), "");
+    expect(await runDaemon(ctx, ["start"])).toBe(0);
+    expect(calls).toEqual(["start(hold off)"]);
+    expect(existsSync(holdPath(ctx))).toBe(false);
+    await ctx.cleanup();
+  });
+
+  it("restart stops without a hold, starts, and leaves none", async () => {
+    const calls: string[] = [];
+    let ctxRef: Ctx | undefined;
+    const ctx = await testCtx({
+      connect: fakeDaemon(calls, () => (ctxRef ? existsSync(holdPath(ctxRef)) : false)),
+    });
+    ctxRef = ctx;
+    await writeFile(holdPath(ctx), "");
+    expect(await runDaemon(ctx, ["restart"])).toBe(0);
+    expect(calls).toEqual(["shutdown(hold off)", "start(hold off)"]);
+    expect(existsSync(holdPath(ctx))).toBe(false);
+    await ctx.cleanup();
+  });
+
+  it("status says stopped, and how to start it, while held", async () => {
+    const ctx = await testCtx({
+      connect: (async () => {
+        throw new Error("ECONNREFUSED");
+      }) as unknown as Ctx["connect"],
+    });
+    await writeFile(holdPath(ctx), "");
+    expect(await runDaemon(ctx, ["status"])).toBe(1);
+    expect(ctx.outText()).toContain("daemon stopped");
+    expect(ctx.outText()).toContain("conveno daemon start");
     await ctx.cleanup();
   });
 });

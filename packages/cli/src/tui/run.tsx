@@ -1,5 +1,6 @@
 /** Opens the app: connects to the daemon, draws the screen and puts the terminal back on exit. */
 import { swapGlyphs } from "@conveno/brand";
+import { ClientError } from "@conveno/client";
 import { render } from "ink";
 import type { Ctx } from "../ctx.js";
 import { connectOpts } from "../ctx.js";
@@ -41,25 +42,28 @@ export function glyphSafeStdout(
 export async function runTui(ctx: Ctx, opts: { start?: "setup" } = {}): Promise<number> {
   // Start the daemon the way other commands do, before taking over the screen, so a failure is
   // a normal message in the normal terminal.
-  let first: Awaited<ReturnType<Ctx["connect"]>>;
+  let first: Awaited<ReturnType<Ctx["connect"]>> | undefined;
   // An upgrade can leave the old daemon running: replace it before connecting.
   const restarted = await replaceStaleDaemon(ctx);
   try {
     first = await ctx.connect(connectOpts(ctx, true));
   } catch (e) {
-    const problem = daemonProblem(ctx.theme, e);
-    return fail(ctx, {
-      what: "Conveno can't start its background service",
-      detail: [problem.why],
-      fix: problem.fix,
-      exit: 1,
-      ref: "e_daemon",
-    });
+    // Held stopped: the app still opens, says so, and offers Start in its menu.
+    if (!(e instanceof ClientError && e.kind === "stopped")) {
+      const problem = daemonProblem(ctx.theme, e);
+      return fail(ctx, {
+        what: "Conveno can't start its background service",
+        detail: [problem.why],
+        fix: problem.fix,
+        exit: 1,
+        ref: "e_daemon",
+      });
+    }
   }
   let used = false;
   const store = await createStore(ctx, {
     connect: () => {
-      if (used) return ctx.connect({ ...connectOpts(ctx, true), keepStopped: true });
+      if (used || !first) return ctx.connect({ ...connectOpts(ctx, true), keepStopped: true });
       used = true;
       return Promise.resolve(first);
     },

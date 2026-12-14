@@ -21,6 +21,10 @@ export function isUninstalled(ctx: Ctx): boolean {
   return isAbsolute(path) && existsSync(path);
 }
 
+/** What doctor and status say while Conveno is held stopped. */
+export const HELD_STOPPED =
+  "Conveno is stopped. Start it with conveno daemon start, or from the Conveno app (Background service).";
+
 /** What doctor and status say after an uninstall. */
 export const NOT_SET_UP = "Conveno is not set up. Type conveno to set it up.";
 

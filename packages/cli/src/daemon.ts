@@ -1,4 +1,5 @@
-import { access, readFile, rm } from "node:fs/promises";
+import { access, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { isAbsolute } from "node:path";
 import { dataPaths } from "@conveno/core";
 import { type Ctx, connectOpts } from "./ctx.js";
 import { daemonProblem } from "./daemonError.js";
@@ -14,6 +15,41 @@ async function lockPid(ctx: Ctx): Promise<number | null> {
   } catch {
     return null;
   }
+}
+
+/** Is Conveno held stopped (`conveno daemon stop`, Stop in the app)? */
+export const isHeldStopped = (ctx: Ctx): Promise<boolean> =>
+  access(dataPaths(ctx.platform, ctx.dataDir).stopped).then(
+    () => true,
+    () => false,
+  );
+
+/** Nothing starts the daemon again until the person starts it (see `stopped` in core's paths). */
+async function holdStopped(ctx: Ctx): Promise<void> {
+  // A test that fakes another platform has paths that are not real here: write nothing.
+  const file = dataPaths(ctx.platform, ctx.dataDir).stopped;
+  if (!isAbsolute(file)) return;
+  try {
+    await mkdir(ctx.dataDir, { recursive: true });
+    await writeFile(file, "", { mode: 0o600 });
+  } catch {
+    // Not writable: the stop itself still goes ahead.
+  }
+}
+
+/** Let clients start the daemon again. Done by every explicit start. */
+export const releaseStopped = (ctx: Ctx): Promise<void> =>
+  rm(dataPaths(ctx.platform, ctx.dataDir).stopped, { force: true }).catch(() => undefined);
+
+/**
+ * Stop the daemon and keep it stopped: the hold goes down first, so no AI tool's MCP server starts
+ * it again in the moment between. A stop that fails takes the hold back, as the daemon still runs.
+ */
+export async function stopAndHold(ctx: Ctx, onStopping?: () => void): Promise<number> {
+  await holdStopped(ctx);
+  const code = await stopDaemonIfRunning(ctx, onStopping);
+  if (code !== 0) await releaseStopped(ctx);
+  return code;
 }
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -250,6 +286,7 @@ export async function runDaemon(ctx: Ctx, argv: string[]): Promise<number> {
   const t = ctx.theme;
   const sub = argv[0];
   if (sub === "start") {
+    await releaseStopped(ctx);
     const restarted = await replaceStaleDaemon(ctx);
     if (restarted) ctx.out(`${t.status("info")} ${restarted}\n`);
     return startDaemon(ctx, (pid) => `Daemon running${pid ? `, pid ${pid}` : ""}.`);
@@ -257,7 +294,9 @@ export async function runDaemon(ctx: Ctx, argv: string[]): Promise<number> {
 
   if (sub === "restart") {
     // Stop quietly (a daemon that is not running is fine), then start the way `start` does. A
-    // stop that fails leaves the daemon as it was and says why.
+    // stop that fails leaves the daemon as it was and says why. A restart holds nothing, and ends
+    // a hold from an earlier stop.
+    await releaseStopped(ctx);
     const code = await stopDaemonIfRunning({ ...ctx, out: () => undefined });
     if (code !== 0) return code;
     return startDaemon(ctx, () => "Conveno restarted.");
@@ -272,7 +311,11 @@ export async function runDaemon(ctx: Ctx, argv: string[]): Promise<number> {
       return 0;
     } catch (e) {
       const problem = daemonProblem(t, e);
-      if (problem.notRunning) {
+      if (await isHeldStopped(ctx)) {
+        ctx.out(
+          `${t.glyph("offline")} daemon stopped. Run ${cmd(t, "conveno daemon start")}, or start it from the Conveno app.\n`,
+        );
+      } else if (problem.notRunning) {
         ctx.out(`${t.glyph("offline")} daemon not running\n`);
       } else {
         ctx.out(`${t.status("error")} daemon cannot be reached\n`);
@@ -284,7 +327,12 @@ export async function runDaemon(ctx: Ctx, argv: string[]): Promise<number> {
     }
   }
 
-  if (sub === "stop") return stopDaemon(ctx);
+  if (sub === "stop") {
+    await holdStopped(ctx);
+    const code = await stopDaemon(ctx);
+    if (code !== 0) await releaseStopped(ctx);
+    return code;
+  }
 
   const suggestion = sub ? closest(sub, SUBCOMMANDS) : undefined;
   return fail(ctx, {

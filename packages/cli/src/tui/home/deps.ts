@@ -13,7 +13,7 @@ import {
 } from "@conveno/core";
 import { openInBrowser } from "../../account.js";
 import type { Ctx } from "../../ctx.js";
-import { runDaemon, stopDaemonIfRunning } from "../../daemon.js";
+import { runDaemon, stopAndHold } from "../../daemon.js";
 import { loginStartEnabled } from "../../login-start.js";
 import { runUninstall } from "../../uninstall.js";
 
@@ -76,7 +76,7 @@ export function createHomeDeps(ctx: Ctx): HomeDeps {
       await logoutAccount(tokenFile(), io());
     },
     async stopService() {
-      const code = await stopDaemonIfRunning(silent(ctx).ctx);
+      const code = await stopAndHold(silent(ctx).ctx);
       if (code !== 0) throw new Error("Conveno wouldn't stop. Close your AI tools and try again.");
     },
     async startService() {

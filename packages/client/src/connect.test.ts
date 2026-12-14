@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { ConvenoError } from "@conveno/core";
 import { type EventPayload, newSessionId, RpcErrorCode } from "@conveno/protocol";
@@ -279,6 +279,46 @@ describe("connect", () => {
     expect((err as ClientError).kind).toBe("uninstalled");
     expect((err as Error).message).toContain("conveno setup");
     expect(existsSync(marker)).toBe(true);
+  });
+
+  it("does not start the daemon while Conveno is held stopped, for any kind", async () => {
+    const dir = await tempDataDir();
+    await writeFile(join(dir, "stopped"), "");
+    const spawned = join(dir, "spawned");
+    for (const kind of ["adapter", "cli"] as const) {
+      const err = await connect({
+        kind,
+        dataDir: dir,
+        socketPath: tempSocketPath(dir),
+        daemonEntry: "/nope.js",
+        startTimeoutMs: 200,
+      }).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(ClientError);
+      expect((err as ClientError).kind).toBe("stopped");
+      expect((err as Error).message).toMatch(/Conveno is stopped.*conveno daemon start/);
+    }
+    expect(existsSync(spawned)).toBe(false);
+    expect(existsSync(join(dir, "stopped"))).toBe(true);
+  });
+
+  it("lets an MCP server start while stopped, answers its calls with the stopped message, and connects after a start", async () => {
+    const s = await setup();
+    await s.stop();
+    await writeFile(join(s.dataDir, "stopped"), "");
+    const c = await connect({
+      kind: "mcp",
+      dataDir: s.dataDir,
+      socketPath: s.socketPath,
+      daemonEntry: "/nope.js",
+      startTimeoutMs: 200,
+    });
+    closers.push(() => c.close());
+    const err = await c["session.list"]({}).catch((e: unknown) => e);
+    expect((err as ClientError).kind).toBe("stopped");
+    expect((err as Error).message).toContain("Conveno is stopped");
+    await rm(join(s.dataDir, "stopped"));
+    await s.start();
+    expect((await c["session.list"]({})).sessions).toHaveLength(1);
   });
 
   it("will not guess where the daemon program is when auto-start has no daemonEntry", async () => {

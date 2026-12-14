@@ -305,7 +305,10 @@ export async function applyChanges(
   if (opts.signal?.aborted) throw new StoppedError();
   const paths = dataPaths(ctx.platform, ctx.dataDir);
   // A setup is a fresh start: the daemon may run again after an earlier uninstall.
-  if (!opts.markRestored) await rm(paths.uninstalled, { force: true }).catch(() => undefined);
+  if (!opts.markRestored) {
+    await rm(paths.uninstalled, { force: true }).catch(() => undefined);
+    await rm(paths.stopped, { force: true }).catch(() => undefined);
+  }
   const unique = items.filter(
     (it, i) => items.findIndex((o) => o.change.path === it.change.path) === i,
   );

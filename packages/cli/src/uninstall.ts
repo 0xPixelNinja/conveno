@@ -61,7 +61,10 @@ async function stopDaemonOnUninstall(ctx: Ctx, track: Track): Promise<number> {
   track.send = ctx.usage?.begin();
   try {
     await mkdir(ctx.dataDir, { recursive: true, mode: 0o700 });
-    await writeFile(dataPaths(ctx.platform, ctx.dataDir).uninstalled, "", { mode: 0o600 });
+    const paths = dataPaths(ctx.platform, ctx.dataDir);
+    await writeFile(paths.uninstalled, "", { mode: 0o600 });
+    // The uninstall hold takes the place of a stop from the app.
+    await rm(paths.stopped, { force: true });
   } catch {
     // The daemon is still stopped; an open window may start it again.
   }
