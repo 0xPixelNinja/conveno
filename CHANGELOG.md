@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.8-rc.2 (2026-12-14)
+
+### Fixed
+
+- Turning on web approval from the Computers screen now adds the passkey. Before, it always said "No passkey is waiting to be added."
+
 ## 0.2.8-rc.1 (2026-12-14)
 
 ### Fixed
