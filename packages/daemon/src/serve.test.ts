@@ -98,6 +98,11 @@ describe("agy serve host", () => {
     expect(b.cwd).toBe(huntx);
     expect(b.nativeId).toBe(CONV_B);
     expect(b.name).toBe("antigravity@huntx-1");
+    // Clients before 0.2.8 know only the `app` variant and reject a list with another value.
+    for (const s of await list(true)) {
+      expect((s as unknown as { variant?: string }).variant).toBeUndefined();
+      expect((s as unknown as { serve?: boolean }).serve).toBe(true);
+    }
     // The serve's own MCP session is hidden; the chats are listed.
     expect((await list()).map((s) => s.name).sort()).toEqual(
       ["antigravity@huntx-1", "antigravity@hopnyx-1"].sort(),

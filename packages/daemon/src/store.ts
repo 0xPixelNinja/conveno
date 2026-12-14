@@ -350,7 +350,8 @@ export function toSession(row: SessionRow, unreadCount?: number): Session {
   if (row.statusText !== undefined) s.statusText = row.statusText;
   if (row.spawnedBy !== undefined) s.startedBy = row.spawnedBy;
   if (row.nativeId !== undefined) s.nativeId = row.nativeId;
-  if (row.variant !== undefined) s.variant = row.variant;
+  if (row.variant === "app") s.variant = "app";
+  else if (row.variant === "serve") s.serve = true;
   if (row.awaySince !== undefined && row.status !== "offline") s.awaySince = row.awaySince;
   return s;
 }

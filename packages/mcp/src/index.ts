@@ -828,7 +828,7 @@ export function createServer(opts: CreateServerOptions): McpServer {
    */
   const sessionFor = async (conversation: string | undefined): Promise<Session> => {
     const me = await ensure();
-    if (conversation && !attached && me.variant === "serve") {
+    if (conversation && !attached && me.serve === true) {
       return (await chatSession(conversation)) ?? me;
     }
     if (!conversation || attached || conversation === boundConversation) return me;
@@ -859,7 +859,7 @@ export function createServer(opts: CreateServerOptions): McpServer {
         hostPid,
         turnStart: false,
       });
-      return session && session.variant === "serve" && session.nativeId === conversation
+      return session && session.serve === true && session.nativeId === conversation
         ? session
         : undefined;
     } catch (err) {
@@ -954,7 +954,7 @@ export function createServer(opts: CreateServerOptions): McpServer {
         includeOffline: false,
       });
       // A chat of agy's serve host is one of many that share this server: it lists the others.
-      const others = me.variant === "serve" ? sessions.filter((s) => s.id !== me.id) : sessions;
+      const others = me.serve === true ? sessions.filter((s) => s.id !== me.id) : sessions;
       return formatSessionTable(others, Date.now());
     }),
   );
@@ -1178,7 +1178,7 @@ export function createServer(opts: CreateServerOptions): McpServer {
             // An explicit timeout: the SDK's default of 60 s is too short for a person.
             elicit: (form, o) => mcp.server.elicitInput(form, o),
           },
-          me.variant === "serve" ? me.id : (actingId ?? me.id),
+          me.serve === true ? me.id : (actingId ?? me.id),
           signal,
         );
         // A host that closes every box at once (a headless run, a "never ask" setting) gets no
@@ -1322,7 +1322,7 @@ export function createServer(opts: CreateServerOptions): McpServer {
           const res = await spawnSession(deps, {
             cli: a.cli,
             // A chat of agy's serve host works in its own folder, not the host's.
-            callerCwd: me.variant === "serve" && me.nativeId !== undefined ? me.cwd : cwd,
+            callerCwd: me.serve === true && me.nativeId !== undefined ? me.cwd : cwd,
             cwd: a.cwd,
             name: a.name,
             task: a.task,

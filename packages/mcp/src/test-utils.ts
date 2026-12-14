@@ -87,7 +87,8 @@ export class FakeDaemon {
               ),
             cli: p.cli,
             ...(p.cliVersion ? { cliVersion: p.cliVersion } : {}),
-            ...(p.variant ? { variant: p.variant } : {}),
+            ...(p.variant === "app" ? { variant: "app" as const } : {}),
+            ...(p.variant === "serve" ? { serve: true as const } : {}),
             deviceId: this.deviceId,
             cwd: p.cwd,
             ...(p.repo ? { repo: p.repo } : {}),
@@ -169,13 +170,12 @@ export class FakeDaemon {
           const host =
             p.sessionId === undefined && p.hostPid !== undefined
               ? this.all().find(
-                  (s) =>
-                    s.variant === "serve" && s.hostPid === p.hostPid && s.nativeId === undefined,
+                  (s) => s.serve === true && s.hostPid === p.hostPid && s.nativeId === undefined,
                 )
               : undefined;
           if (host) {
             const known = this.all().find(
-              (s) => s.variant === "serve" && s.hostPid === p.hostPid && s.nativeId === p.nativeId,
+              (s) => s.serve === true && s.hostPid === p.hostPid && s.nativeId === p.nativeId,
             );
             if (known) return { session: known };
             const chat: Session = {

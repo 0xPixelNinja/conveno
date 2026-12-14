@@ -48,7 +48,13 @@ export const Session = z.object({
   /** The model and effort a background helper runs on (`sonnet · high`), when known. Not stored. */
   model: z.string().min(1).max(200).optional(),
   /** Set when the session is a desktop app of `cli` rather than the CLI. Screens say "Antigravity app". */
-  variant: SessionVariant.optional(),
+  variant: z.literal("app").optional(),
+  /**
+   * A session of agy's `remote-control serve` (`variant: "serve"` in the store): its hidden MCP
+   * session or one of its chats. A field of its own, not a variant value, so clients older than
+   * 0.2.8 (which know only `app`) still read the list.
+   */
+  serve: z.literal(true).optional(),
   deviceId: DeviceId,
   cwd: z.string().min(1),
   repo: RepoInfo.optional(),
