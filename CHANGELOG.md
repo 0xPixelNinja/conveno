@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.8-rc.7 (2026-12-14)
+
+### Fixed
+
+- On Linux and macOS, starting or restarting Conveno (from the command line, the app or after an update) now goes through the login service, so the system restarts Conveno if it ever crashes. Before, it ran on its own until the next login.
+
 ## 0.2.8-rc.6 (2026-12-14)
 
 ### Added
