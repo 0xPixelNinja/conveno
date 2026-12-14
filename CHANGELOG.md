@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.8-rc.1 (2026-12-14)
+
+### Fixed
+
+- The first time Conveno sets itself to start at login, `conveno daemon start` no longer says the service did not start while it runs.
+- On Linux, AI tools started outside a login session (from a system service, cron or tmux) now find Conveno's service, instead of seeing it as not running.
+
 ## 0.2.7 (2026-12-13)
 
 The stable release of the 0.2.7 test builds (rc.1 to rc.4, below). In short:
