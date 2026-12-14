@@ -1,5 +1,14 @@
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { dirname } from "node:path";
+import {
+  startViaServiceManager as clientStart,
+  LABEL,
+  loginStartSkipped,
+  plistFile,
+  startWait,
+  UNIT,
+  unitFile,
+} from "@conveno/client";
 import { type Ctx, connectOpts } from "./ctx.js";
 
 /**
@@ -12,8 +21,6 @@ import { type Ctx, connectOpts } from "./ctx.js";
  * the next login. Never throws; with no path to run (a test, a checkout) it does nothing.
  */
 
-const UNIT = "conveno.service";
-const LABEL = "com.conveno.daemon";
 const RUN_KEY = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 const RUN_NAME = "Conveno";
 
@@ -23,18 +30,11 @@ export interface LoginStartResult {
   why?: string;
 }
 
-/** Test runs set this, so nothing reaches the real systemd, launchd or registry. */
-const skipped = (ctx: Ctx): boolean => ctx.env.CONVENO_NO_LOGIN_START === "1";
+const skipped = (ctx: Ctx): boolean => loginStartSkipped(ctx.env);
 
-const unitPath = (ctx: Ctx): string =>
-  join(
-    ctx.env.XDG_CONFIG_HOME?.startsWith("/") ? ctx.env.XDG_CONFIG_HOME : join(ctx.home, ".config"),
-    "systemd",
-    "user",
-    UNIT,
-  );
+const unitPath = (ctx: Ctx): string => unitFile(ctx.home, ctx.env);
 
-const plistPath = (ctx: Ctx): string => join(ctx.home, "Library", "LaunchAgents", `${LABEL}.plist`);
+const plistPath = (ctx: Ctx): string => plistFile(ctx.home);
 
 const systemdWord = (s: string): string =>
   `"${s.replaceAll("\\", "\\\\").replaceAll('"', '\\"').replaceAll("%", "%%").replaceAll("$", "$$$$")}"`;
@@ -200,8 +200,7 @@ export async function disableLoginStart(ctx: Ctx): Promise<void> {
   }
 }
 
-/** How long `startViaServiceManager` waits for the daemon to answer. Tests shorten it. */
-export const startWait = { ms: 10_000, stepMs: 100 };
+export { startWait };
 
 /** Does something answer the Conveno handshake on the socket? */
 async function answers(ctx: Ctx): Promise<boolean> {
@@ -214,53 +213,17 @@ async function answers(ctx: Ctx): Promise<boolean> {
   }
 }
 
-async function answersWithin(ctx: Ctx, ms: number, stepMs: number): Promise<boolean> {
-  const deadline = Date.now() + ms;
-  for (;;) {
-    if (await answers(ctx)) return true;
-    if (Date.now() >= deadline) return false;
-    await new Promise<void>((r) => setTimeout(r, stepMs));
-  }
-}
-
 /**
- * Start the daemon through the login service (systemd or launchd) when it is set up, so the service
- * manager owns the process and restarts it after a crash. Nobody spawns a second copy.
- * - "started": the daemon answers (it was already up, or the service manager brought it up).
- * - "unmanaged": no login service here (Windows, a test, no unit or plist). Nothing was touched.
- * - "failed": the service manager would not start it, or the daemon did not answer in time.
+ * Start the daemon through the login service (systemd or launchd) when it is set up. The work is
+ * in `@conveno/client`, which MCP servers use too; this wraps it for a CLI context.
  * Callers connect with auto-start only when the answer is not "started". Never throws.
  */
-export async function startViaServiceManager(
-  ctx: Ctx,
-): Promise<"started" | "unmanaged" | "failed"> {
-  if (skipped(ctx) || ctx.platform === "win32") return "unmanaged";
-  try {
-    const darwin = ctx.platform === "darwin";
-    const file = darwin ? plistPath(ctx) : unitPath(ctx);
-    if ((await readFile(file, "utf8").catch(() => null)) === null) return "unmanaged";
-    // Something is already serving: starting a second copy would only make it exit.
-    if (await answers(ctx)) return "started";
-    if (darwin) {
-      const uid = ctx.uid ?? process.getuid?.();
-      const loaded = (await ctx.exec("launchctl", ["list", LABEL])).code === 0;
-      if (loaded) {
-        if (uid === undefined) return "failed";
-        const r = await ctx.exec("launchctl", ["kickstart", `gui/${uid}/${LABEL}`]);
-        if (r.code !== 0) return "failed";
-      } else {
-        const r = await ctx.exec("launchctl", ["load", "-w", file]);
-        if (r.code !== 0) return "failed";
-      }
-    } else {
-      if ((await ctx.exec("systemctl", ["--user", "is-enabled", UNIT])).code !== 0) {
-        await ctx.exec("systemctl", ["--user", "enable", UNIT]);
-      }
-      const r = await ctx.exec("systemctl", ["--user", "start", UNIT]);
-      if (r.code !== 0) return "failed";
-    }
-    return (await answersWithin(ctx, startWait.ms, startWait.stepMs)) ? "started" : "failed";
-  } catch {
-    return "failed";
-  }
-}
+export const startViaServiceManager = (ctx: Ctx): Promise<"started" | "unmanaged" | "failed"> =>
+  clientStart({
+    platform: ctx.platform,
+    home: ctx.home,
+    env: ctx.env,
+    ...(ctx.uid !== undefined ? { uid: ctx.uid } : {}),
+    exec: ctx.exec,
+    answers: () => answers(ctx),
+  });

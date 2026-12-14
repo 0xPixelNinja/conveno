@@ -1,4 +1,4 @@
-import { type ChildProcess, spawn } from "node:child_process";
+import { type ChildProcess, execFile, spawn } from "node:child_process";
 import { type FileHandle, mkdir, open, readFile, rm, stat } from "node:fs/promises";
 import { createConnection, type Socket } from "node:net";
 import { homedir } from "node:os";
@@ -31,6 +31,7 @@ import {
   RpcResponse,
   socketPathTooLongMessage,
 } from "@conveno/protocol";
+import { type ServiceStartEnv, startViaServiceManager } from "./service-start.js";
 import { startViaWmi } from "./win-start.js";
 
 export interface ConnectOptions {
@@ -56,6 +57,11 @@ export interface ConnectOptions {
    * nobody asked for, such as the app trying again by itself.
    */
   keepStopped?: boolean;
+  /**
+   * For tests: where the login service (systemd, launchd) is looked for and how it is run. Auto-start
+   * only uses the login service for the default data dir and socket, whatever this says.
+   */
+  service?: Partial<Pick<ServiceStartEnv, "platform" | "home" | "env" | "uid" | "exec">>;
 }
 
 const DEFAULT_REQUEST_TIMEOUT_MS = 5_000;
@@ -158,6 +164,8 @@ const isMissingDaemon = (e: unknown) => errCode(e) === "ENOENT" || errCode(e) ==
  * - `start_exited`: the daemon that was started exited before it began listening.
  * - `connection`: the connection broke or timed out.
  * - `uninstalled`: `conveno uninstall` stopped the daemon, and this connect may not start it.
+ * - `stopped`: the person stopped Conveno (`conveno daemon stop`, Stop in the app); only Start,
+ *   Restart or the next login brings it back.
  */
 export type ClientErrorKind =
   | "no_daemon"
@@ -169,7 +177,8 @@ export type ClientErrorKind =
   | "start_timeout"
   | "start_exited"
   | "connection"
-  | "uninstalled";
+  | "uninstalled"
+  | "stopped";
 
 /** An error whose message is already written for the user. Never remapped. */
 export class ClientError extends Error {
@@ -192,6 +201,20 @@ class ConnectionLost extends Error {
     this.name = "ConnectionLost";
   }
 }
+
+const stoppedMessage = (kind: ClientKind): string =>
+  kind === "cli"
+    ? 'Conveno is stopped. Run "conveno daemon start", or start it from the Conveno app (Background service).'
+    : 'Conveno is stopped. Start it from the Conveno app (Background service) or run "conveno daemon start".';
+
+/** The real `exec` for the login service: never throws, gives the exit code. */
+const runService: ServiceStartEnv["exec"] = (cmd, args) =>
+  new Promise((resolve) => {
+    execFile(cmd, args, { timeout: 15_000, windowsHide: true }, (err, stdout) => {
+      const code = (err as { code?: unknown } | null)?.code;
+      resolve({ code: err ? (typeof code === "number" ? code : 1) : 0, stdout: String(stdout) });
+    });
+  });
 
 const noDaemonMessage = (socketPath: string) =>
   `No Conveno daemon is listening at ${socketPath}. Run "conveno daemon start", or enable autoStart.`;
@@ -671,6 +694,7 @@ class Link {
       first: boolean,
     ) => Promise<Connection>,
     private readonly socketPath: string,
+    private readonly keepOpenWhenStopped = false,
   ) {}
 
   readonly dispatch = (e: EventPayload): void => {
@@ -684,7 +708,18 @@ class Link {
   };
 
   async open(): Promise<void> {
-    this.conn = await this.dial(this.dispatch, true);
+    try {
+      this.conn = await this.dial(this.dispatch, true);
+    } catch (e) {
+      // An MCP server must start while Conveno is stopped: it answers every call with the stopped
+      // message, and connects once Conveno has been started.
+      if (!(e instanceof ClientError && e.kind === "stopped" && this.keepOpenWhenStopped)) throw e;
+      this.conn = {
+        isClosed: true,
+        call: () => Promise.reject(new ConnectionLost("Conveno is stopped.", false)),
+        close: () => Promise.resolve(),
+      } as unknown as Connection;
+    }
   }
 
   onEvent(handler: (e: EventPayload) => void): () => void {
@@ -774,6 +809,30 @@ export async function connect(opts: ConnectOptions): Promise<ConvenoClient> {
   const tokenPath = dataPaths(platform, dir).token;
   const timeout = opts.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
 
+  // Only the default install has a login service: a custom data dir or socket is someone else's.
+  const defaultInstall =
+    dir === dataDir(platform, process.env, homedir()) &&
+    socketPath === defaultSocketPath(platform, process.env, homedir(), systemRuntimeDir());
+  /** True when the login service started the daemon and it answers. */
+  const viaService = async (attempt: () => Promise<Connection>): Promise<boolean> => {
+    if (!defaultInstall && !opts.service) return false;
+    const o = opts.service ?? {};
+    const r = await startViaServiceManager({
+      platform: o.platform ?? platform,
+      home: o.home ?? homedir(),
+      env: o.env ?? process.env,
+      ...(o.uid !== undefined ? { uid: o.uid } : {}),
+      exec: o.exec ?? runService,
+      answers: () =>
+        attempt().then(
+          (c) => c.close().then(() => true),
+          () => false,
+        ),
+      waitMs: opts.startTimeoutMs ?? DEFAULT_START_TIMEOUT_MS,
+    });
+    return r === "started";
+  };
+
   // `first`: the connect the caller asked for. A reconnect after the daemon went away is not one.
   const dial = async (onEvent: (e: EventPayload) => void, first: boolean): Promise<Connection> => {
     const attempt = () => handshake(socketPath, tokenPath, opts.kind, timeout, onEvent);
@@ -782,6 +841,15 @@ export async function connect(opts: ConnectOptions): Promise<ConvenoClient> {
         return await attempt();
       } catch (e) {
         if (!isMissingDaemon(e)) throw e;
+        // After `conveno daemon stop` (or Stop in the app) nothing starts the daemon again but an
+        // explicit start, which removes this hold first. Not even a command the person types.
+        const held = await stat(dataPaths(platform, dir).stopped).then(
+          () => true,
+          () => false,
+        );
+        if (held) {
+          throw new ClientError(stoppedMessage(opts.kind), { cause: e, kind: "stopped" });
+        }
         if (opts.autoStart === false)
           throw new ClientError(noDaemonMessage(socketPath), { cause: e, kind: "no_daemon" });
         // After an uninstall a CLI window that is still open, or an open Conveno app, must not
@@ -803,6 +871,8 @@ export async function connect(opts: ConnectOptions): Promise<ConvenoClient> {
           );
         }
         await rm(marker, { force: true });
+        // The login service (systemd, launchd) owns the daemon when it is set up: ask it first.
+        if (await viaService(attempt)) return await attempt();
         return await startAndConnect(
           requireDaemonEntry(opts.daemonEntry),
           dir,
@@ -816,7 +886,7 @@ export async function connect(opts: ConnectOptions): Promise<ConvenoClient> {
     }
   };
 
-  const link = new Link(dial, socketPath);
+  const link = new Link(dial, socketPath, opts.kind === "mcp");
   await link.open();
 
   const client: Record<string, unknown> = {

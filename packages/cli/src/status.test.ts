@@ -1,3 +1,5 @@
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { ClientError, connect } from "@conveno/client";
 import { afterEach, describe, expect, it } from "vitest";
 import { main } from "./main.js";
@@ -221,5 +223,33 @@ describe("status and offline sessions", () => {
       await client.close();
       await d.stop();
     }
+  });
+});
+
+describe("while Conveno is held stopped", () => {
+  async function held() {
+    const c = await testCtx({ interactive: false });
+    ctxs.push(c);
+    writeFileSync(join(c.dataDir, "stopped"), "");
+    c.connect = (async () => {
+      throw new ClientError("Conveno is stopped.", { kind: "stopped" });
+    }) as never;
+    return c;
+  }
+
+  it("status says it is stopped and how to start it", async () => {
+    const c = await held();
+    expect(await main(["status"], c)).toBe(0);
+    expect(c.outText()).toContain("Conveno is stopped.");
+    expect(c.outText()).toContain("conveno daemon start");
+  });
+
+  it("doctor says the daemon is stopped, as a note and not a problem", async () => {
+    const c = await held();
+    await main(["doctor"], c);
+    const text = c.outText() + c.errText();
+    expect(text).toContain("stopped");
+    expect(text).toContain("conveno daemon start");
+    expect(text).not.toContain("not running");
   });
 });

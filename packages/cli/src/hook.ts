@@ -75,7 +75,8 @@ async function connectWithRetry(ctx: HookCtx, waitMs: number): Promise<ConvenoCl
       return await ctx.connect(connectOpts(ctx, false));
     } catch (e) {
       const left = until - Date.now();
-      if (left <= 0) throw e;
+      // Held stopped: nothing will start the daemon, so there is nothing to wait for.
+      if (left <= 0 || (e as { kind?: unknown } | null)?.kind === "stopped") throw e;
       await new Promise((r) => setTimeout(r, Math.min(delay, left)));
       delay = Math.min(delay * 2, 2_000);
     }

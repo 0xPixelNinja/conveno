@@ -152,6 +152,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
   // Older versions left one query script per process walk in the temp folder.
   if (platform === "win32" && opts.processIo === undefined) void cleanStaleWmiScripts();
   const releaseLock = await acquireLock(paths.lock, socketPath);
+  // Any start that got this far is meant (the hold only keeps clients from starting it): the
+  // next login, Start in the app and `conveno daemon start` all end the hold.
+  rmSync(paths.stopped, { force: true });
   let store: Store | undefined;
   let server: Server | undefined;
   try {

@@ -2,11 +2,12 @@ import type { Theme } from "@conveno/brand";
 import type { IpcResult, Session } from "@conveno/protocol";
 import { COMMANDS, parseFlags } from "./args.js";
 import { type Ctx, connectOpts } from "./ctx.js";
+import { isHeldStopped } from "./daemon.js";
 import { daemonProblem } from "./daemonError.js";
 import { cmd, columns, plural, tilde, warnBlock } from "./fmt.js";
 import { workerAccessLine } from "./helper-access.js";
 import { startedByLabel } from "./started-by.js";
-import { isUninstalled, NOT_SET_UP } from "./tools.js";
+import { HELD_STOPPED, isUninstalled, NOT_SET_UP } from "./tools.js";
 
 function stateCell(theme: Theme, s: Session): { glyph: string; word: string } {
   // Missed its heartbeats: nothing changed for it, it is just not answering right now.
@@ -109,6 +110,15 @@ export async function runStatus(ctx: Ctx, argv: string[] = []): Promise<number> 
     client = await ctx.connect(connectOpts(ctx, false));
   } catch (e) {
     const problem = daemonProblem(t, e);
+    if (await isHeldStopped(ctx)) {
+      const message = `${t.status("info")} ${HELD_STOPPED.replace("conveno daemon start", cmd(t, "conveno daemon start"))}\n`;
+      if (json) {
+        ctx.err(message);
+        return 1;
+      }
+      ctx.out(message);
+      return 0;
+    }
     ctx.err(
       problem.notRunning
         ? warnBlock(

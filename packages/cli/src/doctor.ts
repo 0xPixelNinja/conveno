@@ -12,11 +12,12 @@ import {
 import { acpDoctorLines } from "./acp-doctor.js";
 import { COMMANDS, parseFlags } from "./args.js";
 import { adapterEnv, type Ctx, connectOpts } from "./ctx.js";
+import { isHeldStopped } from "./daemon.js";
 import { daemonProblem } from "./daemonError.js";
 import { cmd, columns, errorBlock, fail, plainError, plural, warnBlock } from "./fmt.js";
 import { workerAccessLine } from "./helper-access.js";
 import { cliListExample, parseCliList } from "./init.js";
-import { chosenTools, isUninstalled, NOT_SET_UP } from "./tools.js";
+import { chosenTools, HELD_STOPPED, isUninstalled, NOT_SET_UP } from "./tools.js";
 import { VERSION } from "./version.js";
 import { flagged, loadRules, versionBlock } from "./versions.js";
 
@@ -250,7 +251,13 @@ export async function runDoctor(ctx: Ctx, argv: string[] = []): Promise<number> 
     }
   } catch (e) {
     const problem = daemonProblem(t, e);
-    if (problem.notRunning) {
+    if (await isHeldStopped(ctx)) {
+      // The person stopped it: not a problem, just how to start it again.
+      daemonLine = [`  ${t.status("info")} daemon`, "stopped"];
+      notes.push(
+        `${t.status("info")} ${HELD_STOPPED.replace("conveno daemon start", cmd(t, "conveno daemon start"))}\n`,
+      );
+    } else if (problem.notRunning) {
       daemonLine = [`  ${t.status("warn")} daemon`, "not running"];
       warnings++;
       notes.push(

@@ -1,7 +1,7 @@
 import { existsSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { dataPaths } from "@conveno/core";
 import { type Ctx, connectOpts } from "./ctx.js";
-import { stopDaemonIfRunning } from "./daemon.js";
+import { releaseStopped, stopDaemonIfRunning } from "./daemon.js";
 import { cmd, fail } from "./fmt.js";
 import { realInstallDeps } from "./installers.js";
 import { enableLoginStart, startViaServiceManager } from "./login-start.js";
@@ -55,6 +55,8 @@ export async function installUpdate(
         await stopDaemonIfRunning({ ...ctx, out: () => undefined, err: () => undefined });
       },
       async startService(daemonEntry) {
+        // An update starts Conveno again, also when it was stopped before: it restarts it today.
+        await releaseStopped(ctx);
         // Point the login service at the new install, then let it start the daemon.
         const next = { ...ctx, daemonEntry };
         await enableLoginStart(next, { start: false });

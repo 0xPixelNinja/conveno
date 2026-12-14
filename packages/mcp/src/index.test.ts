@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { connect } from "@conveno/client";
 import {
   CLAUDE_PENDING_TURN_FOLDER,
   type ConvenoClient,
@@ -763,6 +764,28 @@ describe("session recovery", () => {
     const a = await startPeer(root);
     await a.text("send", { to: "nobody", text: "hi" });
     expect(daemon.calls.filter((c) => c.method === "session.register")).toHaveLength(1);
+  });
+});
+
+describe("while Conveno is held stopped", () => {
+  it("starts, and a tool call says plainly that Conveno is stopped", async () => {
+    const dir = join(root, "held");
+    await mkdir(dir, { recursive: true });
+    writeFileSync(join(dir, "stopped"), "");
+    const client = await connect({
+      kind: "mcp",
+      autoStart: true,
+      dataDir: dir,
+      socketPath: join(dir, "d.sock"),
+      daemonEntry: join(dir, "never.js"),
+    });
+    const peer = await startPeer(root, "claude", { client });
+    const r = await peer.text("list_sessions");
+    expect(r.isError).toBe(true);
+    expect(r.text).toMatch(
+      /Conveno is stopped\. Start it from the Conveno app.*conveno daemon start/,
+    );
+    await client.close();
   });
 });
 

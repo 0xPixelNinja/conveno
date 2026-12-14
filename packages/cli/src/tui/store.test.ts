@@ -278,6 +278,24 @@ describe("store: the daemon goes away", () => {
     await vi.waitFor(() => expect(store.getState().connection).toBe("ready"));
   });
 
+  it("opens stopped, with Start offered, when Conveno is held stopped, and connects once it is started", async () => {
+    const second = fakeClient({ sessions: [session(1)] });
+    let held = true;
+    const { store } = await make(fakeClient(), {
+      backoffMs: [10],
+      connect: async () => {
+        if (held) throw Object.assign(new Error("Conveno is stopped."), { kind: "stopped" });
+        return second;
+      },
+    });
+    await vi.waitFor(() => expect(store.getState().connection).toBe("stopped"));
+    expect(store.getState().service?.heldStopped).toBe(true);
+    await expect(store.actions.send("x", "y")).rejects.toThrow(/Background service/);
+    held = false;
+    await vi.waitFor(() => expect(store.getState().connection).toBe("ready"));
+    expect(store.getState().service?.heldStopped).toBeUndefined();
+  });
+
   it("starts as daemon-down when the first connection fails", async () => {
     const { store } = await make(fakeClient(), {
       connect: async () => {

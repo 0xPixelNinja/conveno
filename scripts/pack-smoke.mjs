@@ -192,7 +192,7 @@ async function main(work) {
     daemonMayRun = false;
     const after = await run(bin, ["daemon", "status"], { cwd: home, env });
     check(
-      /not running/.test(after.stdout),
+      /not running|daemon stopped/.test(after.stdout),
       `daemon still running after stop: ${after.stdout}${after.stderr}`,
     );
     log("conveno daemon stop ok");
