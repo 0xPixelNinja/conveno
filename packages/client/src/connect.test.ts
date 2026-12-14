@@ -455,7 +455,10 @@ describe("auto-start", { timeout: 30_000 }, () => {
     const child = spawn(process.execPath, [winner], { stdio: "ignore" });
     closers.push(async () => void child.kill());
     const loser = join(dir, "loser.mjs");
-    await writeFile(loser, 'console.error("The Conveno daemon is already running.");\nprocess.exit(0);\n');
+    await writeFile(
+      loser,
+      'console.error("The Conveno daemon is already running.");\nprocess.exit(0);\n',
+    );
     const c = await connect({
       kind: "cli",
       dataDir: dir,
