@@ -298,7 +298,7 @@ export function bind(daemon: Daemon, p: IpcParams<"session.bind">) {
       return { session: merge(daemon, caller, holder, p.pid) };
     }
     if (!caller) touchHook(daemon, holder.id);
-    return { session: view(daemon, holder) };
+    return { session: view(daemon, adoptDeadHost(daemon, holder, p)) };
   }
   if (p.holderOnly) return { session: null };
   const row = caller ?? windowRow(daemon, rows, p);
@@ -334,6 +334,30 @@ export function bind(daemon: Daemon, p: IpcParams<"session.bind">) {
   // that has no conversation yet has none to protect.
   if (row.nativeId !== undefined && !p.turnStart) return { session: null };
   return { session: takeNative(daemon, rows, row, p.nativeId) };
+}
+
+/**
+ * A hook from a live host process that finds its conversation held by a session whose host
+ * processes are all gone (the window was closed or restarted while the daemon was down, and no
+ * sweep has run since): the same window under a new host. The session runs under the hook's host
+ * from now on, so the caller never gets a dead host pid to wait on.
+ */
+function adoptDeadHost(
+  daemon: Daemon,
+  holder: SessionRow,
+  p: IpcParams<"session.bind">,
+): SessionRow {
+  if (p.hostPid === undefined || p.holderOnly || !daemon.isAlive(p.hostPid)) return holder;
+  const pids = [
+    ...(holder.hostPid === undefined ? [] : [holder.hostPid]),
+    ...(holder.hostPids ?? []),
+  ];
+  if (pids.length === 0 || pids.includes(p.hostPid) || pids.some((q) => daemon.isAlive(q))) {
+    return holder;
+  }
+  daemon.store.updateSession(holder.id, { hostPid: p.hostPid, hostPids: null });
+  emitSession(daemon, holder.id, "updated");
+  return requireSession(daemon, holder.id);
 }
 
 /**

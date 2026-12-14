@@ -31,6 +31,7 @@ import {
   postToClaudeInbox,
   readAncestry,
   readModelMenus,
+  readSettings,
   realSpawnDeps,
   SPAWN_CLIS,
   type SpawnDeps,
@@ -164,6 +165,13 @@ export interface ClaudeInboxOptions {
   armPollMs?: number;
   /** How long a post may take to start a turn before it counts as held. */
   turnWaitMs?: number;
+  /** How long an inbox nobody armed waits before the server arms it itself. Default 10 s. */
+  selfArmMs?: number;
+  /**
+   * True when the user turned off waking before a window's first prompt: a window that has just
+   * started is then left unarmed on purpose, and the server must not arm it.
+   */
+  holdFirstPrompt?: () => boolean;
 }
 
 /**
@@ -172,6 +180,13 @@ export interface ClaudeInboxOptions {
  * Conveno cannot see).
  */
 const INBOX_TURN_WAIT_MS = 20_000;
+
+/**
+ * Milliseconds an inbox may stay unarmed before the server arms it itself. The hook listener arms
+ * it within a moment of the session registering; one that never did (it exited early, or it ran
+ * while the daemon was down) would leave a session that nothing wakes.
+ */
+const INBOX_SELF_ARM_MS = 10_000;
 
 /** Poll `check` until it is true (resolves true) or `signal` fires (false). */
 function waitUntil(check: () => boolean, signal: AbortSignal, everyMs: number): Promise<boolean> {
@@ -467,7 +482,10 @@ export function createServer(opts: CreateServerOptions): McpServer {
   let inboxWaker: InboxWaker | undefined;
   let inboxSocket: string | undefined;
   const inboxNote = claudeInboxNote(spawnDataDir);
+  let selfArmTimer: NodeJS.Timeout | undefined;
   const releaseInbox = (): void => {
+    clearTimeout(selfArmTimer);
+    selfArmTimer = undefined;
     if (inboxSocket !== undefined) inboxNote.release(inboxSocket, process.pid);
     inboxSocket = undefined;
   };
@@ -512,6 +530,17 @@ export function createServer(opts: CreateServerOptions): McpServer {
     const o = opts.claudeInbox;
     if (!o || inboxWaker || shutting) return;
     const post = o.post ?? postToClaudeInbox;
+    // Armed by the hook listener, normally. When nothing did, arm it here: the inbox waker is the
+    // only waker then (a listener that arrives later arms the same note and replaces this arm,
+    // and the daemon still sees one waker). Not when the user wants a new window left unwoken.
+    if (!(o.holdFirstPrompt?.() ?? false)) {
+      selfArmTimer = setTimeout(() => {
+        selfArmTimer = undefined;
+        if (shutting || inboxSocket !== target.path || inboxNote.armed(target.path)) return;
+        inboxNote.arm(target.path, "mcp-self");
+      }, o.selfArmMs ?? INBOX_SELF_ARM_MS);
+      selfArmTimer.unref();
+    }
     inboxWaker = startInboxWaker({
       connect: o.connect,
       ready: (signal) =>
@@ -1447,6 +1476,17 @@ export async function runStdio(opts: { cli: CliKind; daemonEntry?: string }): Pr
             env: process.env,
             platform: process.platform,
             home: homedir(),
+            holdFirstPrompt: () => {
+              try {
+                const dir = convenoDataDir(process.platform, process.env, homedir());
+                return (
+                  readSettings(dataPaths(process.platform, dir).settings).wakeBeforeFirstPrompt ===
+                  false
+                );
+              } catch {
+                return false;
+              }
+            },
             connect: () =>
               connect({
                 kind: "mcp",

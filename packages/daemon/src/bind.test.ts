@@ -971,4 +971,38 @@ describe("opencode windows: each window of a folder has a session of its own", (
       expect(again.id).toBe(two.id);
     });
   });
+
+  describe("a window restarted across a daemon restart", () => {
+    it("a turn-start bind from a new live host takes over the old row and never gets the dead pid", async () => {
+      const c = await h.authed();
+      const old = (await register(c, { cli: "claude", hostPid: 100, pid: 101 })).session;
+      await bind(c, { cli: "claude", nativeId: "conv-1", hostPid: 100, turnStart: true });
+      await h.restart();
+      h.dead.add(100);
+      h.dead.add(101);
+      const c2 = await h.authed();
+      const s = (
+        await c2.call("session.bind", {
+          cli: "claude",
+          nativeId: "conv-1",
+          hostPid: 200,
+          turnStart: true,
+        })
+      ).session as { id: string; hostPid?: number } | null;
+      expect(s?.id).toBe(old.id);
+      expect(s?.hostPid).toBe(200);
+    });
+
+    it("a row whose host died before the restart is offline right after the start", async () => {
+      const c = await h.authed();
+      const old = (await register(c, { cli: "claude", hostPid: 100, pid: 101 })).session;
+      await bind(c, { cli: "claude", nativeId: "conv-1", hostPid: 100, turnStart: true });
+      h.dead.add(100);
+      h.dead.add(101);
+      await h.restart();
+      const c2 = await h.authed();
+      const listed = await online(c2, "claude");
+      expect(listed.map((r) => r.id)).not.toContain(old.id);
+    });
+  });
 });
