@@ -14,6 +14,20 @@ describe("defaultSocketPath", () => {
     );
   });
 
+  it("linux: without XDG_RUNTIME_DIR, finds the service systemd started in the system runtime folder", () => {
+    expect(defaultSocketPath("linux", { HOME: "/home/u" }, undefined, "/run/user/1000")).toBe(
+      "/run/user/1000/conveno/convenod.sock",
+    );
+    expect(
+      defaultSocketPath(
+        "linux",
+        { XDG_RUNTIME_DIR: "/tmp/x", HOME: "/home/u" },
+        undefined,
+        "/run/user/1000",
+      ),
+    ).toBe("/tmp/x/conveno/convenod.sock");
+  });
+
   it("linux: falls back to ~/.conveno/run", () => {
     expect(defaultSocketPath("linux", { HOME: "/home/u" })).toBe(
       "/home/u/.conveno/run/convenod.sock",

@@ -13,6 +13,7 @@ import {
   dataPaths,
   newAuthNonce,
   proofsMatch,
+  systemRuntimeDir,
   usageMode,
 } from "@conveno/core";
 import {
@@ -621,7 +622,9 @@ async function startAndConnect(
         if (!isMissingDaemon(e)) throw e;
         last = e;
       }
-      if (spawned && ended) {
+      // Exit code 0 is a daemon that found another one starting (as when systemd starts it at the
+      // same moment): wait for that one to listen.
+      if (spawned && ended && spawned.exit?.code !== 0) {
         const how = spawned.spawnError
           ? `could not be started (${spawned.spawnError.message})`
           : `exited${spawned.exit?.signal ? ` with signal ${spawned.exit.signal}` : spawned.exit?.code != null ? ` with code ${spawned.exit.code}` : ""} before it listened on ${socketPath}`;
@@ -752,7 +755,8 @@ class Link {
 export async function connect(opts: ConnectOptions): Promise<ConvenoClient> {
   const platform = process.platform;
   const dir = opts.dataDir ?? dataDir(platform, process.env, homedir());
-  const socketPath = opts.socketPath ?? defaultSocketPath(platform, process.env, homedir());
+  const socketPath =
+    opts.socketPath ?? defaultSocketPath(platform, process.env, homedir(), systemRuntimeDir());
   if (isSocketPathTooLong(socketPath, platform)) {
     throw new ClientError(socketPathTooLongMessage(socketPath, platform), {
       kind: "socket_path_too_long",

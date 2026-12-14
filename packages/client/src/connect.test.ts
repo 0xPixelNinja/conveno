@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -443,6 +444,30 @@ describe("auto-start", { timeout: 30_000 }, () => {
     );
     const starts = (await readFile(countFile, "utf8")).trim().split("\n");
     expect(starts).toHaveLength(1);
+  });
+
+  it("waits for the daemon that won the start when its own exits as already running", async () => {
+    const dir = await tempDataDir();
+    const socketPath = tempSocketPath(dir, "race");
+    await writeFile(join(dir, "daemon.token"), "test-token-123\n");
+    const winner = join(dir, "winner.mjs");
+    await writeFile(winner, fakeDaemonScript(socketPath, join(dir, "winner.log"), 600));
+    const child = spawn(process.execPath, [winner], { stdio: "ignore" });
+    closers.push(async () => void child.kill());
+    const loser = join(dir, "loser.mjs");
+    await writeFile(
+      loser,
+      'console.error("The Conveno daemon is already running.");\nprocess.exit(0);\n',
+    );
+    const c = await connect({
+      kind: "cli",
+      dataDir: dir,
+      socketPath,
+      daemonEntry: loser,
+      startTimeoutMs: 10_000,
+    });
+    closers.push(() => c.close());
+    expect(c.daemonVersion).toBe("0.0.0");
   });
 
   it("fails at once, with its output, when the daemon exits before it listens", async () => {
