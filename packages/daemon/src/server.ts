@@ -14,6 +14,7 @@ import {
   defaultProcessIo,
   type ProcessIo,
   readSettings,
+  systemRuntimeDir,
   type Usage,
 } from "@conveno/core";
 import {
@@ -132,7 +133,8 @@ export interface DaemonHandle {
 export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
   const platform = process.platform;
   const paths = dataPaths(platform, opts.dataDir);
-  const socketPath = opts.socketPath ?? defaultSocketPath(platform, process.env, homedir());
+  const socketPath =
+    opts.socketPath ?? defaultSocketPath(platform, process.env, homedir(), systemRuntimeDir());
   if (isSocketPathTooLong(socketPath, platform)) {
     throw new Error(socketPathTooLongMessage(socketPath, platform));
   }
