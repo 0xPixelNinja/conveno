@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.8-rc.5 (2026-12-14)
+
+### Fixed
+
+- After updating to 0.2.8-rc.4, AI sessions still running an older Conveno could not list sessions while an Antigravity remote-control chat was open. They can again.
+
 ## 0.2.8-rc.4 (2026-12-14)
 
 ### Changed
