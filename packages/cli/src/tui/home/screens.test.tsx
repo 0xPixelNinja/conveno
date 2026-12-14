@@ -463,7 +463,7 @@ describe("other computers", () => {
         if (action === "start") {
           return { state: "waiting" as const, url: "https://x.test/setup", approvers: [] };
         }
-        if (action === "status") return { state: step, approvers: [] };
+        if (action === "status") return { state: step, ticket: "t1", approvers: [] };
         return { state: "on" as const, approvers: [] };
       });
       const m = mount(
@@ -481,7 +481,7 @@ describe("other computers", () => {
       m.r.stdin.write(LEFT);
       await flush();
       m.r.stdin.write("\r");
-      await vi.waitFor(() => expect(webApproval).toHaveBeenCalledWith("add"));
+      await vi.waitFor(() => expect(webApproval).toHaveBeenCalledWith("add", "t1"));
       await vi.waitFor(() => expect(m.frame()).toContain("Web approval is on."));
     });
   });

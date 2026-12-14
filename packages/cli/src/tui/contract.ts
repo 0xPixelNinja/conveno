@@ -113,6 +113,8 @@ export interface WebApprovalNow {
   state: IpcResult<"devices.webApproval">["state"];
   /** The setup page, for a person whose browser did not open. */
   url?: string;
+  /** The running setup, while one runs. */
+  ticket?: string;
   approvers: IpcResult<"devices.webApproval">["approvers"];
 }
 
@@ -243,12 +245,10 @@ export interface AppActions {
   keepDevice(deviceId: string): Promise<void>;
   /**
    * Web approval: `start` opens the setup page in the browser, `add` adds the passkey that came
-   * back, `remove` turns it off. Throws with a plain reason.
+   * back (`id` is its setup's ticket), `remove` turns it off (`id` is the approver). Throws with
+   * a plain reason.
    */
-  webApproval(
-    action: "status" | "start" | "add" | "remove",
-    approverId?: string,
-  ): Promise<WebApprovalNow>;
+  webApproval(action: "status" | "start" | "add" | "remove", id?: string): Promise<WebApprovalNow>;
   revokeDevice(deviceId: string): Promise<void>;
   /** Rename this computer. Returns the name the daemon saved. Throws with a plain reason. */
   renameDevice(name: string): Promise<string>;

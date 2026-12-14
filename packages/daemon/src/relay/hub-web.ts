@@ -159,7 +159,7 @@ function approvers(hub: RelayHub): ApproverInfo[] {
 function setupStatus(hub: RelayHub): IpcResult<"devices.webApproval"> {
   const list = approvers(hub);
   const s = hub.webSetup;
-  if (s) return { state: s.state, url: s.url, approvers: list };
+  if (s) return { state: s.state, url: s.url, ticket: s.ticket, approvers: list };
   return { state: list.length > 0 ? "on" : "off", approvers: list };
 }
 
