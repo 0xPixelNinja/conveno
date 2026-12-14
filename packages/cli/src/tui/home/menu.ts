@@ -51,6 +51,7 @@ export function menuItems(ctx: MenuContext): ChoiceItem[] {
     item("Settings", "limits", "Limits"),
     item("Settings", "account", "Account"),
     item("Settings", "computers", "Other computers"),
+    item("Conveno", "service", "Background service"),
     ...(ctx.update ? [item("Conveno", "update", "Update Conveno", "u")] : []),
     item("Conveno", "uninstall", "Uninstall Conveno"),
     item("Conveno", "quit", "Quit", "q"),
@@ -81,5 +82,5 @@ export const KEY_ITEMS: ChoiceItem[] = [
   { id: "update", label: "u", hint: "update Conveno" },
   { id: "menu", label: "ctrl+p or /", hint: "the menu" },
   { id: "keys", label: "?", hint: "this list" },
-  { id: "quit", label: "q", hint: "quit (your tools keep running)" },
+  { id: "quit", label: "q", hint: "quit (Conveno keeps running)" },
 ];

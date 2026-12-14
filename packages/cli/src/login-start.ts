@@ -144,6 +144,26 @@ export async function enableLoginStart(ctx: Ctx): Promise<LoginStartResult> {
   }
 }
 
+/**
+ * Does the service start at login? Read-only, never throws. Linux: the systemd user unit is there
+ * and enabled. macOS: the LaunchAgent file is there. Windows: the Run key has the entry.
+ */
+export async function loginStartEnabled(ctx: Ctx): Promise<boolean> {
+  if (skipped(ctx)) return false;
+  try {
+    if (ctx.platform === "win32") {
+      return (await ctx.exec("reg", ["query", RUN_KEY, "/v", RUN_NAME])).code === 0;
+    }
+    if (ctx.platform === "darwin") {
+      return (await readFile(plistPath(ctx), "utf8").catch(() => null)) !== null;
+    }
+    if ((await readFile(unitPath(ctx), "utf8").catch(() => null)) === null) return false;
+    return (await ctx.exec("systemctl", ["--user", "is-enabled", UNIT])).code === 0;
+  } catch {
+    return false;
+  }
+}
+
 /** Remove the login start. Used by `conveno uninstall`. */
 export async function disableLoginStart(ctx: Ctx): Promise<void> {
   if (skipped(ctx)) return;

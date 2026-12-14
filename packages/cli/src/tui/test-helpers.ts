@@ -31,7 +31,13 @@ export interface FakeClient extends ConvenoClient {
 
 /** A daemon client that answers from the lists it is given. */
 export function fakeClient(
-  data: { sessions?: Session[]; relay?: boolean; recent?: RecentMessage[] } = {},
+  data: {
+    sessions?: Session[];
+    relay?: boolean;
+    recent?: RecentMessage[];
+    daemonVersion?: string;
+    daemonStartedAt?: string;
+  } = {},
 ): FakeClient {
   const handlers = new Set<(e: EventPayload) => void>();
   const calls: Record<string, ReturnType<typeof vi.fn>> = {};
@@ -76,6 +82,8 @@ export function fakeClient(
       },
       calls,
       closed: false,
+      daemonVersion: data.daemonVersion,
+      daemonStartedAt: data.daemonStartedAt,
     } as Record<string, unknown>,
     {
       get(target, prop: string) {

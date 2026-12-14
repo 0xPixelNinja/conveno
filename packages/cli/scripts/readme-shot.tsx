@@ -105,6 +105,9 @@ async function draw(columns: number): Promise<string> {
             signIn: async () => undefined,
             signOut: async () => undefined,
             stopService: async () => undefined,
+            startService: async () => undefined,
+            restartService: async () => undefined,
+            loginStart: async () => true,
             removeSetup: async () => undefined,
           }}
           onSetup={() => undefined}

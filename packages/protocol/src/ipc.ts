@@ -65,6 +65,8 @@ const HelloResult = z.object({
    * in memory (the windows' wakes it ran, `wake.host`). Absent from older daemons.
    */
   instance: z.string().min(1).max(64).optional(),
+  /** When this daemon process started, as an ISO time. Absent from older daemons. */
+  startedAt: z.string().min(1).max(40).optional(),
   /** `HMAC-SHA256(token, "conveno/1 daemon " + nonce)`, hex. */
   proof: Sha256Hex,
   /** 32 random bytes, hex. The client signs this in `auth`. */

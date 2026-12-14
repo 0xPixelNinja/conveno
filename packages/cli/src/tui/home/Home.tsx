@@ -55,6 +55,7 @@ import { HELPER_SETTINGS, KEY_ITEMS, menuItems } from "./menu.js";
 import { WorkerModelsScreen } from "./models.js";
 import { NeedDialog } from "./need-dialog.js";
 import { PeekDialog } from "./peek-dialog.js";
+import { ServiceScreen } from "./service.js";
 import { ActivityList, DetailBody, FLASH_MS, type Flash, sessionColumns } from "./sessions.js";
 import { type HelperTool, StartHelperScreen } from "./start.js";
 import { UninstallScreen } from "./uninstall.js";
@@ -493,6 +494,12 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
         />,
         "Limits",
       );
+    else if (id === "service")
+      open(
+        <ServiceScreen store={store} deps={deps} onBack={goBack} />,
+        "Background service",
+        "medium",
+      );
     else if (id === "models") models();
     else if (id === "check") startCheck(back);
     else if (id === "helpers") openHelperSettings(back);
@@ -546,6 +553,7 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
     "activity",
     "computers",
     "account",
+    "service",
     "uninstall",
   ]);
   const fromMenu = (id: string): void => {
@@ -721,7 +729,9 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
     state.connection === "daemon-down"
       ? "reconnecting…"
       : state.connection === "stopped"
-        ? "stopped · run conveno setup to start it"
+        ? state.service?.heldStopped
+          ? "stopped · start it from the menu"
+          : "stopped · run conveno setup to start it"
         : state.connection === "connecting"
           ? "connecting…"
           : state.connection === "error"

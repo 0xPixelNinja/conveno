@@ -290,6 +290,8 @@ class Connection {
   daemonVersion?: string;
   /** Random per daemon process, from its `hello` answer. */
   daemonInstance?: string;
+  /** When the daemon process started (ISO time), from its `hello` answer. Absent from older daemons. */
+  daemonStartedAt?: string;
 
   constructor(
     private readonly socket: Socket,
@@ -445,7 +447,13 @@ async function handshake(
       nonce,
       // Tell the daemon when usage data is off here, whatever its own environment says.
       ...(usageMode(process.env) === "off" ? { usageOff: true } : {}),
-    })) as { proof: string; challenge: string; daemonVersion?: string; instance?: string };
+    })) as {
+      proof: string;
+      challenge: string;
+      daemonVersion?: string;
+      instance?: string;
+      startedAt?: string;
+    };
     if (!proofsMatch(hello.proof, daemonProof(token, nonce))) {
       throw new ClientError(
         `The process on ${socketPath} is not the Conveno daemon. Stop it, or remove the socket, and try again.`,
@@ -455,6 +463,7 @@ async function handshake(
     await typedCall(conn, "auth", { proof: clientProof(token, hello.challenge) });
     conn.daemonVersion = hello.daemonVersion;
     conn.daemonInstance = hello.instance;
+    conn.daemonStartedAt = hello.startedAt;
     return conn;
   } catch (e) {
     await conn.close();
@@ -816,6 +825,10 @@ export async function connect(opts: ConnectOptions): Promise<ConvenoClient> {
   };
   Object.defineProperty(client, "daemonVersion", {
     get: () => link.conn.daemonVersion,
+    enumerable: true,
+  });
+  Object.defineProperty(client, "daemonStartedAt", {
+    get: () => link.conn.daemonStartedAt,
     enumerable: true,
   });
   Object.defineProperty(client, "daemonInstance", {

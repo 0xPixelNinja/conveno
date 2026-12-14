@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { disableLoginStart, enableLoginStart } from "./login-start.js";
+import { disableLoginStart, enableLoginStart, loginStartEnabled } from "./login-start.js";
 import { type TestCtx, testCtx } from "./test-utils.js";
 
 const ctxs: TestCtx[] = [];
@@ -92,5 +92,29 @@ describe("start at login", () => {
     const w = await make("win32");
     await disableLoginStart(w.c);
     expect(w.calls[0]?.slice(0, 2)).toEqual(["reg", "delete"]);
+  });
+
+  it("reads whether it starts at login, without changing anything", async () => {
+    const l = await make("linux");
+    expect(await loginStartEnabled(l.c)).toBe(false);
+    await enableLoginStart(l.c);
+    l.calls.length = 0;
+    expect(await loginStartEnabled(l.c)).toBe(true);
+    expect(l.calls).toEqual([["systemctl", "--user", "is-enabled", "conveno.service"]]);
+    const off = await make("linux");
+    await enableLoginStart(off.c);
+    const disabled = { ...off.c, exec: async () => ({ code: 1, stdout: "" }) };
+    expect(await loginStartEnabled(disabled)).toBe(false);
+
+    const m = await make("darwin");
+    expect(await loginStartEnabled(m.c)).toBe(false);
+    await enableLoginStart(m.c);
+    expect(await loginStartEnabled(m.c)).toBe(true);
+
+    const w = await make("win32", () => 1);
+    expect(await loginStartEnabled(w.c)).toBe(false);
+    const w2 = await make("win32");
+    expect(await loginStartEnabled(w2.c)).toBe(true);
+    expect(w2.calls[0]?.slice(0, 2)).toEqual(["reg", "query"]);
   });
 });

@@ -165,6 +165,12 @@ export interface AppState {
   activity: ActivityEntry[];
   /** The latest message between two sessions. */
   lastMessage?: MessageEvent;
+  /**
+   * The background service, from the connection's handshake. Absent until connected. `startedAt` is
+   * absent from older daemons. `heldStopped`: the person stopped it here, so the app does not start
+   * it again by itself.
+   */
+  service?: { version?: string; startedAt?: string; heldStopped?: boolean };
   /** A newer Conveno on npm. `installed` once the update ran: the new one starts on the next open. */
   update?: { current: string; latest: string; installed?: boolean };
 }
@@ -210,11 +216,28 @@ export interface AppActions {
     access?: "read" | "edit" | "full";
     /** The tool's own model name. Default: what Helper models says, else the tool's own. */
     model?: string;
+    /** The tool's own effort name. Default: what Helper models says, else the tool's own. */
+    effort?: string;
   }): Promise<{ sessionId?: string; name?: string }>;
   /** Can a helper open in a terminal window on this computer (a terminal program is there). */
   canOpenWindow(): boolean;
   /** The folder a new helper works in, as shown (`~` for the home folder). */
   workFolder(): string;
+  /**
+   * Check a folder a person typed (`~` is the home folder, a relative path is from the folder the
+   * app opened in) and return its full path. Throws with a plain reason when it is not a folder.
+   */
+  resolveFolder(text: string): Promise<string>;
+  /**
+   * Let go of the background service before it is stopped from here: close the connection and
+   * do not start it again by itself. Pair with `resumeService` once it should run again.
+   */
+  pauseService(): Promise<void>;
+  /**
+   * Connect to the background service again, starting it if it is not running. Throws with a plain
+   * reason, and then it stays paused.
+   */
+  resumeService(): Promise<void>;
   /**
    * Stop a helper in the background (the daemon's `helper.stop`). Throws with a plain reason for
    * anything else (a window, another computer).

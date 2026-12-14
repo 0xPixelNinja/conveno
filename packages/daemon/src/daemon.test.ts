@@ -45,6 +45,7 @@ describe("handshake and auth", () => {
     const r = await hello(c, nonce);
     expect(r.result?.protocolVersion).toBe(PROTOCOL_VERSION);
     expect(r.result?.daemonVersion).toBe(DAEMON_VERSION);
+    expect(Number.isNaN(Date.parse(String(r.result?.startedAt)))).toBe(false);
     expect(r.result?.proof).toBe(daemonProof(h.token(), nonce));
     expect(r.result?.challenge ?? "").toMatch(/^[0-9a-f]{64}$/);
     const other = await hello(await h.client());

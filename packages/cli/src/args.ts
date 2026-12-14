@@ -268,7 +268,7 @@ export const COMMANDS: CommandSpec[] = [
   },
   {
     name: "daemon",
-    usage: "conveno daemon start|stop|status",
+    usage: "conveno daemon start|stop|restart|status",
     summary: "Manage the background daemon",
     flags: {},
     positionals: true,

@@ -44,7 +44,10 @@ function startErrorText(code: string | undefined, tool: string): string | undefi
 }
 
 export interface StartHelperProps {
-  actions: Pick<AppActions, "spawn" | "workFolder" | "getWorkerAccess" | "getWorkerModels">;
+  actions: Pick<
+    AppActions,
+    "spawn" | "workFolder" | "resolveFolder" | "getWorkerAccess" | "getWorkerModels"
+  >;
   /** The tools that are set up and can run in the background. */
   tools: HelperTool[];
   /** A terminal window can open on this computer: offer "Where". */
@@ -56,7 +59,17 @@ export interface StartHelperProps {
   onStarted(label: string, name?: string): void;
 }
 
-type Phase = "tool" | "task" | "options" | "where" | "access" | "model" | "working" | "failed";
+type Phase =
+  | "tool"
+  | "task"
+  | "options"
+  | "where"
+  | "access"
+  | "model"
+  | "effort"
+  | "folder"
+  | "working"
+  | "failed";
 type Where = "background" | "window";
 
 export function StartHelperScreen({
@@ -75,6 +88,11 @@ export function StartHelperScreen({
   const [task, setTask] = useState("");
   const [access, setAccess] = useState<WorkerAccess | undefined>();
   const [model, setModel] = useState("");
+  const [effort, setEffort] = useState("");
+  /** What was typed for the folder, and the full path it came to once checked. Empty: the default. */
+  const [folderText, setFolderText] = useState("");
+  const [folderPath, setFolderPath] = useState("");
+  const [folderDraft, setFolderDraft] = useState("");
   const [chosenWhere, setWhere] = useState<Where>("background");
   const [focus, setFocus] = useState(0);
   const [error, setError] = useState<string | undefined>();
@@ -101,11 +119,15 @@ export function StartHelperScreen({
   }, [actions]);
 
   const where: Where = windows ? chosenWhere : "background";
+  // OpenCode has no effort flag for a window.
+  const hasEffort = !(where === "window" && tool?.cli === "opencode");
   const optionIds = [
     "start",
     ...(windows ? ["where"] : []),
     ...(where === "window" ? [] : ["access"]),
     "model",
+    ...(hasEffort ? ["effort"] : []),
+    "folder",
   ];
   const optAt = (id: string): number => Math.max(0, optionIds.indexOf(id));
 
@@ -130,6 +152,8 @@ export function StartHelperScreen({
     else if (phase === "where") go("options", optAt("where"));
     else if (phase === "access") go("options", optAt("access"));
     else if (phase === "model") go("options", optAt("model"));
+    else if (phase === "effort") go("options", optAt("effort"));
+    else if (phase === "folder") go("options", optAt("folder"));
     else if (phase === "failed") go("options");
   };
   useKeys((_input, key) => {
@@ -139,6 +163,15 @@ export function StartHelperScreen({
   const defaultModel = tool
     ? (saved.models?.choices as Record<string, { model?: string }> | undefined)?.[tool.cli]?.model
     : undefined;
+  const defaultEffort = tool
+    ? (saved.models?.choices as Record<string, { effort?: string }> | undefined)?.[tool.cli]?.effort
+    : undefined;
+  const effortMenu = tool
+    ? ((saved.models?.menus as Record<string, { efforts?: { value: string; name: string }[] }>)?.[
+        tool.cli
+      ]?.efforts ?? [])
+    : [];
+  const folderShown = folderText.trim() || actions.workFolder();
   const accessLabel = ACCESS_TEXT[access ?? saved.access].label;
 
   const start = (): void => {
@@ -146,14 +179,16 @@ export function StartHelperScreen({
     const picked = tool;
     setPhase("working");
     const cleanModel = cleanModelName(model);
+    const cleanEffort = hasEffort ? cleanModelName(effort) : undefined;
     void actions
       .spawn({
         cli: picked.cli,
-        cwd: "",
+        cwd: folderPath,
         window: where === "window",
         prompt: task.trim(),
         ...(access && where === "background" ? { access } : {}),
         ...(cleanModel ? { model: cleanModel } : {}),
+        ...(cleanEffort ? { effort: cleanEffort } : {}),
       })
       .then(
         (res) => {
@@ -299,6 +334,110 @@ export function StartHelperScreen({
     );
   }
 
+  if (phase === "effort") {
+    if (effortMenu.length > 0) {
+      const rows: ListRow[] = [
+        { id: "", label: "My default", ...(defaultEffort ? { hint: defaultEffort } : {}) },
+        ...effortMenu.map((e) => ({ id: e.value, label: e.name })),
+      ];
+      const choose = (i: number): void => {
+        const row = rows[i];
+        if (!row) return;
+        setEffort(row.id);
+        go("options", optAt("effort"));
+      };
+      return (
+        <Box flexDirection="column" width={room.width}>
+          <Lede>How hard should it think?</Lede>
+          <Box marginTop={1}>
+            <PickList
+              rows={rows}
+              selected={focus}
+              width={room.width}
+              height={listH}
+              onSelect={setFocus}
+              onActivate={choose}
+            />
+          </Box>
+          <Keys
+            keys={[
+              { k: "↑↓", label: "move" },
+              { k: "enter", label: "choose", run: () => choose(focus) },
+              esc,
+            ]}
+            width={room.width}
+          />
+        </Box>
+      );
+    }
+    return (
+      <Box flexDirection="column" width={room.width}>
+        <Lede>How hard should it think?</Lede>
+        <Quiet>Type the tool's own name for it, or leave this empty to use the default.</Quiet>
+        <Box marginTop={1}>
+          <Text {...tint(k.c.entry)}>{k.ascii ? "> " : "› "}</Text>
+          <TextBox
+            value={effort}
+            onChange={setEffort}
+            onSubmit={() => go("options", optAt("effort"))}
+            focus
+            placeholder={defaultEffort ?? "the tool's own default"}
+          />
+        </Box>
+        <Keys keys={[{ k: "enter", label: "done" }, esc]} width={room.width} />
+      </Box>
+    );
+  }
+
+  if (phase === "folder") {
+    const submit = (v: string): void => {
+      if (v.trim() === "") {
+        setFolderText("");
+        setFolderPath("");
+        go("options", optAt("folder"));
+        return;
+      }
+      actions.resolveFolder(v).then(
+        (full) => {
+          if (!live.current) return;
+          setFolderText(v.trim());
+          setFolderPath(full);
+          go("options", optAt("folder"));
+        },
+        (e: unknown) => {
+          if (live.current) setError(reasonOf(e, "That is not a folder."));
+        },
+      );
+    };
+    return (
+      <Box flexDirection="column" width={room.width}>
+        <Lede>Which folder should it work in?</Lede>
+        <Quiet>
+          Type a folder, such as ~/code/api, or leave this empty for the one Conveno opened in.
+        </Quiet>
+        <Box marginTop={1}>
+          <Text {...tint(k.c.entry)}>{k.ascii ? "> " : "› "}</Text>
+          <TextBox
+            value={folderDraft}
+            onChange={(v) => {
+              setFolderDraft(v);
+              setError(undefined);
+            }}
+            onSubmit={submit}
+            focus
+            placeholder={actions.workFolder()}
+          />
+        </Box>
+        {error ? (
+          <Text wrap="wrap" {...tint(k.c.error)}>
+            {wrapWords(error, room.width)}
+          </Text>
+        ) : null}
+        <Keys keys={[{ k: "enter", label: "done" }, esc]} width={room.width} />
+      </Box>
+    );
+  }
+
   if (phase === "where") {
     const rows: ListRow[] = [
       { id: "background", label: "In the background", hint: "no window; it reports back to you" },
@@ -385,7 +524,11 @@ export function StartHelperScreen({
           }
         : id === "access"
           ? { id, label: "What it may do", note: accessLabel }
-          : { id, label: "Model", note: model.trim() || defaultModel || "default" },
+          : id === "effort"
+            ? { id, label: "Effort", note: effort.trim() || defaultEffort || "default" }
+            : id === "folder"
+              ? { id, label: "Folder", note: folderPath ? "your folder" : "default" }
+              : { id, label: "Model", note: model.trim() || defaultModel || "default" },
   );
   const choose = (i: number): void => {
     const id = rows[i]?.id;
@@ -393,11 +536,18 @@ export function StartHelperScreen({
     else if (id === "where") go("where", where === "window" ? 1 : 0);
     else if (id === "access") go("access", access ? WORKER_ACCESS.indexOf(access) + 1 : 0);
     else if (id === "model") go("model");
+    else if (id === "effort") {
+      const at = effortMenu.findIndex((e) => e.value === effort.trim());
+      go("effort", at >= 0 ? at + 1 : 0);
+    } else if (id === "folder") {
+      setFolderDraft(folderText);
+      go("folder");
+    }
   };
   return (
     <Box flexDirection="column" width={room.width}>
       <Lede>{`Start ${tool?.name ?? "a helper"}?`}</Lede>
-      <Quiet>{`Works in ${actions.workFolder()}`}</Quiet>
+      <Quiet>{`Works in ${folderShown}`}</Quiet>
       <Text wrap="truncate" {...k.quiet}>
         {cutCells(`Task: ${task.trim()}`, room.width, k.ascii)}
       </Text>

@@ -21,6 +21,9 @@ function fakeDeps(over: Partial<HomeDeps> = {}): HomeDeps {
     signIn: async () => undefined,
     signOut: async () => undefined,
     stopService: async () => undefined,
+    startService: async () => undefined,
+    restartService: async () => undefined,
+    loginStart: async () => true,
     removeSetup: async () => undefined,
     ...over,
   };
@@ -774,6 +777,7 @@ describe("home: the menu", () => {
       ["your tools", "╭─ Your tools"],
       ["other computers", "╭─ Other computers"],
       ["account", "╭─ Account"],
+      ["background service", "╭─ Background service"],
       ["uninstall", "╭─ Uninstall Conveno"],
     ]) {
       await m.press("/", () => expect(m.frame()).toContain("What would you like"));
@@ -880,6 +884,29 @@ function menuRows(m: { lines(): string[] }): string[] {
   const end = lines.findIndex((l, i) => i > top && l.includes("esc close"));
   return lines.slice(top + 2, end - 1).map((l) => l.replace(/^[^│]*│\s?|\s*│.*$/g, "").trim());
 }
+describe("home: the quit hint", () => {
+  it("says Conveno keeps running in the key list", async () => {
+    const m = mount({ columns: 100, rows: 40, state: team(2) });
+    await flush();
+    await m.press("?", () => expect(m.frame()).toContain("All the keys"));
+    expect(m.frame()).toContain("quit (Conveno keeps running)");
+    expect(m.frame()).not.toContain("your tools keep running");
+  });
+
+  it("fits the key list at small sizes", async () => {
+    for (const [columns, rows] of [
+      [60, 20],
+      [40, 15],
+    ] as const) {
+      const m = mount({ columns, rows, state: team(2) });
+      await flush();
+      await m.press("?", () => expect(m.frame()).toContain("All the keys"));
+      for (const l of m.lines()) expect(cellWidth(l)).toBeLessThanOrEqual(columns);
+      m.r.unmount();
+    }
+  });
+});
+
 describe("home: the menu groups", () => {
   const empty = ["Start a helper", "Show all the activity", "Your tools", "Helper settings"];
   it("leaves out This session on empty home", async () => {

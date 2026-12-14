@@ -13,7 +13,8 @@ import {
 } from "@conveno/core";
 import { openInBrowser } from "../../account.js";
 import type { Ctx } from "../../ctx.js";
-import { stopDaemonIfRunning } from "../../daemon.js";
+import { runDaemon, stopDaemonIfRunning } from "../../daemon.js";
+import { loginStartEnabled } from "../../login-start.js";
 import { runUninstall } from "../../uninstall.js";
 
 export interface SignInCode {
@@ -34,6 +35,12 @@ export interface HomeDeps {
   signOut(): Promise<void>;
   /** Stop Conveno's background part. */
   stopService(): Promise<void>;
+  /** Start it (and turn on starting at login), as `conveno daemon start` does. */
+  startService(): Promise<void>;
+  /** Stop it and start it again, as `conveno daemon restart` does. */
+  restartService(): Promise<void>;
+  /** Does it start by itself when you log in? Never throws. */
+  loginStart(): Promise<boolean>;
   /** Take Conveno out of every AI tool, from the backups. */
   removeSetup(): Promise<void>;
 }
@@ -72,6 +79,19 @@ export function createHomeDeps(ctx: Ctx): HomeDeps {
       const code = await stopDaemonIfRunning(silent(ctx).ctx);
       if (code !== 0) throw new Error("Conveno wouldn't stop. Close your AI tools and try again.");
     },
+    async startService() {
+      const quiet = silent(ctx);
+      if ((await runDaemon(quiet.ctx, ["start"])) !== 0) {
+        throw new Error(failureText(quiet.text(), "Conveno wouldn't start. Try again."));
+      }
+    },
+    async restartService() {
+      const quiet = silent(ctx);
+      if ((await runDaemon(quiet.ctx, ["restart"])) !== 0) {
+        throw new Error(failureText(quiet.text(), "Conveno wouldn't restart. Try again."));
+      }
+    },
+    loginStart: () => loginStartEnabled(ctx),
     async removeSetup() {
       const quiet = silent(ctx);
       const code = await runUninstall(quiet.ctx, ["--yes"]);
@@ -87,6 +107,18 @@ export function createHomeDeps(ctx: Ctx): HomeDeps {
       }
     },
   };
+}
+
+/** What a failed command said went wrong, and why if it said: its first two lines. */
+function failureText(printed: string, fallback: string): string {
+  const lines = strip(printed)
+    .split("\n")
+    .map((l) => l.trim())
+    .filter((l) => l !== "" && !l.startsWith("fix ") && !l.startsWith("exit "));
+  const what = lines[0]?.replace(/^[^\w]+/, "");
+  const why = lines[1];
+  const text = [what, why].filter(Boolean).join(" ");
+  return text === "" ? fallback : text;
 }
 
 /** The same context with nothing printed: the app draws its own words. */

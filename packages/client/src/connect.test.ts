@@ -74,6 +74,8 @@ describe("connect", () => {
     const s = await setup();
     const c = await client(s);
     expect(c.daemonVersion).toBe("0.0.0");
+    // The stand-in daemon is an older one that does not say when it started.
+    expect(c.daemonStartedAt).toBeUndefined();
   });
 
   it("refuses a daemon that cannot prove it knows the token", async () => {

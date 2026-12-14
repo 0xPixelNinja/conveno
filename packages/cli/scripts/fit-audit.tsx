@@ -155,6 +155,9 @@ function deps(over: Partial<HomeDeps> = {}): HomeDeps {
     signIn: async () => undefined,
     signOut: async () => undefined,
     stopService: async () => undefined,
+    startService: async () => undefined,
+    restartService: async () => undefined,
+    loginStart: async () => true,
     removeSetup: async () => undefined,
     ...over,
   };
@@ -658,6 +661,68 @@ const cases: Case[] = [
     },
     keys: ["n", "\r", ..."check the tests", "\r", "\r", "WAIT"],
     must: [`${WINPATH}\\codex.cmd`],
+  },
+  {
+    id: "start-effort",
+    state: helperTeam(),
+    keys: ["n", "\r", ..."check the tests", "\r", DOWN, DOWN, DOWN, "\r"],
+  },
+  {
+    id: "start-folder",
+    state: helperTeam(),
+    actions: { workFolder: () => WINPROJ },
+    keys: ["n", "\r", ..."check the tests", "\r", DOWN, DOWN, DOWN, DOWN, "\r"],
+    must: [WINPROJ],
+  },
+  {
+    id: "start-folder-error",
+    state: helperTeam(),
+    actions: {
+      resolveFolder: async () => {
+        throw new Error(`There is no folder called ${WINPROJ}\\nope.`);
+      },
+    },
+    keys: [
+      "n",
+      "\r",
+      ..."check the tests",
+      "\r",
+      DOWN,
+      DOWN,
+      DOWN,
+      DOWN,
+      "\r",
+      ..."nope",
+      "\r",
+      "WAIT",
+    ],
+  },
+  {
+    id: "service-running",
+    state: { ...team(5), service: { version: "0.2.1", startedAt: "2026-11-27T09:12:00.000Z" } },
+    now: Date.parse("2026-11-29T15:30:00.000Z"),
+    keys: menu("background service"),
+  },
+  {
+    id: "service-confirm",
+    state: { ...team(5), service: { version: "0.2.1" } },
+    keys: [...menu("background service"), "s"],
+  },
+  {
+    id: "service-stopped",
+    state: { ...team(5), connection: "stopped", service: { heldStopped: true } },
+    keys: menu("background service"),
+  },
+  {
+    id: "service-failed",
+    state: { ...team(5), service: { version: "0.2.1" } },
+    deps: deps({
+      stopService: async () => {
+        throw new Error(`Conveno wouldn't stop. Close your AI tools and try again. ${WINPATH}`);
+      },
+    }),
+    keys: [...menu("background service"), "s", "y", "WAIT"],
+    must: [WINPATH],
   },
   {
     id: "check",

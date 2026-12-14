@@ -4,6 +4,8 @@
  * devices). When the daemon goes away it says so and reconnects with a growing wait.
  */
 
+import { stat } from "node:fs/promises";
+import { join, resolve } from "node:path";
 import { probeModelMenu } from "@conveno/acp";
 import {
   AccountError,
@@ -106,6 +108,8 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
   let offEvent: (() => void) | undefined;
   let closed = false;
   let reconnecting = false;
+  /** The person stopped the service from the app: nothing connects again until they start it. */
+  let held = false;
   let link: LinkRun | undefined;
   const timers = new Set<ReturnType<typeof setInterval>>();
   const tracker = createActivityTracker();
@@ -116,6 +120,11 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
   };
 
   const live = (): ConvenoClient => {
+    if (held) {
+      throw new Error(
+        "Conveno's background service is stopped. Start it from Background service in the menu.",
+      );
+    }
     if (state.connection === "stopped") {
       throw new Error(
         "Conveno's background service is stopped. Run conveno setup to start it again.",
@@ -232,13 +241,19 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
     await c["events.subscribe"]({});
     await load(c);
     await pollRelay(c);
-    set({ connection: "ready" });
+    set({
+      connection: "ready",
+      service: {
+        ...(typeof c.daemonVersion === "string" ? { version: c.daemonVersion } : {}),
+        ...(typeof c.daemonStartedAt === "string" ? { startedAt: c.daemonStartedAt } : {}),
+      },
+    });
   }
 
   /* ---------- connection ---------- */
 
   async function reconnect(): Promise<void> {
-    if (reconnecting || closed) return;
+    if (reconnecting || closed || held) return;
     reconnecting = true;
     if (state.connection !== "daemon-down" && state.connection !== "stopped") {
       set({
@@ -255,9 +270,14 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
       await new Promise((r) =>
         setTimeout(r, backoff[Math.min(attempt, backoff.length - 1)] ?? 1000),
       );
-      if (closed) break;
+      if (closed || held) break;
       try {
-        await attach(await open());
+        const c = await open();
+        if (held) {
+          await c.close().catch(() => undefined);
+          break;
+        }
+        await attach(c);
         const { connectionDetail: _gone, ...rest } = state;
         state = rest;
         set({});
@@ -316,6 +336,7 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
           window: p.window,
           access: p.access,
           model: p.model,
+          effort: p.effort,
           confineToHome: false,
         });
         return { sessionId: res.id, name: res.name };
@@ -337,6 +358,51 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
         which: (name) => findOnPath(name, ctx.env, ctx.platform),
       }).ok,
     workFolder: () => tilde(ctx.cwd, ctx.home),
+    async resolveFolder(text) {
+      const typed = text.trim();
+      if (typed === "") throw new Error("Type a folder.");
+      const expanded =
+        typed === "~"
+          ? ctx.home
+          : typed.startsWith("~/") || typed.startsWith("~\\")
+            ? join(ctx.home, typed.slice(2))
+            : typed;
+      const full = resolve(ctx.cwd, expanded);
+      const info = await stat(full).catch(() => undefined);
+      if (!info) throw new Error(`There is no folder called ${typed}.`);
+      if (!info.isDirectory()) throw new Error(`${typed} is a file, not a folder.`);
+      return full;
+    },
+    async pauseService() {
+      held = true;
+      const old = client;
+      client = undefined;
+      offEvent?.();
+      offEvent = undefined;
+      set({
+        connection: "stopped",
+        service: { ...state.service, heldStopped: true },
+      });
+      await old?.close().catch(() => undefined);
+    },
+    async resumeService() {
+      let c: ConvenoClient | undefined;
+      try {
+        c = await open();
+        await attach(c);
+      } catch (e) {
+        offEvent?.();
+        offEvent = undefined;
+        client = undefined;
+        await c?.close().catch(() => undefined);
+        set({ connection: "stopped", connectionDetail: reason(e) });
+        throw new Error(reason(e));
+      }
+      held = false;
+      const { connectionDetail: _gone, ...rest } = state;
+      state = rest;
+      set({});
+    },
     async stop(sessionId) {
       const s = state.sessions.find((x) => x.id === sessionId);
       if (!s) throw new Error("That one is gone already.");
