@@ -12,7 +12,7 @@ import { refuseOldMail } from "./delivery.js";
 import { forgetTarget, forgetWatcher } from "./done.js";
 import { emitSession } from "./events.js";
 import { stopOrphanedHelpers } from "./helpers.js";
-import { forgetNeeds } from "./needs.js";
+import { expireNeeds, forgetNeeds } from "./needs.js";
 import { syncObserved } from "./observe.js";
 import { ALIAS_MS, depart, markAway, samePath } from "./sessions.js";
 import { replayTurnSpool } from "./turn-spool.js";
@@ -175,6 +175,7 @@ export function sweep(daemon: Daemon, sweepMs = DEFAULT_SWEEP_MS): void {
   retryDaemonWakes(daemon, nowMs);
   replayTurnSpool(daemon);
   syncObserved(daemon);
+  expireNeeds(daemon);
   touchWindows(daemon);
   let online = 0;
   const rows = daemon.store.allSessions();

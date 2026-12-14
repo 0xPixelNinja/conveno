@@ -1002,6 +1002,8 @@ async function permissionRequest(
         sessionId,
         id: need.id,
         timeoutMs: Math.min(left, NEED_WAIT_MAX_MS),
+        // A killed hook (no signal on Windows) must not leave its need behind.
+        endsWithConn: true,
       });
       if (r.outcome === "cleared") return EMPTY;
       if (r.outcome === "answered" && r.answer) {

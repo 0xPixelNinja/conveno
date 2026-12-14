@@ -226,6 +226,7 @@ export class Daemon {
       resolve: (r: IpcResult<"needs.wait">) => void;
       timer: NodeJS.Timeout;
       peek: boolean;
+      conn?: Conn;
     }>
   >();
   /** Sessions whose window can show a question box for another session's need. In memory only. */

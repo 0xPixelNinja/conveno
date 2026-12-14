@@ -256,7 +256,7 @@ function dispatch(daemon: Daemon, conn: Conn, req: ParsedIpcRequest): unknown | 
     case "needs.answer":
       return needsAnswer(daemon, conn, req.params);
     case "needs.wait":
-      return needsWait(daemon, req.params);
+      return needsWait(daemon, conn, req.params);
     case "needs.present":
       return needsPresent(daemon, conn, req.params);
     case "needs.release":

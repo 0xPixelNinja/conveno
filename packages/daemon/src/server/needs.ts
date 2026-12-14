@@ -388,7 +388,11 @@ function checkAnswer(need: NeedsYou, a: NeedAnswer): void {
 }
 
 /** An adapter waits for the person's answer to one of its needs. */
-export function needsWait(daemon: Daemon, p: IpcParams<"needs.wait">): Promise<WaitResult> {
+export function needsWait(
+  daemon: Daemon,
+  conn: Conn,
+  p: IpcParams<"needs.wait">,
+): Promise<WaitResult> {
   requireSession(daemon, p.sessionId);
   pruneAnswers(daemon);
   const key = keyOf(p.sessionId, p.id);
@@ -404,6 +408,7 @@ export function needsWait(daemon: Daemon, p: IpcParams<"needs.wait">): Promise<W
     const set = daemon.needWaiters.get(key) ?? new Set();
     const w = {
       peek: p.peek === true,
+      ...(p.endsWithConn === true ? { conn } : {}),
       resolve,
       timer: setTimeout(() => {
         set.delete(w);
@@ -428,6 +433,42 @@ function endPresentations(daemon: Daemon, helper: string, id: string): void {
 export function releaseConn(daemon: Daemon, conn: Conn): void {
   for (const [k, pres] of daemon.presentations)
     if (pres.conn === conn) daemon.presentations.delete(k);
+  // A waiter that ends with its connection: the hook behind it died, so its need is stale.
+  for (const [key, set] of [...daemon.needWaiters]) {
+    let dropped = false;
+    for (const w of [...set]) {
+      if (w.conn !== conn) continue;
+      clearTimeout(w.timer);
+      set.delete(w);
+      dropped = true;
+    }
+    if (!dropped) continue;
+    if (set.size > 0) continue;
+    daemon.needWaiters.delete(key);
+    const at = key.indexOf("/");
+    endNeed(daemon, key.slice(0, at), key.slice(at + 1), "cancelled");
+  }
+}
+
+/** Drop one need and what hangs on it, as `needs.clear` does. True when a need went. */
+function endNeed(daemon: Daemon, sessionId: string, id: string, reason: NeedClearReason): boolean {
+  const cleared = dropNeeds(daemon, sessionId, id, reason);
+  daemon.needAnswers.delete(keyOf(sessionId, id));
+  settleAsksWithoutNeed(daemon, sessionId, id);
+  if (cleared > 0) emitSession(daemon, sessionId, "updated");
+  return cleared > 0;
+}
+
+/** Drop every need whose time ran out while the daemon runs (a dead hook never cleared it). */
+export function expireNeeds(daemon: Daemon): void {
+  const nowMs = daemon.now().getTime();
+  for (const [sessionId, list] of [...daemon.needs]) {
+    for (const n of list) {
+      if (n.expiresAt !== undefined && Date.parse(n.expiresAt) <= nowMs) {
+        endNeed(daemon, sessionId, n.id, "expired");
+      }
+    }
+  }
 }
 
 /** The MCP server says whether its window can show question boxes (register and heartbeat). */

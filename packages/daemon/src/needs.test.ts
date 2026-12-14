@@ -332,4 +332,88 @@ describe("an adapter that sets a need again", () => {
       outcome: "timeout",
     });
   });
+
+  describe("stale needs", () => {
+    const iso = (ms: number) => new Date(ms).toISOString();
+
+    it("the sweep drops an expired need and tells the session; a live one stays", async () => {
+      const w = await worker();
+      await adapter.call("events.subscribe", { sessionId: w.id });
+      const old = await adapter.call("needs.set", {
+        sessionId: w.id,
+        need: { ...permission, id: "old", expiresAt: iso(h.clock.ms + 60_000) },
+      });
+      await adapter.call("needs.set", {
+        sessionId: w.id,
+        need: { ...permission, id: "fresh", expiresAt: iso(h.clock.ms + 600_000) },
+      });
+      adapter.events.length = 0;
+      h.clock.ms += 120_000;
+      h.daemon.sweep();
+      expect((await sessionOf(w.id))?.needsYou?.map((n) => n.id)).toEqual(["fresh"]);
+      expect(old.need.id).toBe("old");
+      await expect.poll(() => adapter.events.some((e) => e.event === "session.updated")).toBe(true);
+    });
+
+    it("a wait with endsWithConn drops its need when the connection closes", async () => {
+      const w = await worker();
+      await adapter.call("needs.set", { sessionId: w.id, need: { ...permission, id: "n1" } });
+      const hook = await h.authed("adapter");
+      void hook
+        .call("needs.wait", { sessionId: w.id, id: "n1", timeoutMs: 60_000, endsWithConn: true })
+        .catch(() => undefined);
+      await new Promise((r) => setTimeout(r, 50));
+      hook.close();
+      await expect.poll(async () => (await sessionOf(w.id))?.needsYou).toBeUndefined();
+    });
+
+    it("a wait without the flag keeps its need when the connection closes", async () => {
+      const w = await worker();
+      await adapter.call("needs.set", { sessionId: w.id, need: { ...permission, id: "n1" } });
+      const hook = await h.authed("adapter");
+      void hook
+        .call("needs.wait", { sessionId: w.id, id: "n1", timeoutMs: 60_000 })
+        .catch(() => undefined);
+      await new Promise((r) => setTimeout(r, 50));
+      hook.close();
+      await new Promise((r) => setTimeout(r, 100));
+      expect((await sessionOf(w.id))?.needsYou?.map((n) => n.id)).toEqual(["n1"]);
+    });
+
+    it("a close after the wait ended (timeout, answer) drops nothing", async () => {
+      const w = await worker();
+      await adapter.call("needs.set", { sessionId: w.id, need: { ...permission, id: "n1" } });
+      const hook = await h.authed("adapter");
+      expect(
+        await hook.call("needs.wait", {
+          sessionId: w.id,
+          id: "n1",
+          timeoutMs: 1,
+          endsWithConn: true,
+        }),
+      ).toEqual({ outcome: "timeout" });
+      hook.close();
+      await new Promise((r) => setTimeout(r, 100));
+      expect((await sessionOf(w.id))?.needsYou?.map((n) => n.id)).toEqual(["n1"]);
+
+      const hook2 = await h.authed("adapter");
+      const waiting = hook2.call("needs.wait", {
+        sessionId: w.id,
+        id: "n1",
+        timeoutMs: 60_000,
+        endsWithConn: true,
+      });
+      await tui.call("needs.answer", {
+        sessionId: w.id,
+        id: "n1",
+        answer: { optionId: "ok" },
+        via: "tui",
+      });
+      expect(await waiting).toMatchObject({ outcome: "answered" });
+      await adapter.call("needs.set", { sessionId: w.id, need: { ...permission, id: "n1" } });
+      hook2.close();
+      await new Promise((r) => setTimeout(r, 100));
+      expect((await sessionOf(w.id))?.needsYou?.map((n) => n.id)).toEqual(["n1"]);
+    });
+  });
 });
