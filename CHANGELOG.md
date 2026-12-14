@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.8-rc.3 (2026-12-14)
+
+### Fixed
+
+- A Claude Code helper that was stopped while it waited for permission no longer leaves its session on "needs you".
+- A "needs you" that ran out of time goes away while Conveno runs, not only after it restarts.
+
 ## 0.2.8-rc.2 (2026-12-14)
 
 ### Fixed
