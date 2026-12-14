@@ -67,6 +67,7 @@ export async function ownSession(ctx: HookContext): Promise<Session | null> {
         ...(ctx.cwd === undefined ? {} : { cwd: ctx.cwd }),
         turnStart: ctx.turnStart === true,
         ...(ctx.holderOnly === true ? { holderOnly: true } : {}),
+        ...(ctx.workspace === undefined ? {} : { workspace: ctx.workspace }),
       };
       let r: { session: Session | null; needsHost?: boolean | undefined } | undefined;
       if (ctx.hostPid === undefined && ctx.ppid !== undefined) {

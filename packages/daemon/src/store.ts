@@ -43,7 +43,7 @@ export interface SessionRow {
   /** The CLI's own id for the session (`Session.nativeId`). */
   nativeId?: string;
   /** A desktop app of the CLI (`Session.variant`). */
-  variant?: "app";
+  variant?: "app" | "serve";
   /** Missed its heartbeats since then (`Session.awaySince`). */
   awaySince?: string;
   /** Ended for good (a Codex SessionEnd, an ACP host that exited): never adopted or revived. */
@@ -313,7 +313,7 @@ function toSessionRow(r: Row): SessionRow {
   if (spawnedBy !== undefined) row.spawnedBy = spawnedBy as SessionId;
   const nativeId = str(r.native_id);
   if (nativeId !== undefined) row.nativeId = nativeId;
-  if (r.variant === "app") row.variant = "app";
+  if (r.variant === "app" || r.variant === "serve") row.variant = r.variant;
   const away = str(r.away_since);
   if (away !== undefined) row.awaySince = away;
   const retired = str(r.retired_at);
@@ -508,7 +508,7 @@ export class Store {
       cwd?: string;
       /** The repo moves with the folder: a new root, or `null` for none. Its remote hash is cleared. */
       repoRoot?: string | null;
-      variant?: "app";
+      variant?: "app" | "serve";
       /** `null` clears these. */
       awaySince?: string | null;
       spawnedBy?: string;

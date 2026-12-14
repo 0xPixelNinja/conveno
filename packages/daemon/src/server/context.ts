@@ -159,6 +159,14 @@ export class Daemon {
   readonly windowSeen = new StoredSet(() => this.saveWindowState());
   /** Windows being given a session right now, so one is made once. */
   readonly adopting = new Set<string>();
+  /** Chats of agy's serve host being given a session right now, by host pid and conversation. */
+  readonly chatsMaking = new Map<string, Promise<unknown>>();
+  /**
+   * What wakes the chats of one `agy remote-control serve` process, by its pid: the program and
+   * variables a relay handed over (language server address and CSRF token, good for the whole
+   * process). In memory only, never logged.
+   */
+  readonly serveRoutes = new Map<number, { exe: string; env: Record<string, string> }>();
   /** Per-CLI hosts of a window's own wake (`wake.host`, Antigravity). Set once at start. */
   wakeHosts: Partial<Record<CliKind, DaemonWakeHost>> = {};
   /** Random per daemon process, in the `hello` answer: a new value means a restart. */

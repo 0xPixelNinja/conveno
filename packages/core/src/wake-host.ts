@@ -18,6 +18,11 @@ export interface HostedWakeRequest {
    * over for `hostPid`. A secret like `env`.
    */
   token?: string;
+  /**
+   * `hostPid` is an `agy remote-control serve` process that holds many chats: this wake is for one
+   * of them and never follows the window to another conversation.
+   */
+  serve?: true;
 }
 
 /** How a hosted wake reaches the daemon it runs in. */

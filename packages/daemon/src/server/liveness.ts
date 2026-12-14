@@ -14,6 +14,7 @@ import { emitSession } from "./events.js";
 import { stopOrphanedHelpers } from "./helpers.js";
 import { expireNeeds, forgetNeeds } from "./needs.js";
 import { syncObserved } from "./observe.js";
+import { isChatRow } from "./serve.js";
 import { ALIAS_MS, depart, markAway, samePath } from "./sessions.js";
 import { replayTurnSpool } from "./turn-spool.js";
 import { retryDaemonWakes } from "./wake.js";
@@ -176,6 +177,10 @@ export function sweep(daemon: Daemon, sweepMs = DEFAULT_SWEEP_MS): void {
   replayTurnSpool(daemon);
   syncObserved(daemon);
   expireNeeds(daemon);
+  // A serve host that exited: its address and token are of no use, and its pid may come back.
+  for (const pid of [...daemon.serveRoutes.keys()]) {
+    if (!daemon.isAlive(pid)) daemon.serveRoutes.delete(pid);
+  }
   touchWindows(daemon);
   let online = 0;
   const rows = daemon.store.allSessions();
@@ -204,8 +209,11 @@ export function sweep(daemon: Daemon, sweepMs = DEFAULT_SWEEP_MS): void {
       continue;
     }
     const ownsMcp = pidsOf(daemon, row) > 0;
+    // A chat of agy's serve host has no MCP process of its own: it lives while the host does.
     const lastSeenMs =
-      win !== undefined && !ownsMcp ? nowMs : Math.max(Date.parse(row.lastSeenAt), graceFrom);
+      (win !== undefined && !ownsMcp) || (isChatRow(row) && !ownsMcp)
+        ? nowMs
+        : Math.max(Date.parse(row.lastSeenAt), graceFrom);
     const verdict = evaluateLiveness({ lastSeenMs, hostPid: row.hostPid }, nowMs, daemon.isAlive);
     if (!verdict.alive && verdict.reason === "host_dead") {
       depart(daemon, row.id, "offline");

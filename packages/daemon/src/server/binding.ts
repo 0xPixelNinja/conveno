@@ -140,13 +140,27 @@ export async function setCwd(daemon: Daemon, p: IpcParams<"session.setCwd">) {
   const row = requireOnline(daemon, p.sessionId);
   const app = row.variant === "app" || p.variant === "app";
   if (!app) return { session: view(daemon, row) };
+  return { session: await moveToFolder(daemon, row, p.cwd, "app") };
+}
+
+/**
+ * Move a session to `cwd`: its repo and, when the name is the automatic one, its name follow.
+ * `variant` is set on the row when it has none yet (an app session learns it from its hook).
+ */
+export async function moveToFolder(
+  daemon: Daemon,
+  row: SessionRow,
+  cwd: string,
+  variant?: "app",
+): Promise<Session> {
+  const p = { cwd };
   const found = samePath(row.cwd, p.cwd, daemon.platform)
     ? undefined
     : await detectRepo(p.cwd, { exists: (path) => existsSync(path) });
   // The row may have changed while the repo was looked up.
-  const cur = requireOnline(daemon, p.sessionId);
+  const cur = requireOnline(daemon, row.id);
   const fields: Parameters<Store["updateSession"]>[1] = {};
-  if (cur.variant !== "app") fields.variant = "app";
+  if (variant !== undefined && cur.variant !== variant) fields.variant = variant;
   if (found && !samePath(cur.cwd, p.cwd, daemon.platform)) {
     const oldBase = baseName(cur.repoRoot ?? cur.cwd);
     const prefix = generateSessionName(cur.cli, oldBase, []).replace(/1$/, "");
@@ -165,7 +179,7 @@ export async function setCwd(daemon: Daemon, p: IpcParams<"session.setCwd">) {
     daemon.store.updateSession(cur.id, fields);
     emitSession(daemon, cur.id, "updated");
   }
-  return { session: view(daemon, requireSession(daemon, cur.id)) };
+  return view(daemon, requireSession(daemon, cur.id));
 }
 
 /**

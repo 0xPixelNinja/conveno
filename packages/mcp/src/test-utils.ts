@@ -158,7 +158,36 @@ export class FakeDaemon {
       ),
       "session.bind": rec(
         "session.bind",
-        (p: { cli: string; nativeId: string; sessionId?: SessionId; turnStart?: boolean }) => {
+        (p: {
+          cli: string;
+          nativeId: string;
+          sessionId?: SessionId;
+          hostPid?: number;
+          turnStart?: boolean;
+        }) => {
+          // A serve host: the chat has a session of its own, made on first sight.
+          const host =
+            p.sessionId === undefined && p.hostPid !== undefined
+              ? this.all().find(
+                  (s) =>
+                    s.variant === "serve" && s.hostPid === p.hostPid && s.nativeId === undefined,
+                )
+              : undefined;
+          if (host) {
+            const known = this.all().find(
+              (s) => s.variant === "serve" && s.hostPid === p.hostPid && s.nativeId === p.nativeId,
+            );
+            if (known) return { session: known };
+            const chat: Session = {
+              ...host,
+              id: newSessionId(),
+              name: generateSessionName(host.cli, "chat", this.all()),
+              nativeId: p.nativeId,
+            };
+            this.sessions.set(chat.id, chat);
+            this.mailboxes.set(chat.id, []);
+            return { session: chat };
+          }
           const online = this.all().filter((s) => s.cli === p.cli && s.status !== "offline");
           const holder = online.find((s) => s.nativeId === p.nativeId);
           const caller = p.sessionId ? this.need(p.sessionId) : undefined;

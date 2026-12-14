@@ -62,6 +62,8 @@ export interface RelayWindow {
   env: Readonly<Record<string, string>>;
   /** The agy process: the relay ends when it exits. */
   agyPid?: number;
+  /** The agy process is a serve host with many chats: this relay stays on its own chat. */
+  serve?: boolean;
 }
 
 export interface ServeDeps {
@@ -392,7 +394,8 @@ export async function serveRelay(w: RelayWindow, deps: ServeDeps): Promise<Relay
   let conversationId = w.conversationId;
   const agyPid =
     w.agyPid !== undefined && Number.isInteger(w.agyPid) && w.agyPid > 0 ? w.agyPid : undefined;
-  const follows = agyPid !== undefined && w.env.ANTIGRAVITY_CONVERSATION_ID === undefined;
+  const follows =
+    w.serve !== true && agyPid !== undefined && w.env.ANTIGRAVITY_CONVERSATION_ID === undefined;
   const io: AgentApiIo = {
     platform: deps.platform,
     env: agentApiEnv(w),
@@ -575,6 +578,7 @@ export const agyRelayHost: DaemonWakeHost = {
           ? { appDataDir: req.env.ANTIGRAVITY_APP_DATA_DIR }
           : {}),
         ...(req.hostPid ? { agyPid: req.hostPid } : {}),
+        ...(req.serve ? { serve: true } : {}),
       },
       {
         platform: process.platform,

@@ -137,6 +137,12 @@ export interface HookContext {
    */
   holderOnly?: boolean;
   /**
+   * The folder the conversation `nativeId` works in, when the hook input names one. Passed to
+   * `session.bind`, where only a host that serves many conversations (agy's `remote-control
+   * serve`) uses it, to start or move that conversation's session.
+   */
+  workspace?: string;
+  /**
    * The process id of the window the hook speaks for (OpenCode's terminal app). With it the hook
    * finds the window's own session (`session.window`) instead of going by the host pid and folder,
    * so two windows in one folder stay apart. Unset elsewhere.
