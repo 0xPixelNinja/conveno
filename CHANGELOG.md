@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.8-rc.4 (2026-12-14)
+
+### Changed
+
+- Antigravity remote control (`agy remote-control serve`): each chat is now its own session, in its own project folder, and can be messaged and woken on its own. Before, all chats showed as one session.
+
 ## 0.2.8-rc.3 (2026-12-14)
 
 ### Fixed
