@@ -33,6 +33,8 @@ export interface Ctx {
   /** The fetch doctor uses for the version rules. Default: the global fetch. For tests. */
   compatFetch?: typeof fetch;
   exec: AdapterEnv["exec"];
+  /** The user id launchd needs for `kickstart`. Default: `process.getuid()`. For tests. */
+  uid?: number;
   theme: Theme;
   /** Standard output: results. */
   out(text: string): void;

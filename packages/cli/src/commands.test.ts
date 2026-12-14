@@ -601,6 +601,7 @@ describe("daemon", () => {
   it("start connects with autoStart and the resolved daemon entry", async () => {
     const seen: unknown[] = [];
     const c = await make({
+      env: { CONVENO_NO_LOGIN_START: "1" },
       daemonEntry: "/opt/conveno/daemon/bin.js",
       connect: (async (o: unknown) => {
         seen.push(o);

@@ -46,7 +46,8 @@ async function setup(o: {
   lines?: string[];
   win?: boolean;
 }) {
-  const c = await testCtx({ interactive: false });
+  // No login service here: the update tests drive the CLI's own start.
+  const c = await testCtx({ interactive: false, env: { CONVENO_NO_LOGIN_START: "1" } });
   ctxs.push(c);
   const pkg = join(c.root, "lib", "node_modules", "@conveno", "cli");
   const fetchLatest = vi.fn(async () =>

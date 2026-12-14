@@ -3,7 +3,7 @@ import { dataPaths } from "@conveno/core";
 import { type Ctx, connectOpts } from "./ctx.js";
 import { daemonProblem } from "./daemonError.js";
 import { closest, cmd, fail, plainError, warnBlock } from "./fmt.js";
-import { enableLoginStart } from "./login-start.js";
+import { enableLoginStart, startViaServiceManager } from "./login-start.js";
 import { VERSION } from "./version.js";
 
 async function lockPid(ctx: Ctx): Promise<number | null> {
@@ -215,16 +215,19 @@ const SUBCOMMANDS = ["start", "stop", "restart", "status"];
 
 /**
  * `conveno daemon start`, also the second half of `restart`. Turns on the login start, then
- * connects with auto-start. `done` is the line printed when it is running.
+ * starts it through the login service (systemd, launchd) when there is one, else connects with
+ * auto-start. `done` is the line printed when it is running.
  */
 async function startDaemon(ctx: Ctx, done: (pid: number | null) => string): Promise<number> {
   const t = ctx.theme;
-  const login = await enableLoginStart(ctx);
+  const login = await enableLoginStart(ctx, { start: false });
   if (!login.ok) {
     ctx.err(`${t.status("warn")} Conveno will not start by itself at login: ${login.why}.\n`);
   }
+  // Only when the service manager has not started it does the CLI spawn the daemon itself.
+  const managed = await startViaServiceManager(ctx);
   try {
-    const c = await ctx.connect(connectOpts(ctx, true));
+    const c = await ctx.connect(connectOpts(ctx, managed !== "started"));
     await c.close().catch(() => undefined);
   } catch (e) {
     const problem = daemonProblem(t, e);

@@ -2,7 +2,14 @@ import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { disableLoginStart, enableLoginStart, loginStartEnabled } from "./login-start.js";
+import type { Ctx } from "./ctx.js";
+import {
+  disableLoginStart,
+  enableLoginStart,
+  loginStartEnabled,
+  startViaServiceManager,
+  startWait,
+} from "./login-start.js";
 import { type TestCtx, testCtx } from "./test-utils.js";
 
 const ctxs: TestCtx[] = [];
@@ -116,5 +123,150 @@ describe("start at login", () => {
     const w2 = await make("win32");
     expect(await loginStartEnabled(w2.c)).toBe(true);
     expect(w2.calls[0]?.slice(0, 2)).toEqual(["reg", "query"]);
+  });
+});
+
+describe("start through the service manager", () => {
+  /** A connect that refuses until `up()` holds; records every autoStart flag it sees. */
+  const connectWhen = (up: () => boolean, seen: boolean[] = []) =>
+    (async (o: { autoStart?: boolean }) => {
+      seen.push(o.autoStart === true);
+      if (!up()) throw new Error("ECONNREFUSED");
+      return { close: async () => undefined };
+    }) as unknown as Ctx["connect"];
+
+  const withUnit = async (
+    platform: NodeJS.Platform,
+    run: (calls: string[][]) => (cmd: string, args: string[]) => number,
+    up: (calls: string[][]) => boolean,
+  ) => {
+    const calls: string[][] = [];
+    const exec = run(calls);
+    const c = await testCtx({
+      platform,
+      env: { PATH: "/usr/bin" },
+      daemonEntry: "/pkg/dist/daemon.js",
+      spawnRunner: ["/usr/bin/node", "/pkg/dist/bin.js"],
+      uid: 501,
+      exec: async (cmd, args) => {
+        calls.push([cmd, ...args]);
+        return { code: exec(cmd, args), stdout: "" };
+      },
+    });
+    ctxs.push(c);
+    const seen: boolean[] = [];
+    c.connect = connectWhen(() => up(calls), seen);
+    await enableLoginStart(c, { start: false });
+    calls.length = 0;
+    return { c, calls, seen };
+  };
+  const started = (calls: string[][]) =>
+    calls.some((x) => x.includes("start") || x.includes("kickstart") || x.includes("-w"));
+
+  it("Linux: starts the unit, never spawns, and waits for the socket", async () => {
+    startWait.ms = 500;
+    const { c, calls, seen } = await withUnit(
+      "linux",
+      () => () => 0,
+      (calls) => started(calls),
+    );
+    expect(await startViaServiceManager(c)).toBe("started");
+    expect(calls).toContainEqual(["systemctl", "--user", "start", "conveno.service"]);
+    expect(seen.every((auto) => !auto)).toBe(true);
+  });
+
+  it("Linux: enables a unit that is not enabled yet", async () => {
+    startWait.ms = 500;
+    const { c, calls } = await withUnit(
+      "linux",
+      () => (_cmd, args) => (args.includes("is-enabled") ? 1 : 0),
+      (calls) => started(calls),
+    );
+    expect(await startViaServiceManager(c)).toBe("started");
+    expect(calls).toContainEqual(["systemctl", "--user", "enable", "conveno.service"]);
+  });
+
+  it("Linux: systemctl failing is 'failed' so the caller falls back to auto-start", async () => {
+    startWait.ms = 500;
+    const { c } = await withUnit(
+      "linux",
+      () => (_cmd, args) => (args.includes("start") ? 1 : 0),
+      () => false,
+    );
+    expect(await startViaServiceManager(c)).toBe("failed");
+  });
+
+  it("Linux: a daemon that never answers is 'failed'", async () => {
+    startWait.ms = 150;
+    startWait.stepMs = 20;
+    const { c } = await withUnit(
+      "linux",
+      () => () => 0,
+      () => false,
+    );
+    expect(await startViaServiceManager(c)).toBe("failed");
+    startWait.stepMs = 100;
+  });
+
+  it("Linux: no unit file is 'unmanaged' and touches nothing", async () => {
+    const { c, calls } = await make("linux");
+    c.connect = connectWhen(() => false);
+    expect(await startViaServiceManager(c)).toBe("unmanaged");
+    expect(calls).toEqual([]);
+  });
+
+  it("an already answering daemon is left alone", async () => {
+    const { c, calls } = await withUnit(
+      "linux",
+      () => () => 0,
+      () => true,
+    );
+    expect(await startViaServiceManager(c)).toBe("started");
+    expect(calls).toEqual([]);
+  });
+
+  it("macOS: kickstarts a loaded agent", async () => {
+    startWait.ms = 500;
+    const { c, calls } = await withUnit(
+      "darwin",
+      () => () => 0,
+      (calls) => started(calls),
+    );
+    expect(await startViaServiceManager(c)).toBe("started");
+    expect(calls).toContainEqual(["launchctl", "kickstart", "gui/501/com.conveno.daemon"]);
+    expect(calls.some((x) => x.includes("-w"))).toBe(false);
+  });
+
+  it("macOS: loads an agent that is not loaded", async () => {
+    startWait.ms = 500;
+    const { c, calls } = await withUnit(
+      "darwin",
+      () => (_cmd, args) => (args[0] === "list" ? 1 : 0),
+      (calls) => started(calls),
+    );
+    expect(await startViaServiceManager(c)).toBe("started");
+    expect(calls.some((x) => x[1] === "load" && x[2] === "-w")).toBe(true);
+    expect(calls.some((x) => x.includes("kickstart"))).toBe(false);
+  });
+
+  it("Windows and opt-outs: unmanaged, nothing run", async () => {
+    const w = await make("win32");
+    expect(await startViaServiceManager(w.c)).toBe("unmanaged");
+    const l = await make("linux");
+    expect(await startViaServiceManager({ ...l.c, env: { CONVENO_NO_LOGIN_START: "1" } })).toBe(
+      "unmanaged",
+    );
+    expect(w.calls).toEqual([]);
+    expect(l.calls).toEqual([]);
+  });
+
+  it("enableLoginStart with start:false registers without starting a second copy", async () => {
+    const l = await make("linux");
+    await enableLoginStart(l.c, { start: false });
+    expect(l.calls).toContainEqual(["systemctl", "--user", "enable", "conveno.service"]);
+    expect(l.calls.flat()).not.toContain("--now");
+    const m = await make("darwin");
+    await enableLoginStart(m.c, { start: false });
+    expect(m.calls.some((x) => x[1] === "load")).toBe(false);
   });
 });
