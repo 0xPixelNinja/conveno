@@ -4,6 +4,7 @@ import { type Ctx, connectOpts } from "./ctx.js";
 import { stopDaemonIfRunning } from "./daemon.js";
 import { cmd, fail } from "./fmt.js";
 import { realInstallDeps } from "./installers.js";
+import { enableLoginStart, startViaServiceManager } from "./login-start.js";
 import { settingsFile } from "./tools.js";
 import { isNewer, latestVersion, runUpdate, type UpdateOutcome } from "./update.js";
 import { VERSION } from "./version.js";
@@ -54,7 +55,11 @@ export async function installUpdate(
         await stopDaemonIfRunning({ ...ctx, out: () => undefined, err: () => undefined });
       },
       async startService(daemonEntry) {
-        const c = await ctx.connect(connectOpts({ ...ctx, daemonEntry }, true));
+        // Point the login service at the new install, then let it start the daemon.
+        const next = { ...ctx, daemonEntry };
+        await enableLoginStart(next, { start: false });
+        const managed = await startViaServiceManager(next);
+        const c = await ctx.connect(connectOpts(next, managed !== "started"));
         const running = c.daemonVersion;
         await c.close().catch(() => undefined);
         return running;

@@ -1,6 +1,9 @@
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { Ctx } from "./ctx.js";
 import { isConvenoDaemonCommand, replaceStaleDaemon, runDaemon } from "./daemon.js";
+import { startWait } from "./login-start.js";
 import { testCtx } from "./test-utils.js";
 import { VERSION } from "./version.js";
 
@@ -169,6 +172,91 @@ describe("runDaemon restart", () => {
     const ctx = await testCtx({});
     expect(await runDaemon(ctx, ["restar"])).toBe(2);
     expect(ctx.errText()).toContain("restart");
+    await ctx.cleanup();
+  });
+});
+
+describe("runDaemon start through the service manager", () => {
+  /** A Linux ctx with a unit already in place, so `start` goes through systemctl. */
+  const managed = async (systemctl: (args: string[]) => number) => {
+    const calls: string[] = [];
+    const flags: boolean[] = [];
+    let up = false;
+    const ctx = await testCtx({
+      platform: "linux",
+      env: { PATH: "/usr/bin" },
+      daemonEntry: "/pkg/dist/daemon.js",
+      spawnRunner: ["/usr/bin/node", "/pkg/dist/bin.js"],
+      exec: async (cmd, args) => {
+        calls.push(`${cmd} ${args.join(" ")}`);
+        const code = cmd === "systemctl" ? systemctl(args) : 0;
+        if (cmd === "systemctl" && args.includes("start") && code === 0) up = true;
+        return { code, stdout: "" };
+      },
+      connect: (async (o: { autoStart?: boolean }) => {
+        flags.push(o.autoStart === true);
+        if (!up) {
+          if (o.autoStart !== true) throw new Error("ECONNREFUSED");
+          calls.push("spawn");
+          up = true;
+        }
+        return { close: async () => undefined };
+      }) as unknown as Ctx["connect"],
+    });
+    const dir = join(ctx.home, ".config/systemd/user");
+    await mkdir(dir, { recursive: true });
+    const { unitText } = await import("./login-start.js");
+    await writeFile(
+      join(dir, "conveno.service"),
+      unitText("/usr/bin/node", "/pkg/dist/daemon.js", "/usr/bin"),
+    );
+    return { ctx, calls, flags };
+  };
+
+  it("start asks systemd and does not spawn a second copy", async () => {
+    startWait.ms = 300;
+    const { ctx, calls, flags } = await managed(() => 0);
+    expect(await runDaemon(ctx, ["start"])).toBe(0);
+    expect(calls).toContain("systemctl --user start conveno.service");
+    expect(calls).not.toContain("spawn");
+    expect(flags.every((f) => !f)).toBe(true);
+    await ctx.cleanup();
+  });
+
+  it("falls back to the CLI's own start when systemctl fails", async () => {
+    startWait.ms = 300;
+    const { ctx, calls } = await managed((args) => (args.includes("start") ? 1 : 0));
+    expect(await runDaemon(ctx, ["start"])).toBe(0);
+    expect(calls).toContain("spawn");
+    expect(ctx.errText()).not.toContain("error");
+    await ctx.cleanup();
+  });
+
+  it("restart is stop, then a systemd start", async () => {
+    startWait.ms = 300;
+    const { ctx, calls } = await managed(() => 0);
+    // Something answers, so restart sends the shutdown first.
+    let alive = true;
+    const inner = ctx.connect;
+    ctx.connect = (async (o: { autoStart?: boolean }) => {
+      if (alive && !calls.includes("systemctl --user start conveno.service")) {
+        return {
+          close: async () => undefined,
+          "daemon.shutdown": async () => {
+            calls.push("shutdown");
+            alive = false;
+            return { ok: true };
+          },
+        };
+      }
+      return (inner as (o: unknown) => unknown)(o);
+    }) as unknown as Ctx["connect"];
+    expect(await runDaemon(ctx, ["restart"])).toBe(0);
+    expect(calls.indexOf("shutdown")).toBeLessThan(
+      calls.indexOf("systemctl --user start conveno.service"),
+    );
+    expect(calls).not.toContain("spawn");
+    expect(ctx.outText()).toContain("Conveno restarted.");
     await ctx.cleanup();
   });
 });
