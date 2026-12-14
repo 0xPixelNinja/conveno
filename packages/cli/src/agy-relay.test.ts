@@ -669,6 +669,34 @@ describe("serveRelay", () => {
     expect(await relay(fromShell)).toEqual({ served: [CONV], end: "superseded" });
   });
 
+  it("a serve host's relay stays on its own chat: the process holds other chats, never a move", async () => {
+    const OTHER = "0b9c5f3e-1d2a-4c3b-9e8f-7a6b5c4d3e2f";
+    const served: string[] = [];
+    const stop = new AbortController();
+    const runWaker: RunWaker = async (o) => {
+      served.push(o.nativeId as string);
+      // This chat's session is gone from the list while another chat of the process is there.
+      stop.abort();
+      return "superseded";
+    };
+    const end = await serveRelay(
+      win({ agyPid: 777, serve: true }),
+      deps({
+        connect: async () =>
+          fakeClient(() => [
+            { id: "01JABCDEFGHJKMNPQRSTVWXYZ0", status: "idle", nativeId: OTHER, hostPid: 777 },
+          ]),
+        runWaker,
+        signal: stop.signal,
+        pollMs: 1,
+        findMs: 20,
+      }),
+    );
+    // A plain window's relay would move to the other conversation; this one finds no session.
+    expect(served).toEqual([]);
+    expect(end).toBe("no_session");
+  });
+
   it("a message sent right after /clear waits for the next turn instead of waking the old conversation", async () => {
     const run = vi.fn<SendRun>(async () => ok(sentTo(CONV)));
     const shown = vi.fn(async () => false);

@@ -275,6 +275,20 @@ export function isAntigravityApp(entries: readonly ProcessEntry[]): boolean {
   );
 }
 
+/**
+ * Is this process `agy remote-control serve`: agy's own program with the arguments `remote-control`
+ * then `serve`? That one process holds many chats, each in its own folder (adapter README,
+ * "Remote control (serve)"). Plain `agy` windows and the desktop app are not.
+ */
+export function isAgyServe(entry: { command?: string; argv?: string[] } | undefined): boolean {
+  if (!entry) return false;
+  const [exe, ...rest] = argsOf(entry);
+  const name = (exe ?? "").split(/[\\/]/).pop()?.toLowerCase();
+  if (name !== "agy" && name !== "agy.exe") return false;
+  const i = rest.indexOf("remote-control");
+  return i >= 0 && rest[i + 1] === "serve";
+}
+
 export interface AncestryOptions {
   /** Process whose parents are wanted. Default: this process. */
   pid?: number;

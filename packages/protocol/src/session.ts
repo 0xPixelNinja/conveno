@@ -33,9 +33,10 @@ export type RepoInfo = z.infer<typeof RepoInfo>;
 
 /**
  * A client of a CLI that is not the CLI itself: `app` is the Antigravity desktop app, which shares
- * agy's settings and so loads Conveno the same way.
+ * agy's settings and so loads Conveno the same way. `serve` is `agy remote-control serve`, one
+ * process that holds many chats: its MCP session (hidden) and one session per chat carry it.
  */
-export const SessionVariant = z.literal("app");
+export const SessionVariant = z.enum(["app", "serve"]);
 export type SessionVariant = z.infer<typeof SessionVariant>;
 
 export const Session = z.object({

@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import {
   cleanStaleWmiScripts,
   defaultProcessIo,
+  isAgyServe,
   isAntigravityApp,
   isConvenoLauncher,
   MAX_ANCESTORS,
@@ -598,5 +599,23 @@ describe("Windows query script file", () => {
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("isAgyServe", () => {
+  it("is agy's `remote-control serve`, by command line or argv", () => {
+    expect(isAgyServe({ command: "/root/.local/bin/agy remote-control serve" })).toBe(true);
+    expect(isAgyServe({ command: '"C:\\Users\\a\\agy.exe" remote-control serve --x' })).toBe(true);
+    expect(isAgyServe({ argv: ["/root/.local/bin/agy", "remote-control", "serve"] })).toBe(true);
+  });
+
+  it("is not a plain window, another subcommand, another program or an unknown command", () => {
+    expect(isAgyServe({ command: "/root/.local/bin/agy" })).toBe(false);
+    expect(isAgyServe({ command: "agy --server" })).toBe(false);
+    expect(isAgyServe({ command: "agy remote-control status" })).toBe(false);
+    expect(isAgyServe({ command: "agy serve" })).toBe(false);
+    expect(isAgyServe({ command: "/usr/bin/node agy remote-control serve" })).toBe(false);
+    expect(isAgyServe({})).toBe(false);
+    expect(isAgyServe(undefined)).toBe(false);
   });
 });

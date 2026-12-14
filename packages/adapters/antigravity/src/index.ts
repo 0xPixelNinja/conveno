@@ -719,7 +719,16 @@ function inSubagent(input: unknown): boolean {
 function withConversation(input: unknown, ctx: HookContext, turnStart: boolean): HookContext {
   const id = rootConversation(input);
   if (id === undefined) return ctx;
-  return { ...ctx, cli: ctx.cli ?? "antigravity", nativeId: id, turnStart };
+  // The workspace is for a serve host, which holds many chats in different folders: the daemon
+  // uses it only there (`session.bind`, `workspace`).
+  const workspace = workspaceOf(input);
+  return {
+    ...ctx,
+    cli: ctx.cli ?? "antigravity",
+    nativeId: id,
+    turnStart,
+    ...(workspace !== undefined ? { workspace } : {}),
+  };
 }
 
 /** The session that owns this hook, or null when none does or on any failure. Never throws. */

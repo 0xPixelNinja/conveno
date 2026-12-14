@@ -32,6 +32,7 @@ import {
 } from "./needs.js";
 import { permissionAsk } from "./permissions.js";
 import { relayCall } from "./relay.js";
+import { bindChat, servesBind } from "./serve.js";
 import {
   heartbeat,
   list,
@@ -203,7 +204,9 @@ function dispatch(daemon: Daemon, conn: Conn, req: ParsedIpcRequest): unknown | 
     case "session.setNative":
       return setNative(daemon, req.params);
     case "session.bind":
-      return bind(daemon, req.params);
+      return servesBind(daemon, req.params)
+        ? bindChat(daemon, req.params)
+        : bind(daemon, req.params);
     case "session.window":
       return window(daemon, req.params);
     case "session.setCwd":

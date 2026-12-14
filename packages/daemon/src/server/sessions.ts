@@ -289,6 +289,8 @@ function adoptTarget(daemon: Daemon, p: IpcParams<"session.register">): SessionR
         (r.deliveryTier === "acp") === acp,
     );
   const pick = (c: SessionRow[]) => c[c.length - 1];
+  // The MCP process of agy's serve host is the host's own session, never one of its chats.
+  const chatRow = (r: SessionRow): boolean => p.variant === "serve" && r.nativeId !== undefined;
   // A live window elsewhere has it: the same conversation open twice stays two sessions.
   const elsewhere = (r: SessionRow) =>
     isHere(r) && r.hostPid !== undefined && r.hostPid !== p.hostPid && daemon.isAlive(r.hostPid);
@@ -310,6 +312,7 @@ function adoptTarget(daemon: Daemon, p: IpcParams<"session.register">): SessionR
     // new window). It returns with its own conversation,.
     !(before.cli === "codex" && daemon.windowClosed.has(before.id)) &&
     rows.some((r) => r.id === before.id) &&
+    !chatRow(before) &&
     samePath(before.cwd, p.cwd, daemon.platform) &&
     (before.hostPid === undefined ||
       before.hostPid === p.hostPid ||
@@ -322,6 +325,7 @@ function adoptTarget(daemon: Daemon, p: IpcParams<"session.register">): SessionR
   const same = rows.filter(
     (r) =>
       !daemon.ended.has(r.id) &&
+      !chatRow(r) &&
       r.hostPid === p.hostPid &&
       (p.cli !== "opencode" || samePath(r.cwd, p.cwd, daemon.platform)),
   );
@@ -407,10 +411,12 @@ export function register(
   daemon: Daemon,
   p: IpcParams<"session.register">,
   repo?: { root: string; remoteUrlHash?: string },
+  /** `fresh`: always a new row, never one taken over (a chat of agy's serve host). */
+  opts: { fresh?: boolean } = {},
 ) {
-  const found = adoptTarget(daemon, p);
+  const found = opts.fresh ? undefined : adoptTarget(daemon, p);
   if (found) return adopt(daemon, found, p);
-  const known = windowSessionForMcp(daemon, p);
+  const known = opts.fresh ? undefined : windowSessionForMcp(daemon, p);
   if (known && p.pid !== undefined) {
     attachedOf(daemon, known).add(p.pid);
     daemon.store.updateSession(known.id, { pid: p.pid, lastSeenAt: daemon.iso() });
@@ -813,10 +819,13 @@ export function setStatus(daemon: Daemon, p: IpcParams<"session.setStatus">) {
 
 /**
  * The folder's shared MCP session is not a window: with observer windows open in its folder
- * the windows have their own rows, so it stays out of the list. The row itself is untouched.
+ * the windows have their own rows, so it stays out of the list. So does the MCP session of agy's
+ * serve host (`variant: "serve"`, no conversation). The row itself is untouched.
  */
 export function isSharedMcpRow(daemon: Daemon, r: SessionRow): boolean {
   if (r.status === "offline" || r.deliveryTier === "acp" || r.nativeId !== undefined) return false;
+  // agy's serve host: its MCP session stands for no chat, each chat has a session of its own.
+  if (r.variant === "serve") return true;
   for (const w of daemon.windows.values()) {
     if (w.cli === r.cli && samePath(w.cwd, r.cwd, daemon.platform)) return true;
   }

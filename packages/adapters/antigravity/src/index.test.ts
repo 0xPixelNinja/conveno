@@ -820,6 +820,8 @@ describe("hook", () => {
       nativeId: id,
       hostPid: 1,
       turnStart: true,
+      // The hook's folder: only a serve host (many chats) uses it.
+      workspace: "/w",
     });
     await agy.hook("SessionStart", { ...input, conversationId: id }, { client, hostPid: 1 });
     expect(bind).toHaveBeenLastCalledWith({
@@ -827,6 +829,8 @@ describe("hook", () => {
       nativeId: id,
       hostPid: 1,
       turnStart: true,
+      // The hook's folder: only a serve host (many chats) uses it.
+      workspace: "/w",
     });
     // A Stop only reaches the conversation the window is in.
     await agy.hook(
@@ -839,6 +843,7 @@ describe("hook", () => {
       nativeId: id,
       hostPid: 1,
       turnStart: false,
+      workspace: "/w",
     });
     // An id that is not a UUID is never sent: the host pid alone finds the session.
     bind.mockClear();
@@ -1418,6 +1423,29 @@ describe("conversations and permission prompts", () => {
     const { client, bind } = make(me);
     await run(client, "PostToolUse", { conversationId: sub, rootConversationId: root });
     expect(bind).toHaveBeenCalledWith(expect.objectContaining({ nativeId: root }));
+  });
+
+  it("tells the daemon the chat's workspace, for a host that serves many chats", async () => {
+    const { client, bind } = make(me);
+    await run(client, "PreInvocation", {
+      conversationId: root,
+      rootConversationId: root,
+      cwd: "/root",
+      workspacePaths: ["/root/personal/hopnyx"],
+    });
+    expect(bind).toHaveBeenCalledWith(
+      expect.objectContaining({ nativeId: root, workspace: "/root/personal/hopnyx" }),
+    );
+    // A subagent of the chat makes no call of its own for the turn (see above), and a model call
+    // before the folder is trusted names no workspace.
+    const again = make(me);
+    await run(again.client, "PreInvocation", {
+      conversationId: root,
+      rootConversationId: root,
+      cwd: "",
+      workspacePaths: [],
+    });
+    expect(again.bind.mock.calls[0]?.[0]).not.toHaveProperty("workspace");
   });
 
   it("a hook without a root id still binds by the conversation id", async () => {

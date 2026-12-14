@@ -424,6 +424,12 @@ export const ipcMethods = {
          * screen is never bound to an old one, and for a hook agy's shared server runs for a window.
          */
         holderOnly: z.boolean().optional(),
+        /**
+         * The folder the conversation works in, when the hook knows it. For a host that serves many
+         * conversations (`agy remote-control serve`, a session with variant "serve"): a new
+         * conversation's session starts there, and an existing one follows it. Ignored elsewhere.
+         */
+        workspace: z.string().min(1).optional(),
       })
       .refine((p) => p.sessionId !== undefined || p.hostPid !== undefined || p.ppid !== undefined, {
         message: "provide sessionId, hostPid or ppid",

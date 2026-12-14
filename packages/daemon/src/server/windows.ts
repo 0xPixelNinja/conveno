@@ -256,7 +256,7 @@ export async function sweepWindows(daemon: Daemon): Promise<void> {
 }
 
 /** A window is back for an offline session: it is idle again, and what waited is handed over. */
-function reopen(daemon: Daemon, row: SessionRow): void {
+export function reopen(daemon: Daemon, row: SessionRow): void {
   if (isRetired(row) || daemon.ended.has(row.id)) return;
   // Another window may have taken its name meanwhile (a new window in the folder): it returns
   // under a fresh one rather than not at all.

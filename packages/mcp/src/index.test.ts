@@ -500,6 +500,78 @@ describe("one window, one session", () => {
     expect(binds()).toEqual(["thread-1", "conv-1"]);
   });
 
+  describe("agy serve host", () => {
+    const ROOT = "aaaaaaaa-0000-4000-8000-000000000001";
+    const SUB = "aaaaaaaa-0000-4000-8000-000000000009";
+    const chat = (id: string, extra: Record<string, string> = {}) => ({
+      "antigravity.google/conversation_id": id,
+      "antigravity.google/root_conversation_id": id,
+      ...extra,
+    });
+    const serve = (cwd: string) =>
+      startPeer(cwd, "antigravity", {
+        host: { hostPid: 7000, hostPids: [7000], variant: "serve" },
+      });
+
+    it("registers as a serve host and acts as each chat's own session", async () => {
+      const p = await serve(root);
+      const a = await p.text("whoami", {}, chat(ROOT));
+      const b = await p.text("whoami", {}, chat("bbbbbbbb-0000-4000-8000-000000000002"));
+      const none = await p.text("whoami");
+      const idA = sessionIdOf(a.text);
+      const idB = sessionIdOf(b.text);
+      expect(idA).not.toBe(idB);
+      // Three sessions: the host's own and two chats.
+      expect(daemon.sessions.size).toBe(3);
+      expect(daemon.sessions.get(idA as SessionId)?.nativeId).toBe(ROOT);
+      // Without _meta it acts as the host's session, as before.
+      expect(daemon.sessions.get(sessionIdOf(none.text) as SessionId)?.nativeId).toBeUndefined();
+      expect(daemon.calls.filter((c) => c.method === "session.register")).toHaveLength(1);
+      // The same chat again is the same session.
+      expect(sessionIdOf((await p.text("whoami", {}, chat(ROOT))).text)).toBe(idA);
+    });
+
+    it("sends and reads the inbox as the chat, and a subagent acts as its chat", async () => {
+      const p = await serve(root);
+      const other = await startPeer(root, "claude");
+      const aText = (await p.text("whoami", {}, chat(ROOT))).text;
+      const aName = /Name: (\S+)/.exec(aText)?.[1] ?? "";
+      const bId = sessionIdOf(
+        (await p.text("whoami", {}, chat("bbbbbbbb-0000-4000-8000-000000000002"))).text,
+      );
+      await other.text("send", { to: aName, text: "for chat a" });
+      // A subagent of chat a has its own conversation id, and the root's.
+      const sub = chat(SUB, { "antigravity.google/root_conversation_id": ROOT });
+      expect((await p.text("inbox", {}, sub)).text).toContain("for chat a");
+      expect(
+        (await p.text("inbox", {}, chat("bbbbbbbb-0000-4000-8000-000000000002"))).text,
+      ).toContain("No new messages");
+      const sent = await p.text("send", { to: "claude", text: "hi" }, chat(ROOT));
+      expect(sent.isError).toBe(false);
+      const call = daemon.calls.filter((c) => c.method === "message.send").pop();
+      const from = (call?.params as { sessionId: string } | undefined)?.sessionId;
+      expect(from).toBe(sessionIdOf(aText));
+      expect(from).not.toBe(bId);
+    });
+
+    it("lists the other sessions, not the chat itself", async () => {
+      const p = await serve(root);
+      await startPeer(root, "claude");
+      const me = (await p.text("whoami", {}, chat(ROOT))).text;
+      const name = /Name: (\S+)/.exec(me)?.[1] ?? "";
+      const listed = (await p.text("list_sessions", {}, chat(ROOT))).text;
+      expect(listed).not.toContain(name);
+      expect(listed).toContain("claude");
+    });
+
+    it("keeps today's behaviour for a plain agy window", async () => {
+      const p = await startPeer(root, "antigravity");
+      await p.text("whoami", {}, chat(ROOT));
+      expect(binds()).toEqual([ROOT]);
+      expect(daemon.sessions.size).toBe(1);
+    });
+  });
+
   it("acts as the surviving session after a merge", async () => {
     const a = await startPeer(root, "codex");
     const aId = sessionIdOf((await a.text("whoami")).text) as SessionId;

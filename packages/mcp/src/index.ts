@@ -21,6 +21,7 @@ import {
   type InboundSetting,
   type InboxStat,
   inboundDelivers,
+  isAgyServe,
   isAntigravityApp,
   type ModelMenus,
   openCodeWindowOpen,
@@ -67,6 +68,9 @@ const SERVER_VERSION: string = manifest.version;
 
 const MENU_NAMES_MAX = 12;
 
+/** Antigravity's `_meta` key for the calling conversation (the root's is `conversationMetaKey`). */
+const CONVERSATION_KEY = "antigravity.google/conversation_id";
+
 /**
  * One sentence for the spawn_session description: the models and efforts each CLI offered the
  * last time a helper of it started. Empty when none are remembered.
@@ -91,8 +95,11 @@ interface HostInfo {
   hostPid?: number | undefined;
   /** The raw ancestor chain, nearest first. */
   hostPids: number[];
-  /** The ancestry runs through a desktop app of the CLI (the Antigravity app). */
-  variant?: "app" | undefined;
+  /**
+   * `app`: the ancestry runs through a desktop app of the CLI (the Antigravity app). `serve`: the
+   * host is `agy remote-control serve`, one process with many chats.
+   */
+  variant?: "app" | "serve" | undefined;
 }
 
 export interface CreateServerOptions {
@@ -821,6 +828,9 @@ export function createServer(opts: CreateServerOptions): McpServer {
    */
   const sessionFor = async (conversation: string | undefined): Promise<Session> => {
     const me = await ensure();
+    if (conversation && !attached && me.variant === "serve") {
+      return (await chatSession(conversation)) ?? me;
+    }
     if (!conversation || attached || conversation === boundConversation) return me;
     const turn = binding.then(async () => {
       const current = await ensure();
@@ -831,6 +841,32 @@ export function createServer(opts: CreateServerOptions): McpServer {
     });
     binding = turn.catch(() => undefined);
     return turn;
+  };
+
+  /**
+   * The session of one chat of agy's serve host: this process serves every chat, so a call that
+   * names its chat acts as that chat's session, found (or made) by the daemon from the host pid and
+   * the conversation. This process's own session stays the host's, and is not moved. Undefined when
+   * the daemon does not answer with one (an older daemon): the call then acts as before.
+   */
+  const chatSession = async (conversation: string): Promise<Session | undefined> => {
+    const { hostPid } = await host;
+    if (hostPid === undefined) return undefined;
+    try {
+      const { session } = await client["session.bind"]({
+        cli,
+        nativeId: conversation,
+        hostPid,
+        turnStart: false,
+      });
+      return session && session.variant === "serve" && session.nativeId === conversation
+        ? session
+        : undefined;
+    } catch (err) {
+      // An older daemon cannot tell: act as the host's session. A lost session registers again.
+      if (isSessionGone(err) || isSessionOffline(err)) throw err;
+      return undefined;
+    }
   };
 
   /** Drop a dead session so the next call registers again. */
@@ -847,8 +883,15 @@ export function createServer(opts: CreateServerOptions): McpServer {
   const conversationOf = (extra: unknown): string | undefined => {
     const meta = (extra as { _meta?: Record<string, unknown> } | undefined)?._meta;
     const key = cliDescriptor(cli)?.conversationMetaKey;
-    const v = key === undefined ? undefined : meta?.[key];
-    return typeof v === "string" && v.length > 0 && v.length <= 256 ? v : undefined;
+    // Antigravity names the chat's root conversation, and its own conversation (a subagent's, when
+    // it differs). A subagent acts as the chat it works for, so the root comes first.
+    const keys =
+      key === undefined ? [] : [key, ...(cli === "antigravity" ? [CONVERSATION_KEY] : [])];
+    for (const k of keys) {
+      const v = meta?.[k];
+      if (typeof v === "string" && v.length > 0 && v.length <= 256) return v;
+    }
+    return undefined;
   };
 
   /**
@@ -904,13 +947,15 @@ export function createServer(opts: CreateServerOptions): McpServer {
         cli: z.enum(CLI_KINDS).optional().describe("Only sessions running this CLI."),
       },
     },
-    tool(async (_me, a: { repo?: string; cli?: CliKind }) => {
+    tool(async (me, a: { repo?: string; cli?: CliKind }) => {
       const { sessions } = await client["session.list"]({
         ...(a.repo ? { repo: a.repo } : {}),
         ...(a.cli ? { cli: a.cli } : {}),
         includeOffline: false,
       });
-      return formatSessionTable(sessions, Date.now());
+      // A chat of agy's serve host is one of many that share this server: it lists the others.
+      const others = me.variant === "serve" ? sessions.filter((s) => s.id !== me.id) : sessions;
+      return formatSessionTable(others, Date.now());
     }),
   );
 
@@ -1133,7 +1178,7 @@ export function createServer(opts: CreateServerOptions): McpServer {
             // An explicit timeout: the SDK's default of 60 s is too short for a person.
             elicit: (form, o) => mcp.server.elicitInput(form, o),
           },
-          actingId ?? me.id,
+          me.variant === "serve" ? me.id : (actingId ?? me.id),
           signal,
         );
         // A host that closes every box at once (a headless run, a "never ask" setting) gets no
@@ -1276,7 +1321,8 @@ export function createServer(opts: CreateServerOptions): McpServer {
         try {
           const res = await spawnSession(deps, {
             cli: a.cli,
-            callerCwd: cwd,
+            // A chat of agy's serve host works in its own folder, not the host's.
+            callerCwd: me.variant === "serve" && me.nativeId !== undefined ? me.cwd : cwd,
             cwd: a.cwd,
             name: a.name,
             task: a.task,
@@ -1349,7 +1395,14 @@ export async function runStdio(opts: { cli: CliKind; daemonEntry?: string }): Pr
     (a): HostInfo => ({
       hostPid: a.hostPid,
       hostPids: a.pids,
-      variant: opts.cli === "antigravity" && isAntigravityApp(a.entries) ? "app" : undefined,
+      variant:
+        opts.cli === "antigravity"
+          ? isAgyServe(a.entries.find((e) => e.pid === a.hostPid))
+            ? "serve"
+            : isAntigravityApp(a.entries)
+              ? "app"
+              : undefined
+          : undefined,
     }),
   );
   const client = await connect({
