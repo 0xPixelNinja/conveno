@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.2.8-rc.6 (2026-12-14)
+
+### Added
+
+- `conveno daemon restart`.
+- Background service in the app's menu: whether Conveno runs, its version, how long it has run and whether it starts at login, with Restart, Stop and Start.
+- Start helper in the app can pick the effort and another folder.
+
+### Changed
+
+- The Antigravity desktop app: each chat is now its own session, in its own project folder. Before, all chats showed as one "Antigravity app" session in the app's install folder. App chats still can't be woken by a message.
+- Quitting the app says Conveno keeps running.
+
 ## 0.2.8-rc.5 (2026-12-14)
 
 ### Fixed
