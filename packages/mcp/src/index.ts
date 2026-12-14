@@ -2,6 +2,7 @@ import { access } from "node:fs/promises";
 import { homedir } from "node:os";
 import { connect } from "@conveno/client";
 import {
+  type Ancestry,
   attachAcpSession,
   baseName,
   CLAUDE_PENDING_TURN_FOLDER,
@@ -21,7 +22,7 @@ import {
   type InboundSetting,
   type InboxStat,
   inboundDelivers,
-  isAgyServe,
+  isAgyMultiChatHost,
   isAntigravityApp,
   type ModelMenus,
   openCodeWindowOpen,
@@ -97,9 +98,9 @@ interface HostInfo {
   hostPids: number[];
   /**
    * `app`: the ancestry runs through a desktop app of the CLI (the Antigravity app). `serve`: the
-   * host is `agy remote-control serve`, one process with many chats.
+   * host is `agy remote-control serve`, one process with many chats. `hub`: the same in the app.
    */
-  variant?: "app" | "serve" | undefined;
+  variant?: "app" | "serve" | "hub" | undefined;
 }
 
 export interface CreateServerOptions {
@@ -606,14 +607,32 @@ export function createServer(opts: CreateServerOptions): McpServer {
       ...(Object.keys(resume).length > 0 ? { resume } : {}),
       ...(record?.task !== undefined ? { firstTask: record.task } : {}),
     };
+    // A daemon older than this server (installed without a restart) does not know the multi-chat
+    // variants and refuses them: register as before, one session for the host.
+    const older = { ...params, ...(variant === "hub" ? { variant: "app" as const } : {}) };
+    if (variant === "serve") delete (older as { variant?: unknown }).variant;
+    const register = (q: typeof params & { name?: string }) =>
+      client["session.register"](q).catch((err) => {
+        if (
+          (variant === "serve" || variant === "hub") &&
+          err instanceof ConvenoError &&
+          err.code === RpcErrorCode.InvalidParams
+        ) {
+          return client["session.register"]({
+            ...older,
+            ...(q.name !== undefined ? { name: q.name } : {}),
+          });
+        }
+        throw err;
+      });
     const res = await (record
-      ? client["session.register"]({ ...params, name: record.name }).catch((err) => {
+      ? register({ ...params, name: record.name }).catch((err) => {
           if (err instanceof ConvenoError && err.code === RpcErrorCode.Conflict) {
-            return client["session.register"](params);
+            return register(params);
           }
           throw err;
         })
-      : client["session.register"](params));
+      : register(params));
     let session = res.session;
     actingId = session.id;
     lastId = session.id;
@@ -1384,6 +1403,14 @@ export function createServer(opts: CreateServerOptions): McpServer {
   return mcp;
 }
 
+/** How Antigravity hosts this server: a multi-chat host (agy serve, the app's hub), the app, or a window. */
+function antigravityVariant(a: Ancestry): HostInfo["variant"] {
+  const kind = isAgyMultiChatHost(a.entries.find((e) => e.pid === a.hostPid));
+  if (kind === "serve") return "serve";
+  if (kind === "app") return "hub";
+  return isAntigravityApp(a.entries) ? "app" : undefined;
+}
+
 /** Run the MCP server over stdio until stdin closes or SIGTERM arrives. */
 export async function runStdio(opts: { cli: CliKind; daemonEntry?: string }): Promise<void> {
   // Read once, with no time budget. Started first so it overlaps with starting the daemon;
@@ -1395,14 +1422,7 @@ export async function runStdio(opts: { cli: CliKind; daemonEntry?: string }): Pr
     (a): HostInfo => ({
       hostPid: a.hostPid,
       hostPids: a.pids,
-      variant:
-        opts.cli === "antigravity"
-          ? isAgyServe(a.entries.find((e) => e.pid === a.hostPid))
-            ? "serve"
-            : isAntigravityApp(a.entries)
-              ? "app"
-              : undefined
-          : undefined,
+      variant: opts.cli === "antigravity" ? antigravityVariant(a) : undefined,
     }),
   );
   const client = await connect({

@@ -27,6 +27,9 @@ import {
 
 /** In-memory ConvenoClient for tests: daemon behaviour built from core's rules. One instance can serve several sessions. */
 export class FakeDaemon {
+  /** Refuse a call the way an older daemon would (return the error to throw). */
+  refuse?: (method: string, params: unknown) => Error | undefined;
+
   readonly sessions = new Map<SessionId, Session>();
   readonly mailboxes = new Map<SessionId, MailboxEntry[]>();
   readonly calls: { method: string; params: unknown }[] = [];
@@ -56,6 +59,8 @@ export class FakeDaemon {
       <P, R>(method: string, fn: (p: P) => R) =>
       async (params: P): Promise<R> => {
         this.calls.push({ method, params });
+        const refuse = this.refuse?.(method, params);
+        if (refuse) throw refuse;
         const result = await fn(params);
         // Like the real client: a result that breaks the protocol schema is an error.
         const schema = ipcMethods[method as keyof typeof ipcMethods]?.result;
@@ -89,6 +94,7 @@ export class FakeDaemon {
             ...(p.cliVersion ? { cliVersion: p.cliVersion } : {}),
             ...(p.variant === "app" ? { variant: "app" as const } : {}),
             ...(p.variant === "serve" ? { serve: true as const } : {}),
+            ...(p.variant === "hub" ? { variant: "app" as const, serve: true as const } : {}),
             deviceId: this.deviceId,
             cwd: p.cwd,
             ...(p.repo ? { repo: p.repo } : {}),

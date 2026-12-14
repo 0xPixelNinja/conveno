@@ -821,6 +821,8 @@ function appTranscript(input: unknown): boolean {
  * runs in the folder the user opened. Never throws.
  */
 async function followWorkspace(input: unknown, ctx: HookContext, session: Session): Promise<void> {
+  // A chat of the app's multi-chat host has its workspace from the bind: nothing to move.
+  if (session.serve === true) return;
   const app = session.variant === "app" || appTranscript(input);
   const dir = workspaceOf(input);
   if (!app || dir === undefined) return;

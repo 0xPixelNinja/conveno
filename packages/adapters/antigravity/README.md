@@ -114,6 +114,27 @@ What Conveno does with it:
 
 Not verified: that the serve process's own command line and the MCP server's ancestry give the same host pid on Windows and macOS; that `workspacePaths` is always set for a chat; how agy treats a conversation another agent API client created; whether `agentapi send-message` works for a chat with no hook seen yet. A chat that never calls a hook or a tool is invisible.
 
+## Desktop app
+
+The Antigravity desktop app has the same shape as `serve`: one language server hosts every chat's
+hooks and starts one Conveno MCP server. Conveno treats it as a multi-chat host (stored variant
+`hub`): a session per chat in the chat's workspace folder (`workspacePaths[0]`, else `cwd`), the
+app's MCP session hidden, MCP calls acting as the chat named in `_meta`, chats offline when the
+language server exits. Listed sessions say `variant: "app"` and `serve: true`. Chats are not woken.
+
+Verified live on Windows, Antigravity.exe 2.40.0, Conveno 0.2.8-rc.5 (2026-12-14):
+- process tree explorer, Antigravity.exe, language_server.exe (`--standalone --override_ide_name
+  antigravity --subclient_type hub`), cmd, node `conveno mcp --cli antigravity`; one MCP server
+  for the whole app, started in the install folder
+- hooks (PreInvocation, Stop) run under that language server and carry `conversationId`,
+  `rootConversationId`, `workspacePaths` and a `transcriptPath` under `~/.gemini/antigravity/brain`
+- MCP `tools/call` carries `_meta` `antigravity.google/conversation_id` and `root_conversation_id`
+- no SessionStart for chats that existed before an app restart
+
+Detection (`isAgyAppHost`): a `language_server*` program with `--override_ide_name antigravity` and
+`--subclient_type hub`. Not verified: the app on macOS or Linux (program name and flags assumed the
+same). An older app whose MCP host is not such a language server stays a single `app` session.
+
 ## Hook command quoting on Windows
 
 The hooks page does not say which shell runs a hook command. On Windows (agy 1.5.21) the quoted form below ran live: the `PreInvocation` and `Stop` hooks worked with a quoted `node.exe` path, so hooks do not go through PowerShell the way the agent's own commands do. When `conveno` on PATH is this install the command is plain `conveno hook antigravity PreInvocation` and no quoting applies. Otherwise on Windows the words with spaces are put in double quotes and paths use forward slashes (`"C:/Program Files/nodejs/node.exe" "C:/Users/x/AppData/Roaming/npm/node_modules/@conveno/cli/dist/bin.js" hook antigravity PreInvocation`), which bash, `cmd.exe` and Node all read the same way.

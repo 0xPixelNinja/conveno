@@ -138,6 +138,8 @@ export function setNative(daemon: Daemon, p: IpcParams<"session.setNative">) {
  */
 export async function setCwd(daemon: Daemon, p: IpcParams<"session.setCwd">) {
   const row = requireOnline(daemon, p.sessionId);
+  // A chat of the app's hub got its folder at bind: nothing to follow.
+  if (row.variant === "hub") return { session: view(daemon, row) };
   const app = row.variant === "app" || p.variant === "app";
   if (!app) return { session: view(daemon, row) };
   return { session: await moveToFolder(daemon, row, p.cwd, "app") };

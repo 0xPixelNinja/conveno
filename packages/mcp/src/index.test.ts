@@ -531,6 +531,36 @@ describe("one window, one session", () => {
       expect(sessionIdOf((await p.text("whoami", {}, chat(ROOT))).text)).toBe(idA);
     });
 
+    it("acts as each chat under the desktop app's language server (hub)", async () => {
+      const p = await startPeer(root, "antigravity", {
+        host: { hostPid: 7100, hostPids: [7100], variant: "hub" },
+      });
+      const a = sessionIdOf((await p.text("whoami", {}, chat(ROOT))).text);
+      const b = sessionIdOf(
+        (await p.text("whoami", {}, chat("bbbbbbbb-0000-4000-8000-000000000002"))).text,
+      );
+      expect(a).not.toBe(b);
+      expect(daemon.sessions.size).toBe(3);
+      const row = daemon.sessions.get(a as SessionId);
+      expect(row?.nativeId).toBe(ROOT);
+      expect(row?.variant).toBe("app");
+      expect(row?.serve).toBe(true);
+    });
+
+    it("registers as before with a daemon that does not know the multi-chat variants", async () => {
+      daemon.refuse = (method, params) =>
+        method === "session.register" && (params as { variant?: string }).variant === "hub"
+          ? new ConvenoError(RpcErrorCode.InvalidParams, "Invalid params")
+          : undefined;
+      const p = await startPeer(root, "antigravity", {
+        host: { hostPid: 7200, hostPids: [7200], variant: "hub" },
+      });
+      expect((await p.text("whoami", {})).isError).toBe(false);
+      const regs = daemon.calls.filter((c) => c.method === "session.register");
+      expect(regs.map((c) => (c.params as { variant?: string }).variant)).toEqual(["hub", "app"]);
+      daemon.refuse = undefined;
+    });
+
     it("sends and reads the inbox as the chat, and a subagent acts as its chat", async () => {
       const p = await serve(root);
       const other = await startPeer(root, "claude");

@@ -37,7 +37,8 @@ export function hostWake(daemon: Daemon, p: IpcParams<"wake.host">): IpcResult<"
     );
     return { hosted: false };
   }
-  const serve = p.hostPid !== undefined && isServeHost(daemon, p.hostPid);
+  // The app's chats (`hub`) are not woken: only a real serve host is.
+  const serve = p.hostPid !== undefined && isServeHost(daemon, p.hostPid, "serve");
   let req: IpcParams<"wake.host"> = p;
   if (serve && p.hostPid !== undefined) {
     // The address and token a chat's relay hands over serve every chat of the process. A hand-over
@@ -109,7 +110,13 @@ export function startServeWakes(daemon: Daemon, pid: number): void {
   const host = daemon.wakeHosts.antigravity;
   if (!route || !host || !daemon.hostAt || daemon.stopping) return;
   for (const r of daemon.store.allSessions()) {
-    if (r.status === "offline" || r.hostPid !== pid || !isChatRow(r) || r.nativeId === undefined) {
+    if (
+      r.status === "offline" ||
+      r.hostPid !== pid ||
+      r.variant !== "serve" ||
+      !isChatRow(r) ||
+      r.nativeId === undefined
+    ) {
       continue;
     }
     const p: IpcParams<"wake.host"> = {
