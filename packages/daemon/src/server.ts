@@ -209,6 +209,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
     const usageTimers = opts.usage ? startDailyUsage(daemon, opts.usage, opts.dataDir) : undefined;
 
     const sweepMs = opts.sweepIntervalMs ?? SWEEP_INTERVAL_MS;
+    // One sweep right away: a session whose host died while the daemon was down is offline now,
+    // not after the first interval.
+    sweep(daemon, sweepMs);
     timer = setInterval(() => sweep(daemon, sweepMs), sweepMs);
     timer.unref();
 

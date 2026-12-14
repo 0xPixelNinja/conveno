@@ -112,6 +112,8 @@ export interface HookContext {
   hostPid?: number;
   /** The hook process's direct parent pid, free to read. The daemon's fast path matches it. */
   ppid?: number;
+  /** The command line of a process, or null when unknown. Default: `readCommandLine`. Tests set it. */
+  readCommandLine?: (pid: number) => Promise<string | null>;
   /** Walks up to the host CLI on first call (memoised). Undefined: no session of the CLI is online. */
   resolveHostPid?: () => Promise<number | undefined>;
   /**

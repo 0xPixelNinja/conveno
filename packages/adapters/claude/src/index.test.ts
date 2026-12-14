@@ -735,13 +735,32 @@ describe("hook", () => {
       vi.stubEnv("CLAUDE_CODE_ENTRYPOINT", entry);
       const byHost = vi.fn(async () => ({ session: sess("claude@web") }));
       const client = clientWith({ "session.byHost": byHost });
-      expect(await claudeAdapter.hook("Listen", {}, { client, hostPid: 1 })).toEqual({
-        stdout: "",
-        exitCode: 0,
-      });
+      const ctx = { client, hostPid: 1, ppid: 2, readCommandLine: async () => "claude --print" };
+      expect(await claudeAdapter.hook("Listen", {}, ctx)).toEqual({ stdout: "", exitCode: 0 });
       expect(byHost).not.toHaveBeenCalled();
     },
   );
+
+  it.each([
+    ["the host", "claude --print --input-format stream-json --output-format stream-json"],
+    ["the host, joined with =", "claude --print --input-format=stream-json"],
+  ])("Listen listens in a non-interactive run whose %s streams input", async (_n, cmdline) => {
+    vi.stubEnv("CLAUDE_CODE_ENTRYPOINT", "sdk-cli");
+    vi.stubEnv("CLAUDE_CODE_MESSAGING_SOCKET", "");
+    const wake = vi.fn(async () => ({ ...turn([]), superseded: true }));
+    const client = clientWith({
+      "session.byHost": async () => ({ session: sess("claude@web") }),
+      "events.subscribe": async () => ({ subscribed: [] }),
+      "turn.wake": wake,
+      onEvent: () => () => undefined,
+    });
+    await claudeAdapter.hook(
+      "Listen",
+      {},
+      { client, hostPid: 1, ppid: 2, readCommandLine: async (pid) => (pid === 1 ? cmdline : null) },
+    );
+    expect(wake).toHaveBeenCalled();
+  });
 
   it("Listen keeps listening across a daemon restart and wakes Claude afterwards", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "setInterval", "Date"] });
@@ -1119,6 +1138,40 @@ describe("hook", () => {
       expect(wake).toHaveBeenCalled();
       expect(note().armed(socket)).toBe(false);
     });
+
+    it("Listen keeps its own host pid when the session names a dead one", async () => {
+      vi.stubEnv("CLAUDE_CODE_MESSAGING_SOCKET", "");
+      const wake = vi.fn(async () => ({ ...turn([]), superseded: true }));
+      const client = clientWith({
+        "session.byHost": async () => ({ session: { ...sess("claude@web"), hostPid: 100 } }),
+        "session.bind": async () => ({ session: { ...sess("claude@web"), hostPid: 100 } }),
+        "events.subscribe": async () => ({ subscribed: [] }),
+        "turn.wake": wake,
+        onEvent: () => () => undefined,
+      });
+      await claudeAdapter.hook(
+        "Listen",
+        { session_id: "conv-1", hook_event_name: "SessionStart", source: "resume" },
+        { client, ppid: 200, resolveHostPid: async () => 200, isAlive: (pid) => pid === 200 },
+      );
+      expect(wake).toHaveBeenCalled();
+    });
+
+    it("Listen arms again when the MCP server claimed its note and cleared the arm", async () => {
+      expect(note().claim(socket, process.pid)).toBe(true);
+      const client = clientWith({
+        "session.byHost": async () => ({ session: sess("claude@web") }),
+        "turn.wake": vi.fn(),
+      });
+      const out = claudeAdapter.hook("Listen", {}, { client, hostPid: 1 });
+      await vi.waitFor(() => expect(note().armed(socket)).toBe(true));
+      // The server restarts: its claim removes the arm.
+      expect(note().claim(socket, process.pid)).toBe(true);
+      expect(note().armed(socket)).toBe(false);
+      await vi.waitFor(() => expect(note().armed(socket)).toBe(true), { timeout: 5_000 });
+      note().arm(socket, "newer-listener");
+      expect(await out).toEqual({ stdout: "", exitCode: 0 });
+    }, 15_000);
 
     it("Listen listens itself without an inbox socket", async () => {
       vi.stubEnv("CLAUDE_CODE_MESSAGING_SOCKET", "");

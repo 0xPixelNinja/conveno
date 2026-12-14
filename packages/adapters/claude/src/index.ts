@@ -24,12 +24,15 @@ import {
   type HookContext,
   type HookOutput,
   hostAlive,
+  hostPidOf,
   ownSession,
   parseCliVersion,
   pendingHookContext,
   pendingTurn,
   pidAlive,
   pruneIfNew,
+  readAncestry,
+  readCommandLine,
   readSettings,
   requeueMessages,
   startTurnContext,
@@ -658,9 +661,38 @@ async function inboxGivenUp(ctx: HookContext, token: string, isAlive = pidAlive)
     // A newer listener (the next Stop) stands by in this one's place.
     const newest = note.armToken(socket);
     if (newest !== undefined && newest !== token) return false;
-    if (note.active(socket, isAlive)) continue;
+    if (note.active(socket, isAlive)) {
+      // The server claimed its note again (it restarted) and that cleared the arm: arm it again
+      // with this listener's token, or its waker waits for an arm that never comes.
+      if (newest === undefined) note.arm(socket, token);
+      continue;
+    }
     return await hostAlive(ctx);
   }
+}
+
+const STREAM_INPUT_FLAG = /--input-format(?:=|\s+)["']?stream-json\b/;
+
+/**
+ * Whether Claude Code was started with `--input-format stream-json`. Its hook rule (see `Listen`)
+ * runs an `asyncRewake` hook in the background for such a run even when it is not interactive.
+ * Looks at the host process and the hook's parent, then at every ancestor.
+ */
+async function hostStreamsInput(ctx: HookContext): Promise<boolean> {
+  const read = ctx.readCommandLine ?? readCommandLine;
+  const pids = new Set<number>();
+  const host = await hostPidOf(ctx).catch(() => undefined);
+  if (host !== undefined) pids.add(host);
+  if (ctx.ppid !== undefined) pids.add(ctx.ppid);
+  for (const pid of pids) {
+    const line = await read(pid).catch(() => null);
+    if (line !== null && STREAM_INPUT_FLAG.test(line)) return true;
+  }
+  if (ctx.readCommandLine) return false;
+  const ancestry = await readAncestry().catch(() => undefined);
+  return (ancestry?.entries ?? []).some(
+    (e) => e.command !== undefined && STREAM_INPUT_FLAG.test(e.command),
+  );
 }
 
 /** A turn that ended no longer waits for its session to register. */
@@ -806,7 +838,15 @@ async function hook(event: string, input: unknown, ctx: HookContext): Promise<Ho
       // until its timeout, and a one-shot run has no idle state to wake, so it does not listen.
       // The hook input carries no sign of `-p`, so the entrypoint Claude Code exports is the check.
       const entry = process.env.CLAUDE_CODE_ENTRYPOINT;
-      if (entry !== undefined && NON_INTERACTIVE_ENTRYPOINTS.has(entry)) return EMPTY;
+      // A run with streamed input (`claude remote-control` starts its sessions that way) runs the
+      // hook in the background and has idle states to wake, so it listens like an interactive one.
+      if (
+        entry !== undefined &&
+        NON_INTERACTIVE_ENTRYPOINTS.has(entry) &&
+        !(await hostStreamsInput(ctx))
+      ) {
+        return EMPTY;
+      }
       // The Listen armed by a SessionStart may move the window to its conversation, like the hook.
       const armedByStart = isObject(input) && input.hook_event_name === "SessionStart";
       const own = withSessionId(ctx, input, armedByStart);
@@ -816,7 +856,12 @@ async function hook(event: string, input: unknown, ctx: HookContext): Promise<Ho
       // The host pid as the MCP server found it. A process walk this hook made before the session
       // registered (the first window after a restart) found no session and keeps that answer for
       // the hook's life, which would leave the listener unable to see Claude Code exit.
-      const listen = session.hostPid === undefined ? own : { ...own, hostPid: session.hostPid };
+      // Only while that pid is alive: a session left from before a restart names a dead one.
+      const known = session.hostPid;
+      const listen =
+        known === undefined || (own.isAlive !== undefined && !own.isAlive(known))
+          ? own
+          : { ...own, hostPid: known };
       const token = randomBytes(8).toString("hex");
       if (armInbox(token) && !(await inboxGivenUp(listen, token))) return EMPTY;
       const r = await waitForWorkBatch(listen, {

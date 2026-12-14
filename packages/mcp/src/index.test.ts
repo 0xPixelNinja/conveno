@@ -1391,6 +1391,30 @@ describe("claudeInbox", () => {
     expect(started[0]).toBe(session?.id);
   });
 
+  it("an inbox nobody armed arms itself after the delay and starts waking", async () => {
+    const started: string[] = [];
+    const runWaker: ClaudeInboxOptions["runWaker"] = (o) => {
+      started.push(o.sessionId);
+      return never(o);
+    };
+    await startPeer(root, "claude", { claudeInbox: inboxOpts({ runWaker, selfArmMs: 100 }) });
+    await new Promise((r) => setTimeout(r, 40));
+    expect(note().armed(SOCK)).toBe(false);
+    expect(started).toEqual([]);
+    await vi.waitFor(() => expect(note().armed(SOCK)).toBe(true));
+    await vi.waitFor(() => expect(started).toHaveLength(1));
+  });
+
+  it("an inbox is not armed by the server when the first prompt is held back", async () => {
+    const runWaker = vi.fn(never);
+    await startPeer(root, "claude", {
+      claudeInbox: inboxOpts({ runWaker, selfArmMs: 30, holdFirstPrompt: () => true }),
+    });
+    await new Promise((r) => setTimeout(r, 150));
+    expect(note().armed(SOCK)).toBe(false);
+    expect(runWaker).not.toHaveBeenCalled();
+  });
+
   it("posts the batch through the target and counts a started turn as delivered", async () => {
     const posts: { path: string; token?: string; text: string; msgId: string }[] = [];
     const results: unknown[] = [];
