@@ -883,7 +883,9 @@ describe("linking from the web", () => {
       async () => (await A.hub.webApproval({ action: "status" })).state === "confirm",
       "the passkey",
     );
-    await A.hub.webApproval({ action: "add", ticket: "t1" });
+    const { ticket } = await A.hub.webApproval({ action: "status" });
+    expect(ticket).toBe("t1");
+    await A.hub.webApproval({ action: "add", ...(ticket ? { ticket } : {}) });
     const [a] = [...(A.hub.chainState?.approvers.values() ?? [])];
     expect(a).toMatchObject({ rpId: RP_ID, origin: ORIGIN });
   });

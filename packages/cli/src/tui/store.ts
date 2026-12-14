@@ -391,10 +391,11 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
       await live()["devices.keep"]({ device: deviceId as never });
       await pollRelay(live());
     },
-    async webApproval(action, approverId) {
+    async webApproval(action, id) {
       const r = await live()["devices.webApproval"]({
         action,
-        ...(approverId ? { approverId: approverId as never } : {}),
+        ...(id && action === "add" ? { ticket: id } : {}),
+        ...(id && action === "remove" ? { approverId: id as never } : {}),
       });
       if (action === "start" && r.url) openInBrowser(ctx.platform, r.url);
       if (action !== "status") await pollRelay(live());

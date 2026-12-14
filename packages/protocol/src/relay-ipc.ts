@@ -290,6 +290,8 @@ export const relayIpcMethods = {
     result: z.object({
       state: z.enum(WEB_APPROVAL_STATES),
       url: z.string().optional(),
+      /** The running setup, while one runs. `add` sends it back. */
+      ticket: z.string().optional(),
       approvers: z.array(ApproverInfo),
     }),
   },

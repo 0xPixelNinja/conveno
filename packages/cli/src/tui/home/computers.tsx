@@ -77,7 +77,7 @@ type Phase =
   | { k: "idle" }
   | { k: "signing-in" }
   | { k: "link"; since: number; view?: LinkView; quiet: boolean }
-  | { k: "web"; step: "waiting" | "confirm"; url?: string };
+  | { k: "web"; step: "waiting" | "confirm"; url?: string; ticket?: string };
 
 /** The one wording of what the service can see. Short enough for a 60-column window. */
 const PRIVACY_LINE = "We only see names and message sizes, never content.";
@@ -302,8 +302,9 @@ export function ComputersScreen({ store, deps, onBack }: ComputersProps) {
       void actions.webApproval("status").then(
         (r) => {
           if (!live) return;
-          if (r.state === "confirm") setPhase({ k: "web", step: "confirm" });
-          else if (r.state === "on") {
+          if (r.state === "confirm") {
+            setPhase({ k: "web", step: "confirm", ...(r.ticket ? { ticket: r.ticket } : {}) });
+          } else if (r.state === "on") {
             setPhase({ k: "idle" });
             setNote({ text: WEB_ON_LINE, ok: true });
           }
@@ -332,7 +333,7 @@ export function ComputersScreen({ store, deps, onBack }: ComputersProps) {
   const addPasskey = (): void => {
     void (async () => {
       try {
-        await actions.webApproval("add");
+        await actions.webApproval("add", phase.k === "web" ? phase.ticket : undefined);
         setPhase({ k: "idle" });
         setNote({ text: WEB_ON_LINE, ok: true });
       } catch (e) {
