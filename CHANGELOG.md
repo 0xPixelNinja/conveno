@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.8-rc.9 (2026-12-14)
+
+### Fixed
+
+- Idle Claude Code sessions run by `claude remote-control` can be woken by a message. Before, they only got it when they next took a turn.
+- A Claude Code session restarted while Conveno was updating could not be woken until someone typed in it. It can now.
+- Conveno now wakes an idle Claude Code session through Claude Code's own inbox even when its background listener is not running.
+
 ## 0.2.8-rc.8 (2026-12-14)
 
 ### Changed
