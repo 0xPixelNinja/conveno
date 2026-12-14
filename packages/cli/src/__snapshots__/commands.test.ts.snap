@@ -48,30 +48,30 @@ exports[`help, version, unknown > prints plain, short help 1`] = `
 Usage: conveno [command]
 
 The app
-  conveno                      Open the Conveno app (start here)
+  conveno                           Open the Conveno app (start here)
 
 Everyday commands
-  setup                        Connect Conveno to your AI tools
-  uninstall                    Remove Conveno from your AI tools
-  update                       Update Conveno to the newest version
-  status                       See which AI sessions are running
-  send <to> <text...>          Send a message to a running session
+  setup                             Connect Conveno to your AI tools
+  uninstall                         Remove Conveno from your AI tools
+  update                            Update Conveno to the newest version
+  status                            See which AI sessions are running
+  send <to> <text...>               Send a message to a running session
 
 For scripts and technical users
-  rename <session> <new-name>  Give an online session a new name
-  spawn <cli>                  Start a helper session of any CLI
-  stop <helper>                Stop a background helper
-  devices                      Link your computers over the relay
-  relay status                 Show the relay connection
-  doctor                       Check each CLI and the daemon
-  login                        Sign in to your Conveno account
-  logout                       Sign out and delete the saved tokens
-  account                      Show your plan and trial
-  daemon start|stop|status     Manage the background daemon
+  rename <session> <new-name>       Give an online session a new name
+  spawn <cli>                       Start a helper session of any CLI
+  stop <helper>                     Stop a background helper
+  devices                           Link your computers over the relay
+  relay status                      Show the relay connection
+  doctor                            Check each CLI and the daemon
+  login                             Sign in to your Conveno account
+  logout                            Sign out and delete the saved tokens
+  account                           Show your plan and trial
+  daemon start|stop|restart|status  Manage the background daemon
 
 Options
-  --help                       Show this help
-  --version                    Show the version
+  --help                            Show this help
+  --version                         Show the version
 
 New here? Type conveno to open the app.
 Run conveno <command> --help for more about one command.

@@ -158,6 +158,11 @@ describe("hello and auth", () => {
       ipcMethods.hello.result.safeParse({ ...result, protocolVersion: "conveno/2" }).success,
     ).toBe(false);
     expect(ipcMethods.hello.result.safeParse({ ...result, proof: undefined }).success).toBe(false);
+    // The start time is optional: older daemons do not send it.
+    expect(
+      ipcMethods.hello.result.safeParse({ ...result, startedAt: "2026-12-14T08:00:00.000Z" })
+        .success,
+    ).toBe(true);
   });
 
   it("requires a well formed nonce and a known client kind", () => {

@@ -313,6 +313,7 @@ function hello(daemon: Daemon, conn: Conn, p: IpcParams<"hello">) {
     protocolVersion: PROTOCOL_VERSION,
     daemonVersion: DAEMON_VERSION,
     instance: daemon.instance,
+    startedAt: new Date(daemon.startedMs).toISOString(),
     proof: daemonProof(daemon.token, p.nonce),
     challenge: conn.challenge,
   };

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Ctx } from "./ctx.js";
-import { isConvenoDaemonCommand, replaceStaleDaemon } from "./daemon.js";
+import { isConvenoDaemonCommand, replaceStaleDaemon, runDaemon } from "./daemon.js";
 import { testCtx } from "./test-utils.js";
 import { VERSION } from "./version.js";
 
@@ -101,5 +101,74 @@ describe("isConvenoDaemonCommand", () => {
       );
     }
     expect(isConvenoDaemonCommand("node /work/app/server.js")).toBe(false);
+  });
+});
+
+describe("runDaemon restart", () => {
+  /** A fake daemon: answers until `daemon.shutdown`, comes back when connect auto-starts it. */
+  const fake = (calls: string[], opts: { shutdownFails?: boolean } = {}) => {
+    let alive = true;
+    return (async (o: { autoStart?: boolean }) => {
+      if (!alive) {
+        if (o.autoStart === false) throw new Error("ECONNREFUSED");
+        calls.push("start");
+        alive = true;
+      }
+      return {
+        close: async () => undefined,
+        "daemon.shutdown": async () => {
+          if (opts.shutdownFails) throw new Error("no");
+          calls.push("shutdown");
+          alive = false;
+          return { ok: true };
+        },
+      };
+    }) as unknown as Ctx["connect"];
+  };
+
+  it("stops the running daemon, then starts it, and says so plainly", async () => {
+    const calls: string[] = [];
+    const ctx = await testCtx({ connect: fake(calls) });
+    expect(await runDaemon(ctx, ["restart"])).toBe(0);
+    expect(calls).toEqual(["shutdown", "start"]);
+    expect(ctx.outText()).toContain("Conveno restarted.");
+    expect(ctx.outText()).not.toContain("Stopped");
+    await ctx.cleanup();
+  });
+
+  it("starts the daemon when none was running", async () => {
+    const calls: string[] = [];
+    const base = fake(calls);
+    let up = false;
+    const ctx = await testCtx({
+      connect: (async (o: { autoStart?: boolean }) => {
+        if (!up && o.autoStart === false) throw new Error("ECONNREFUSED");
+        if (!up) {
+          up = true;
+          calls.push("start");
+        }
+        return (base as (o: unknown) => unknown)(o);
+      }) as unknown as Ctx["connect"],
+    });
+    expect(await runDaemon(ctx, ["restart"])).toBe(0);
+    expect(calls).toEqual(["start"]);
+    expect(ctx.outText()).toContain("Conveno restarted.");
+    await ctx.cleanup();
+  });
+
+  it("leaves the daemon alone and fails when it will not stop", async () => {
+    const calls: string[] = [];
+    const ctx = await testCtx({ connect: fake(calls, { shutdownFails: true }) });
+    expect(await runDaemon(ctx, ["restart"])).toBe(1);
+    expect(calls).toEqual([]);
+    expect(ctx.outText()).not.toContain("restarted");
+    await ctx.cleanup();
+  });
+
+  it("is listed in the unknown-command hint", async () => {
+    const ctx = await testCtx({});
+    expect(await runDaemon(ctx, ["restar"])).toBe(2);
+    expect(ctx.errText()).toContain("restart");
+    await ctx.cleanup();
   });
 });

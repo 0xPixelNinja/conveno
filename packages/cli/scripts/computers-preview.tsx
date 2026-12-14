@@ -25,6 +25,9 @@ const deps: HomeDeps = {
   signIn: async () => undefined,
   signOut: async () => undefined,
   stopService: async () => undefined,
+  startService: async () => undefined,
+  restartService: async () => undefined,
+  loginStart: async () => true,
   removeSetup: async () => undefined,
 };
 const flush = async (): Promise<void> => {

@@ -19,6 +19,9 @@ const deps: HomeDeps = {
   signIn: async () => undefined,
   signOut: async () => undefined,
   stopService: async () => undefined,
+  startService: async () => undefined,
+  restartService: async () => undefined,
+  loginStart: async () => true,
   removeSetup: async () => undefined,
 };
 
@@ -42,6 +45,18 @@ async function type(m: { r: { stdin: { write(s: string): void } } }, text: strin
     m.r.stdin.write(ch);
     await flush(2);
   }
+}
+
+/** Arrow up until the row with `label` is the one picked. */
+async function upTo(
+  m: { r: { stdin: { write(s: string): void } }; frame(): string },
+  label: string,
+): Promise<void> {
+  for (let i = 0; i < 12 && !m.frame().includes(`› ${label}`); i++) {
+    m.r.stdin.write(DOWN.replace("B", "A"));
+    await flush(2);
+  }
+  expect(m.frame()).toContain(`› ${label}`);
 }
 
 const tools = [
@@ -117,6 +132,126 @@ describe("start a helper", () => {
       access: "read",
       model: "sonnet",
     });
+  });
+
+  const startClaude = (actions: Partial<AppActions>, onStarted = () => undefined) =>
+    mountScreen(
+      (s) => (
+        <StartHelperScreen
+          actions={s.actions}
+          tools={[tools[0] as never]}
+          onBack={() => undefined}
+          onStarted={onStarted}
+        />
+      ),
+      actions,
+    );
+  const toOptions = async (m: ReturnType<typeof startClaude>) => {
+    await type(m, "review it");
+    await m.press("\r", () => expect(m.frame()).toContain("Start Claude Code?"));
+  };
+
+  it("takes an effort typed in the tool's own words", async () => {
+    const spawn = vi.fn(async () => ({ name: "claude-1" }));
+    const m = startClaude({ spawn });
+    await toOptions(m);
+    expect(m.frame()).toMatch(/Effort\s+default/);
+    for (let i = 0; i < 3; i++) await m.press(DOWN, () => undefined);
+    await vi.waitFor(() => expect(m.frame()).toMatch(/› Effort/));
+    await m.press("\r", () => expect(m.frame()).toContain("How hard should it think?"));
+    await type(m, "high");
+    await m.press("\r", () => expect(m.frame()).toContain("Start Claude Code?"));
+    expect(m.frame()).toMatch(/Effort\s+high/);
+    await upTo(m, "Start Claude Code");
+    await m.press("\r", () => expect(spawn).toHaveBeenCalled());
+    expect(spawn).toHaveBeenCalledWith({
+      cli: "claude",
+      cwd: "",
+      window: false,
+      prompt: "review it",
+      effort: "high",
+    });
+  });
+
+  it("offers the efforts the tool listed, with the default first", async () => {
+    const spawn = vi.fn(async () => ({ name: "claude-1" }));
+    const menu = {
+      models: [],
+      efforts: [
+        { value: "low", name: "Low" },
+        { value: "high", name: "High" },
+      ],
+      current: {},
+      at: "2026-12-01T10:00:00.000Z",
+    };
+    const m = startClaude({
+      spawn,
+      getWorkerModels: async () =>
+        ({
+          clis: [{ cli: "claude", name: "Claude Code" }],
+          choices: { claude: { effort: "low" } },
+          menus: { claude: menu },
+        }) as never,
+    });
+    await toOptions(m);
+    // The saved default shows until another is picked.
+    await vi.waitFor(() => expect(m.frame()).toMatch(/Effort\s+low/));
+    for (let i = 0; i < 3; i++) await m.press(DOWN, () => undefined);
+    await vi.waitFor(() => expect(m.frame()).toMatch(/› Effort/));
+    await m.press("\r", () => expect(m.frame()).toContain("How hard should it think?"));
+    expect(m.frame()).toMatch(/› My default\s+low/);
+    await m.press(DOWN, () => expect(m.frame()).toMatch(/› Low/));
+    await m.press(DOWN, () => expect(m.frame()).toMatch(/› High/));
+    await m.press("\r", () => expect(m.frame()).toContain("Start Claude Code?"));
+    expect(m.frame()).toMatch(/Effort\s+high/);
+    await upTo(m, "Start Claude Code");
+    await m.press("\r", () => expect(spawn).toHaveBeenCalled());
+    expect(spawn).toHaveBeenCalledWith(expect.objectContaining({ effort: "high", cwd: "" }));
+  });
+
+  it("starts in the folder that was typed, once it is checked", async () => {
+    const spawn = vi.fn(async () => ({ name: "claude-1" }));
+    const resolveFolder = vi.fn(async () => "/home/me/code/api");
+    const m = startClaude({ spawn, resolveFolder });
+    await toOptions(m);
+    expect(m.frame()).toMatch(/Folder\s+default/);
+    for (let i = 0; i < 4; i++) await m.press(DOWN, () => undefined);
+    await vi.waitFor(() => expect(m.frame()).toMatch(/› Folder/));
+    await m.press("\r", () => expect(m.frame()).toContain("Which folder should it work in?"));
+    await type(m, "~/code/api");
+    await m.press("\r", () => expect(m.frame()).toContain("Start Claude Code?"));
+    expect(resolveFolder).toHaveBeenCalledWith("~/code/api");
+    expect(m.frame()).toContain("Works in ~/code/api");
+    expect(m.frame()).toMatch(/Folder\s+your folder/);
+    await upTo(m, "Start Claude Code");
+    await m.press("\r", () => expect(spawn).toHaveBeenCalled());
+    expect(spawn).toHaveBeenCalledWith({
+      cli: "claude",
+      cwd: "/home/me/code/api",
+      window: false,
+      prompt: "review it",
+    });
+  });
+
+  it("says why a folder is not accepted, and does not start there", async () => {
+    const spawn = vi.fn(async () => ({ name: "claude-1" }));
+    const m = startClaude({
+      spawn,
+      resolveFolder: async () => {
+        throw new Error("There is no folder called ~/nope.");
+      },
+    });
+    await toOptions(m);
+    for (let i = 0; i < 4; i++) await m.press(DOWN, () => undefined);
+    await vi.waitFor(() => expect(m.frame()).toMatch(/› Folder/));
+    await m.press("\r", () => expect(m.frame()).toContain("Which folder should it work in?"));
+    await type(m, "~/nope");
+    await m.press("\r", () => expect(m.frame()).toContain("There is no folder called ~/nope."));
+    expect(m.frame()).toContain("Which folder should it work in?");
+    // Esc leaves the typed text behind: the folder stays the default.
+    await m.press(ESC, () => expect(m.frame()).toContain("Start Claude Code?"));
+    expect(m.frame()).toMatch(/Folder\s+default/);
+    expect(spawn).not.toHaveBeenCalled();
   });
 
   it("asks for a task before going on", async () => {

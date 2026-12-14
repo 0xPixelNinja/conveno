@@ -221,3 +221,20 @@ export function problemLine(problems: readonly Problem[]): string {
   if (problems.length === 2) return `${a.label} and ${b.label} need a quick fix. Press f.`;
   return `${problems.length} tools need a quick fix. Press f.`;
 }
+
+/**
+ * How long something has run, in plain words: `3 days 4 hours`, `2 hours 5 minutes`, `7 minutes`,
+ * `less than a minute`. Two units at most.
+ */
+export function uptimeText(ms: number): string {
+  const unit = (n: number, one: string): string => `${n} ${one}${n === 1 ? "" : "s"}`;
+  const minutes = Math.floor(Math.max(0, ms) / 60_000);
+  const days = Math.floor(minutes / 1440);
+  const hours = Math.floor((minutes % 1440) / 60);
+  const mins = minutes % 60;
+  if (days > 0)
+    return hours > 0 ? `${unit(days, "day")} ${unit(hours, "hour")}` : unit(days, "day");
+  if (hours > 0)
+    return mins > 0 ? `${unit(hours, "hour")} ${unit(mins, "minute")}` : unit(hours, "hour");
+  return minutes > 0 ? unit(minutes, "minute") : "less than a minute";
+}

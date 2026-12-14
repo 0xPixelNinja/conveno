@@ -211,7 +211,37 @@ export async function replaceStaleDaemon(ctx: Ctx): Promise<string | null> {
     : `The background service is still ${running} (this is ${VERSION}). Run conveno daemon stop.`;
 }
 
-const SUBCOMMANDS = ["start", "stop", "status"];
+const SUBCOMMANDS = ["start", "stop", "restart", "status"];
+
+/**
+ * `conveno daemon start`, also the second half of `restart`. Turns on the login start, then
+ * connects with auto-start. `done` is the line printed when it is running.
+ */
+async function startDaemon(ctx: Ctx, done: (pid: number | null) => string): Promise<number> {
+  const t = ctx.theme;
+  const login = await enableLoginStart(ctx);
+  if (!login.ok) {
+    ctx.err(`${t.status("warn")} Conveno will not start by itself at login: ${login.why}.\n`);
+  }
+  try {
+    const c = await ctx.connect(connectOpts(ctx, true));
+    await c.close().catch(() => undefined);
+  } catch (e) {
+    const problem = daemonProblem(t, e);
+    return fail(ctx, {
+      what: "The Conveno daemon did not start",
+      detail: [problem.why],
+      // A start that fails because no daemon is running is a start failure: doctor is the next step.
+      fix: problem.notRunning
+        ? `Run ${cmd(t, "conveno doctor")} to check the install, then try again.`
+        : problem.fix,
+      exit: 1,
+      ref: "e_daemon_start",
+    });
+  }
+  ctx.out(`${t.status("ok")} ${done(await lockPid(ctx))}\n`);
+  return 0;
+}
 
 export async function runDaemon(ctx: Ctx, argv: string[]): Promise<number> {
   const t = ctx.theme;
@@ -219,29 +249,15 @@ export async function runDaemon(ctx: Ctx, argv: string[]): Promise<number> {
   if (sub === "start") {
     const restarted = await replaceStaleDaemon(ctx);
     if (restarted) ctx.out(`${t.status("info")} ${restarted}\n`);
-    const login = await enableLoginStart(ctx);
-    if (!login.ok) {
-      ctx.err(`${t.status("warn")} Conveno will not start by itself at login: ${login.why}.\n`);
-    }
-    try {
-      const c = await ctx.connect(connectOpts(ctx, true));
-      await c.close().catch(() => undefined);
-    } catch (e) {
-      const problem = daemonProblem(t, e);
-      return fail(ctx, {
-        what: "The Conveno daemon did not start",
-        detail: [problem.why],
-        // A start that fails because no daemon is running is a start failure: doctor is the next step.
-        fix: problem.notRunning
-          ? `Run ${cmd(t, "conveno doctor")} to check the install, then try again.`
-          : problem.fix,
-        exit: 1,
-        ref: "e_daemon_start",
-      });
-    }
-    const pid = await lockPid(ctx);
-    ctx.out(`${t.status("ok")} Daemon running${pid ? `, pid ${pid}` : ""}.\n`);
-    return 0;
+    return startDaemon(ctx, (pid) => `Daemon running${pid ? `, pid ${pid}` : ""}.`);
+  }
+
+  if (sub === "restart") {
+    // Stop quietly (a daemon that is not running is fine), then start the way `start` does. A
+    // stop that fails leaves the daemon as it was and says why.
+    const code = await stopDaemonIfRunning({ ...ctx, out: () => undefined });
+    if (code !== 0) return code;
+    return startDaemon(ctx, () => "Conveno restarted.");
   }
 
   if (sub === "status") {
@@ -270,7 +286,7 @@ export async function runDaemon(ctx: Ctx, argv: string[]): Promise<number> {
   const suggestion = sub ? closest(sub, SUBCOMMANDS) : undefined;
   return fail(ctx, {
     what: sub ? `Unknown daemon command "${sub}"` : "conveno daemon needs a command",
-    fix: `Run ${cmd(t, "conveno daemon start")}, ${cmd(t, "conveno daemon stop")} or ${cmd(t, "conveno daemon status")}.`,
+    fix: `Run ${cmd(t, "conveno daemon start")}, ${cmd(t, "conveno daemon stop")}, ${cmd(t, "conveno daemon restart")} or ${cmd(t, "conveno daemon status")}.`,
     ...(suggestion ? { didYouMean: `Did you mean ${suggestion}?` } : {}),
     exit: 2,
     ref: "e_usage",

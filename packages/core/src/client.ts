@@ -73,6 +73,8 @@ export interface ConvenoClient extends ConvenoClientMethods {
   readonly daemonVersion?: string;
   /** Random per daemon process (from the handshake); a new value means the daemon restarted. */
   readonly daemonInstance?: string;
+  /** When the daemon process started (ISO time, from the handshake). Absent from older daemons. */
+  readonly daemonStartedAt?: string;
   /** Listen for daemon event notifications. Returns an unsubscribe function. */
   onEvent(handler: (event: EventPayload) => void): () => void;
   close(): Promise<void>;

@@ -66,6 +66,9 @@ async function show(c: Case): Promise<void> {
           signIn: async () => undefined,
           signOut: async () => undefined,
           stopService: async () => undefined,
+          startService: async () => undefined,
+          restartService: async () => undefined,
+          loginStart: async () => true,
           removeSetup: async () => undefined,
         }}
         onSetup={() => undefined}

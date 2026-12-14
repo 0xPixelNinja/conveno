@@ -475,3 +475,88 @@ describe("store: the account is checked with the server", () => {
     expect(account).toEqual({ signedIn: true, checked: false });
   });
 });
+
+describe("store: the background service", () => {
+  it("reads the version and start time from the handshake", async () => {
+    const client = fakeClient({
+      daemonVersion: "0.2.1",
+      daemonStartedAt: "2026-12-14T08:00:00.000Z",
+    });
+    const { store } = await make(client);
+    expect(store.getState().service).toEqual({
+      version: "0.2.1",
+      startedAt: "2026-12-14T08:00:00.000Z",
+    });
+  });
+
+  it("leaves the start time out for an older daemon", async () => {
+    const { store } = await make(fakeClient({ daemonVersion: "0.1.9" }));
+    expect(store.getState().service).toEqual({ version: "0.1.9" });
+  });
+
+  it("stays stopped after a stop from the app, and connects again on resume", async () => {
+    const first = fakeClient({ sessions: [session(1)] });
+    const second = fakeClient({ sessions: [session(1), session(2)] });
+    let opens = 0;
+    const { store } = await make(first, {
+      watchMs: 20,
+      backoffMs: [10],
+      connect: async () => {
+        opens++;
+        return opens === 1 ? first : second;
+      },
+    });
+    await store.actions.pauseService();
+    expect(first.closed).toBe(true);
+    expect(store.getState().connection).toBe("stopped");
+    expect(store.getState().service?.heldStopped).toBe(true);
+    // The watch timer runs many times: nothing connects again by itself.
+    await new Promise((r) => setTimeout(r, 150));
+    expect(opens).toBe(1);
+    expect(store.getState().connection).toBe("stopped");
+    await expect(store.actions.send("x", "hi")).rejects.toThrow(/Background service/);
+
+    await store.actions.resumeService();
+    expect(opens).toBe(2);
+    expect(store.getState().connection).toBe("ready");
+    expect(store.getState().service?.heldStopped).toBeUndefined();
+    expect(store.getState().sessions).toHaveLength(2);
+  });
+
+  it("stays paused, with the reason, when the service will not start", async () => {
+    const first = fakeClient();
+    let opens = 0;
+    const { store } = await make(first, {
+      watchMs: 20,
+      backoffMs: [10],
+      connect: async () => {
+        opens++;
+        if (opens === 1) return first;
+        throw new Error("The service did not start.");
+      },
+    });
+    await store.actions.pauseService();
+    await expect(store.actions.resumeService()).rejects.toThrow("The service did not start.");
+    await new Promise((r) => setTimeout(r, 100));
+    expect(opens).toBe(2);
+    expect(store.getState().connection).toBe("stopped");
+  });
+
+  it("checks a folder: home shorthand, relative to the launch folder, and plain errors", async () => {
+    const { store, ctx } = await make();
+    const { mkdir, writeFile } = await import("node:fs/promises");
+    const { join } = await import("node:path");
+    await mkdir(join(ctx.home, "code"), { recursive: true });
+    await writeFile(join(ctx.home, "file.txt"), "x");
+    await expect(store.actions.resolveFolder("~/code")).resolves.toBe(join(ctx.home, "code"));
+    await expect(store.actions.resolveFolder("~")).resolves.toBe(ctx.home);
+    await expect(store.actions.resolveFolder(join(ctx.home, "code"))).resolves.toBe(
+      join(ctx.home, "code"),
+    );
+    await expect(store.actions.resolveFolder("~/nope")).rejects.toThrow(
+      "There is no folder called ~/nope.",
+    );
+    await expect(store.actions.resolveFolder("~/file.txt")).rejects.toThrow("is a file");
+    await expect(store.actions.resolveFolder("  ")).rejects.toThrow("Type a folder.");
+  });
+});
