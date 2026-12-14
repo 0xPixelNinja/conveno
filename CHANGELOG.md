@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.8-rc.8 (2026-12-14)
+
+### Changed
+
+- Stopping Conveno (`conveno daemon stop` or Stop in the app) now holds until you start it again or log in. Before, an open AI session started it again a second later. While stopped, Conveno's tools in your AI sessions say it is stopped and how to start it.
+
+### Fixed
+
+- When an AI session starts Conveno, it now goes through the login service on Linux and macOS too, so the system restarts it after a crash.
+
 ## 0.2.8-rc.7 (2026-12-14)
 
 ### Fixed
