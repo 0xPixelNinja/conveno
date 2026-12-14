@@ -746,6 +746,17 @@ describe("hook", () => {
       expect(setCwd).toHaveBeenCalledWith({ sessionId: app.id, cwd: "/w", variant: "app" });
     });
 
+    it("leaves a chat row of the app's multi-chat host alone", async () => {
+      await run(
+        { ...app, variant: "app", serve: true, nativeId: "c1" },
+        {
+          workspacePaths: ["/work/elsewhere"],
+          transcriptPath: "/h/.gemini/antigravity/brain/c1/t.json",
+        },
+      );
+      expect(setCwd).not.toHaveBeenCalled();
+    });
+
     it("leaves a CLI row alone", async () => {
       await run(app, { cwd: "/elsewhere", transcriptPath: "/h/.gemini/antigravity-cli/t.json" });
       expect(setCwd).not.toHaveBeenCalled();

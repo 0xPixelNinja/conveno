@@ -4,6 +4,9 @@
 // serve process and the conversation, like Codex's threads (windows.ts). The serve's own MCP
 // session stands for no chat and is hidden (`isSharedMcpRow`). A host is known as a serve host by
 // its MCP session: it registered with `variant: "serve"` (it read its own command line).
+// The Antigravity desktop app has the same shape (one language server, one MCP server, many chats)
+// and uses this code with `variant: "hub"`; its chats are listed as `app` + `serve` (store.ts). Only
+// a real serve host is woken: the app's chats have no wake (hosted.ts).
 
 import { existsSync } from "node:fs";
 import { detectRepo } from "@conveno/core";
@@ -15,20 +18,28 @@ import { startServeWakes } from "./hosted.js";
 import { isRetired, register, samePath, touchHook, view } from "./sessions.js";
 import { reopen } from "./windows.js";
 
-/** Sessions of the serve process `pid`: its MCP session and its chats. Any status. */
+/** Does the row belong to a host with many chats: `agy remote-control serve` or the app's hub? */
+export const isMultiChatVariant = (r: Pick<SessionRow, "variant">): boolean =>
+  r.variant === "serve" || r.variant === "hub";
+
+/** Sessions of the serve or app host `pid`: its MCP session and its chats. Any status. */
 export function serveRows(daemon: Daemon, pid: number): SessionRow[] {
   return daemon.store
     .allSessions()
-    .filter((r) => r.variant === "serve" && r.hostPid === pid && !isRetired(r));
+    .filter((r) => isMultiChatVariant(r) && r.hostPid === pid && !isRetired(r));
 }
 
-/** Is `pid` a serve host: has a session registered as one. */
-export const isServeHost = (daemon: Daemon, pid: number | undefined): boolean =>
-  pid !== undefined && serveRows(daemon, pid).length > 0;
+/** Is `pid` a multi-chat host: has a session registered as one. `only` narrows it to one kind. */
+export const isServeHost = (
+  daemon: Daemon,
+  pid: number | undefined,
+  only?: "serve" | "hub",
+): boolean =>
+  pid !== undefined && serveRows(daemon, pid).some((r) => only === undefined || r.variant === only);
 
 /** A chat's session (not the host's MCP session). */
 export const isChatRow = (r: SessionRow): boolean =>
-  r.variant === "serve" && r.nativeId !== undefined;
+  isMultiChatVariant(r) && r.nativeId !== undefined;
 
 /** Does `session.bind` belong to the serve path: no caller of its own, a serve host? */
 export function servesBind(daemon: Daemon, p: IpcParams<"session.bind">): boolean {
@@ -129,7 +140,7 @@ async function makeChat(
       hostPid: pid,
       ...(mcp.hostPids !== undefined ? { hostPids: mcp.hostPids } : {}),
       ...(mcp.cliVersion !== undefined ? { cliVersion: mcp.cliVersion } : {}),
-      variant: "serve",
+      variant: mcp.variant === "hub" ? "hub" : "serve",
       resume: { nativeId },
     },
     found.root ? { root: found.root } : undefined,

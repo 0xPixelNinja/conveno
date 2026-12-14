@@ -35,8 +35,10 @@ export type RepoInfo = z.infer<typeof RepoInfo>;
  * A client of a CLI that is not the CLI itself: `app` is the Antigravity desktop app, which shares
  * agy's settings and so loads Conveno the same way. `serve` is `agy remote-control serve`, one
  * process that holds many chats: its MCP session (hidden) and one session per chat carry it.
+ * `hub` is the same shape in the desktop app (one language server, one MCP server, many chats).
+ * `hub` is only stored and sent to the daemon: a listed Session shows it as `app` and `serve`.
  */
-export const SessionVariant = z.enum(["app", "serve"]);
+export const SessionVariant = z.enum(["app", "serve", "hub"]);
 export type SessionVariant = z.infer<typeof SessionVariant>;
 
 export const Session = z.object({
@@ -50,7 +52,8 @@ export const Session = z.object({
   /** Set when the session is a desktop app of `cli` rather than the CLI. Screens say "Antigravity app". */
   variant: z.literal("app").optional(),
   /**
-   * A session of agy's `remote-control serve` (`variant: "serve"` in the store): its hidden MCP
+   * A session of a host that holds many chats: agy's `remote-control serve` (`variant: "serve"` in
+   * the store) or the desktop app (`hub`, listed with `variant: "app"` too): its hidden MCP
    * session or one of its chats. A field of its own, not a variant value, so clients older than
    * 0.2.8 (which know only `app`) still read the list.
    */

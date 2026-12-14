@@ -5,6 +5,8 @@ import { describe, expect, it } from "vitest";
 import {
   cleanStaleWmiScripts,
   defaultProcessIo,
+  isAgyAppHost,
+  isAgyMultiChatHost,
   isAgyServe,
   isAntigravityApp,
   isConvenoLauncher,
@@ -617,5 +619,38 @@ describe("isAgyServe", () => {
     expect(isAgyServe({ command: "/usr/bin/node agy remote-control serve" })).toBe(false);
     expect(isAgyServe({})).toBe(false);
     expect(isAgyServe(undefined)).toBe(false);
+  });
+});
+
+describe("isAgyAppHost", () => {
+  const win =
+    '"C:\\Users\\a\\AppData\\Local\\Programs\\Antigravity\\resources\\app\\bin\\language_server.exe" --standalone --override_ide_name antigravity --subclient_type hub --x 1';
+
+  it("is the app's language server, from a Windows command line or argv", () => {
+    expect(isAgyAppHost({ command: win })).toBe(true);
+    expect(isAgyMultiChatHost({ command: win })).toBe("app");
+    expect(
+      isAgyAppHost({
+        argv: [
+          "/opt/Antigravity/language_server_linux_x64",
+          "--override_ide_name=antigravity",
+          "--subclient_type=hub",
+        ],
+      }),
+    ).toBe(true);
+  });
+
+  it("is not another language server, another program or a serve host", () => {
+    expect(isAgyAppHost({ command: win.replace("--subclient_type hub", "") })).toBe(false);
+    expect(
+      isAgyAppHost({
+        command: win.replace("--override_ide_name antigravity", "--override_ide_name other"),
+      }),
+    ).toBe(false);
+    expect(isAgyAppHost({ command: win.replace("language_server.exe", "node.exe") })).toBe(false);
+    expect(isAgyAppHost({})).toBe(false);
+    expect(isAgyAppHost(undefined)).toBe(false);
+    expect(isAgyMultiChatHost({ command: "agy remote-control serve" })).toBe("serve");
+    expect(isAgyMultiChatHost({ command: "agy" })).toBeUndefined();
   });
 });

@@ -335,3 +335,75 @@ describe("agy serve host subagents", () => {
     expect(SUB).not.toBe(CONV_A);
   });
 });
+
+// The Antigravity desktop app: one language server (hub), one MCP server, many chats.
+describe("antigravity app host", () => {
+  const HUB = 7100;
+  const hubMcp = () =>
+    register(c, {
+      cli: "antigravity",
+      cwd: "/root/Antigravity",
+      pid: 9101,
+      hostPid: HUB,
+      variant: "hub",
+    });
+  const hubChat = (nativeId: string, over: Record<string, unknown> = {}) =>
+    c.call("session.bind", {
+      cli: "antigravity",
+      nativeId,
+      hostPid: HUB,
+      turnStart: true,
+      ...over,
+    });
+
+  it("makes a row per chat in its workspace, listed as the app with serve, MCP row hidden", async () => {
+    await hubMcp();
+    const a = (await hubChat(CONV_A, { workspace: hopnyx })).session as unknown as Row;
+    const b = (await hubChat(CONV_B, { workspace: hopnyx })).session as unknown as Row;
+    const o = (await hubChat(SUB, { workspace: huntx })).session as unknown as Row;
+    expect([a.name, b.name]).toEqual(["antigravity@hopnyx-1", "antigravity@hopnyx-2"]);
+    expect(a.cwd).toBe(hopnyx);
+    expect(o.cwd).toBe(huntx);
+    const rows = await list(true);
+    expect(rows).toHaveLength(3);
+    for (const s of rows as unknown as { variant?: string; serve?: boolean }[]) {
+      expect(s.variant).toBe("app");
+      expect(s.serve).toBe(true);
+    }
+    expect((await list()).map((s) => s.nativeId).sort()).toEqual([CONV_A, CONV_B, SUB].sort());
+  });
+
+  it("takes chats offline when the host exits and revives them under a new host", async () => {
+    await hubMcp();
+    const a = (await hubChat(CONV_A, { workspace: hopnyx })).session as unknown as Row;
+    h.dead.add(HUB);
+    h.daemon.sweep();
+    expect((await list(true)).every((s) => s.status === "offline")).toBe(true);
+    await register(c, {
+      cli: "antigravity",
+      cwd: "/root/Antigravity",
+      pid: 9102,
+      hostPid: 7101,
+      variant: "hub",
+    });
+    const back = (await hubChat(CONV_A, { workspace: hopnyx, hostPid: 7101 }))
+      .session as unknown as Row;
+    expect(back.id).toBe(a.id);
+    expect(back.status).not.toBe("offline");
+  });
+
+  it("starts no wake for the app's chats", async () => {
+    await hubMcp();
+    await hubChat(CONV_A, { workspace: hopnyx });
+    const r = await c.call("wake.host", {
+      cli: "antigravity",
+      nativeId: CONV_A,
+      exe: "C:\\x\\language_server.exe",
+      env: { ANTIGRAVITY_CSRF_TOKEN: "t", ANTIGRAVITY_LS_ADDRESS: "127.0.0.1:1" },
+      hostPid: HUB,
+    });
+    expect(r.hosted).toBe(false);
+    await hubChat(CONV_B, { workspace: huntx });
+    expect(wakes.started).toEqual([]);
+  });
+});

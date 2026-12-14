@@ -42,8 +42,8 @@ export interface SessionRow {
   turnHops: number;
   /** The CLI's own id for the session (`Session.nativeId`). */
   nativeId?: string;
-  /** A desktop app of the CLI (`Session.variant`). */
-  variant?: "app" | "serve";
+  /** A desktop app of the CLI (`Session.variant`); `serve` and `hub` hold many chats (see serve.ts). */
+  variant?: "app" | "serve" | "hub";
   /** Missed its heartbeats since then (`Session.awaySince`). */
   awaySince?: string;
   /** Ended for good (a Codex SessionEnd, an ACP host that exited): never adopted or revived. */
@@ -313,7 +313,7 @@ function toSessionRow(r: Row): SessionRow {
   if (spawnedBy !== undefined) row.spawnedBy = spawnedBy as SessionId;
   const nativeId = str(r.native_id);
   if (nativeId !== undefined) row.nativeId = nativeId;
-  if (r.variant === "app" || r.variant === "serve") row.variant = r.variant;
+  if (r.variant === "app" || r.variant === "serve" || r.variant === "hub") row.variant = r.variant;
   const away = str(r.away_since);
   if (away !== undefined) row.awaySince = away;
   const retired = str(r.retired_at);
@@ -352,6 +352,11 @@ export function toSession(row: SessionRow, unreadCount?: number): Session {
   if (row.nativeId !== undefined) s.nativeId = row.nativeId;
   if (row.variant === "app") s.variant = "app";
   else if (row.variant === "serve") s.serve = true;
+  else if (row.variant === "hub") {
+    // The desktop app's chats: an old client knows only "app", a new one also reads `serve`.
+    s.variant = "app";
+    s.serve = true;
+  }
   if (row.awaySince !== undefined && row.status !== "offline") s.awaySince = row.awaySince;
   return s;
 }
@@ -509,7 +514,7 @@ export class Store {
       cwd?: string;
       /** The repo moves with the folder: a new root, or `null` for none. Its remote hash is cleared. */
       repoRoot?: string | null;
-      variant?: "app" | "serve";
+      variant?: "app" | "serve" | "hub";
       /** `null` clears these. */
       awaySince?: string | null;
       spawnedBy?: string;

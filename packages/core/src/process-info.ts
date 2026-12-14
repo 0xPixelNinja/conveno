@@ -289,6 +289,37 @@ export function isAgyServe(entry: { command?: string; argv?: string[] } | undefi
   return i >= 0 && rest[i + 1] === "serve";
 }
 
+/**
+ * Is this process the Antigravity desktop app's language server (the one that runs every chat's
+ * hooks and starts Conveno's one MCP server)? Verified on Windows, app 2.40.0: the program is
+ * `language_server.exe` (other systems may name it `language_server_<os>_<arch>`) and its arguments
+ * hold `--override_ide_name antigravity` and `--subclient_type hub`. All three are required, so the
+ * agy CLI's own language server (no `hub`) is not taken for it.
+ */
+export function isAgyAppHost(entry: { command?: string; argv?: string[] } | undefined): boolean {
+  if (!entry) return false;
+  const args = argsOf(entry);
+  const name = (args[0] ?? "").split(/[\\/]/).pop()?.toLowerCase() ?? "";
+  if (!/^language_server(?:[_.-][\w.-]*)?$/.test(name)) return false;
+  const flag = (key: string, value: string): boolean =>
+    args.some((a, i) => {
+      if (a === `--${key}`) return args[i + 1]?.toLowerCase() === value;
+      return a.toLowerCase() === `--${key}=${value}`;
+    });
+  return flag("override_ide_name", "antigravity") && flag("subclient_type", "hub");
+}
+
+/**
+ * What kind of host holding many chats runs this process: `serve` (`agy remote-control serve`),
+ * `app` (the desktop app's language server), or undefined for anything else.
+ */
+export function isAgyMultiChatHost(
+  entry: { command?: string; argv?: string[] } | undefined,
+): "serve" | "app" | undefined {
+  if (isAgyServe(entry)) return "serve";
+  return isAgyAppHost(entry) ? "app" : undefined;
+}
+
 export interface AncestryOptions {
   /** Process whose parents are wanted. Default: this process. */
   pid?: number;
