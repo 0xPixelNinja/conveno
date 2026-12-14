@@ -1444,7 +1444,12 @@ describe("needs you in hooks", () => {
       const expires = Date.parse(arg.need.expiresAt);
       expect(expires).toBeGreaterThan(before + 3_500_000);
       expect(expires).toBeLessThanOrEqual(Date.now() + 3_600_000);
-      expect(wait).toHaveBeenCalledWith({ sessionId: me.id, id: bashId, timeoutMs: 300_000 });
+      expect(wait).toHaveBeenCalledWith({
+        sessionId: me.id,
+        id: bashId,
+        timeoutMs: 300_000,
+        endsWithConn: true,
+      });
       expect(markerExists()).toBe(true);
       // Answered: it is not set again or cleared by the hook.
       expect(client["needs.set"]).toHaveBeenCalledTimes(1);

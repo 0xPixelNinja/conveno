@@ -184,6 +184,9 @@ export const needsIpcMethods = {
       // Only watching (a question box in the starter's window): the answer is not handed over for
       // good, so it still reaches the adapter that is the request's own.
       peek: z.boolean().optional(),
+      // The wait ends the need when this connection closes. For a hook process that can be killed
+      // without a signal; long-lived adapters may reconnect and do not set it.
+      endsWithConn: z.boolean().optional(),
     }),
     result: z.object({
       outcome: z.enum(["answered", "timeout", "cleared"]),
