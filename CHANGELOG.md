@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.2.8-rc.10 (2026-12-20)
+
+### Added
+
+- The Grok chip (`cli-gk`) in the brand icons.
+
+### Fixed
+
+- Antigravity sessions stay wakeable when Antigravity restarts or updates itself and moves to a new port. Conveno now reads the new port before each wake instead of sending to the old one. Before, messages waited until someone typed in the chat.
+- When a wake can't reach Antigravity, the session shows why (for example "port 43655 refused") instead of quietly staying unwakeable. A brief refusal while Antigravity restarts no longer ends the wake.
+- A Codex session whose wake keeps failing no longer flips between wakeable and not wakeable, and Conveno tries it again after a Codex update.
+- Grok sessions pick up a renewed wake route after a failed send.
+
+### Changed
+
+- Dependency updates, including miniflare 5 for the relay tests.
+
 ## 0.2.8-rc.9 (2026-12-14)
 
 ### Fixed
