@@ -110,6 +110,8 @@ export interface ServeDeps {
   probeMs?: number;
   /** How long refusals on an unchanged route must go on before the route is called stale. Default 30 s. */
   refusalMs?: number;
+  /** Replaces the clock the refusal window runs on, for tests. */
+  now?: () => number;
   /** A line for the daemon log (a route change). Never anything from `env`. */
   log?: (line: string) => void;
   /** The route went stale and the relay ends: a short reason, never a secret. */
@@ -521,13 +523,30 @@ export async function serveRelay(w: RelayWindow, deps: ServeDeps): Promise<Relay
       ...(r.token !== undefined ? { ANTIGRAVITY_CSRF_TOKEN: r.token } : {}),
     };
   };
-  /** Ask the route's source again; take a changed route, and log where it moved (no token). */
+  // Set by any re-resolve that found another address or token, cleared by an answer from the route.
+  let changedSinceLastOk = false;
+  /**
+   * Ask the route's source again; take a changed route, and log where it moved (no token). Changed
+   * means another address or token, not another fingerprint: a handed route that the log names at
+   * the same port is the same route.
+   */
   const reresolve = async (): Promise<boolean> => {
-    const before = portOf();
+    const before = io.env?.ANTIGRAVITY_LS_ADDRESS;
+    const tokenBefore = io.env?.ANTIGRAVITY_CSRF_TOKEN;
     if (!(await route.refresh())) return false;
+    const portBefore = portOf();
     apply();
+    if (
+      io.env?.ANTIGRAVITY_LS_ADDRESS === before &&
+      io.env?.ANTIGRAVITY_CSRF_TOKEN === tokenBefore
+    ) {
+      return false;
+    }
     const after = portOf();
-    deps.log?.(before !== after ? `route changed: port ${before} -> ${after}` : "route changed");
+    deps.log?.(
+      portBefore !== after ? `route changed: port ${portBefore} -> ${after}` : "route changed",
+    );
+    changedSinceLastOk = true;
     return true;
   };
   // While agy restarts, its record or log can lag and the same route refuses for a moment: that is
@@ -536,10 +555,21 @@ export async function serveRelay(w: RelayWindow, deps: ServeDeps): Promise<Relay
   let refusals = 0;
   let firstRefusal = 0;
   const refusedAgain = (): boolean => {
-    const t = Date.now();
+    const t = (deps.now ?? Date.now)();
     if (refusals === 0) firstRefusal = t;
     refusals++;
     return refusals >= 2 && t - firstRefusal >= refusalMs;
+  };
+  /** Read a probe's answer: a refusal is `retry` until the route changed or the window passed. */
+  const judge = (r: "ok" | RouteFailure): "ok" | "retry" | RouteFailure => {
+    if (r === "ok") {
+      refusals = 0;
+      changedSinceLastOk = false;
+    } else if (r === "refused" || r === "unauthorized") {
+      const long = refusedAgain();
+      return long || changedSinceLastOk ? r : "retry";
+    }
+    return r;
   };
   if (w.serve === true && (await route.refresh())) apply();
   else if (w.env.ANTIGRAVITY_LS_ADDRESS) {
@@ -568,22 +598,16 @@ export async function serveRelay(w: RelayWindow, deps: ServeDeps): Promise<Relay
         ? `port ${portOf()} rejected the token`
         : "conversation not found";
   /**
-   * Probe the conversation; on a stale answer re-resolve the route and probe once more. `retry`:
-   * refused or rejected on a route that did not change, not yet for long enough to call stale.
+   * Probe the conversation; on a stale answer re-resolve the route and probe once more. The answer
+   * is read with `judge` by the caller that accepts it.
    */
-  const probe = async (id: string): Promise<"ok" | "retry" | RouteFailure> => {
+  const probe = async (id: string): Promise<"ok" | RouteFailure> => {
     const r = await probeConversation(io, exe, id);
-    if (r === "ok") refusals = 0;
     if (r === "ok" || r === "other") return r;
-    const changed = await reresolve();
-    const again = await probeConversation(io, exe, id);
-    if (again === "ok") refusals = 0;
-    if (again === "refused" || again === "unauthorized") {
-      return refusedAgain() || changed ? again : "retry";
-    }
-    return again;
+    await reresolve();
+    return probeConversation(io, exe, id);
   };
-  const first = await probe(conversationId);
+  const first = judge(await probe(conversationId));
   if (first === "not_found") {
     deps.onStale?.(staleText(first));
     return "gone";
@@ -672,9 +696,10 @@ export async function serveRelay(w: RelayWindow, deps: ServeDeps): Promise<Relay
       }
       if (w.serve === true) await reresolve();
       const sendsBefore = sends;
-      const r = await probe(conversationId);
+      const answer = await probe(conversationId);
       // A send ran during the probe: its answer is older than the send's own.
       if (sending || sends !== sendsBefore) return;
+      const r = judge(answer);
       if (r === "not_found") endGone();
       else if (r === "refused" || r === "unauthorized") endStale(staleText(r));
       else if (r === "ok") route.markLive();
@@ -765,7 +790,7 @@ export async function serveRelay(w: RelayWindow, deps: ServeDeps): Promise<Relay
           try {
             // A serve host rewrites its record when it restarts its server: read it before each send.
             if (w.serve === true) await reresolve();
-            const known = await probe(target);
+            const known = judge(await probe(target));
             // A conversation agy no longer knows takes nothing: keep the messages and stop.
             if (known === "not_found") {
               endGone();
@@ -780,9 +805,8 @@ export async function serveRelay(w: RelayWindow, deps: ServeDeps): Promise<Relay
             const body = relayText(text, messages.length);
             let r = await sendDetailed(io, exe, target, body);
             // Refused, rejected or unknown: nothing was taken. Re-resolve and try once more.
-            let changed = false;
             if (r.result === "failed" && r.failure !== undefined && isStaleFailure(r.failure)) {
-              changed = await reresolve();
+              await reresolve();
               r = await sendDetailed(io, exe, target, body);
             }
             if (r.result === "unknown") {
@@ -795,12 +819,14 @@ export async function serveRelay(w: RelayWindow, deps: ServeDeps): Promise<Relay
             if (r.result !== "failed") {
               failures = 0;
               refusals = 0;
+              changedSinceLastOk = false;
               route.markLive();
               return true;
             }
             if (r.failure !== undefined && isStaleFailure(r.failure)) {
               const f = r.failure;
-              if (f === "not_found" || changed || refusedAgain()) {
+              const long = refusedAgain();
+              if (f === "not_found" || changedSinceLastOk || long) {
                 endStale(staleText(f));
                 return false;
               }

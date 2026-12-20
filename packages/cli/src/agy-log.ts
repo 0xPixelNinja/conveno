@@ -181,8 +181,11 @@ export function agyLogFollower(opts: {
     try {
       const { size } = await stat(file);
       if (size <= offset) return [];
-      const from = size - offset > POLL_BYTES_MAX ? size - POLL_BYTES_MAX : offset;
-      const text = rest + (await readRange(file, from, size - from));
+      const skip = size - offset > POLL_BYTES_MAX;
+      const from = skip ? size - POLL_BYTES_MAX : offset;
+      const read = await readRange(file, from, size - from);
+      // A read that starts mid-file starts mid-line: drop that line.
+      const text = skip ? read.slice(read.indexOf("\n") + 1) : rest + read;
       const end = text.lastIndexOf("\n") + 1;
       const events: AgyLogEvent[] = [];
       for (const line of text.slice(0, end).split("\n")) {
@@ -306,8 +309,8 @@ export function agyLogFollower(opts: {
         if (size === offset) return [];
         const skip = size - offset > POLL_BYTES_MAX;
         const from = skip ? size - POLL_BYTES_MAX : offset;
-        if (skip) rest = "";
-        const text = rest + (await readRange(file, from, size - from));
+        const read = await readRange(file, from, size - from);
+        const text = skip ? read.slice(read.indexOf("\n") + 1) : rest + read;
         const end = text.lastIndexOf("\n") + 1;
         rest = text.slice(end);
         offset = size - Buffer.byteLength(rest, "utf8");

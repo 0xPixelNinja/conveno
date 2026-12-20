@@ -1181,23 +1181,39 @@ describe("serveRelay", () => {
     });
 
     it("ignores an idle probe that a send overlapped", async () => {
-      let up = true;
+      let file: typeof before = before;
+      let held = false;
+      let blocked = false;
       let release: (() => void) | undefined;
+      let mode: "ok" | "hold" | "inject" | "after" = "ok";
       const stale: string[] = [];
       const run = vi.fn<SendRun>(async (_f, args) => {
-        if (args[1] === "get-conversation-metadata" && !up) {
-          await new Promise<void>((r) => (release = r));
-          return refused("43655");
+        if (args[1] === "get-conversation-metadata") {
+          if (mode === "inject") return { result: "unknown" as const, stdout: "" };
+          if (mode === "hold" && !held) {
+            held = true;
+            blocked = true;
+            await new Promise<void>((r) => (release = r));
+            return refused("39481");
+          }
+          if (mode === "after") {
+            mode = "ok";
+            return refused("39481");
+          }
+          return ok("{}");
         }
-        return ok(args[1] === "send-message" ? sentTo(CONV) : "{}");
+        return mode === "inject" ? { result: "failed" as const, stdout: "" } : ok(sentTo(CONV));
       });
       const runWaker: RunWaker = async (o) => {
-        up = false;
-        await vi.waitFor(() => expect(release).toBeDefined());
-        up = true;
+        // The idle check finds the new route, then waits on a probe that will be refused.
+        file = after;
+        mode = "hold";
+        await vi.waitFor(() => expect(blocked).toBe(true));
+        mode = "inject";
         await o.inject("hi", [], {} as never);
+        mode = "after";
         release?.();
-        await new Promise((r) => setTimeout(r, 30));
+        await new Promise((r) => setTimeout(r, 40));
         return "aborted";
       };
       await serveRelay(
@@ -1205,16 +1221,119 @@ describe("serveRelay", () => {
         deps({
           platform: "linux",
           run,
-          serverFile: async () => before,
+          serverFile: async () => file,
           connect: async () => fakeClient(sessions),
           runWaker,
           probeMs: 5,
-          refusalMs: 0,
           onStale: (r) => stale.push(r),
           watch: async () => undefined,
         }),
       );
       expect(stale).toEqual([]);
+    });
+
+    it("keeps retrying refusals inside the window and ends once they go on past it", async () => {
+      let clock = 0;
+      const stale: string[] = [];
+      const results: boolean[] = [];
+      const runWaker: RunWaker = async (o) => {
+        results.push(await o.inject("hi", [], {} as never));
+        clock = 10_000;
+        results.push(await o.inject("hi", [], {} as never));
+        clock = 29_999;
+        results.push(await o.inject("hi", [], {} as never));
+        expect(stale).toEqual([]);
+        clock = 30_000;
+        results.push(await o.inject("hi", [], {} as never));
+        return "aborted";
+      };
+      let live = new Map([["43655", TOKEN_A]]);
+      const end = await serveRelay(
+        serveWin(),
+        deps({
+          platform: "linux",
+          run: agentapi(() => live, []),
+          serverFile: async () => before,
+          connect: async () => fakeClient(sessions),
+          runWaker: async (o) => {
+            live = new Map();
+            return runWaker(o);
+          },
+          now: () => clock,
+          onStale: (r) => stale.push(r),
+          watch: async () => undefined,
+        }),
+      );
+      expect(results).toEqual([false, false, false, false]);
+      expect(end).toBe("route_stale: port 43655 refused");
+      expect(stale).toEqual(["port 43655 refused"]);
+    });
+
+    it("ends an idle route that changed and still refuses, though the change was read before the probe", async () => {
+      let file: typeof before = before;
+      const stale: string[] = [];
+      const runWaker: RunWaker = async (o) => {
+        file = after;
+        await new Promise((r) => o.signal?.addEventListener("abort", r));
+        return "aborted";
+      };
+      const end = await serveRelay(
+        serveWin(),
+        deps({
+          platform: "linux",
+          run: agentapi(() => new Map([["43655", TOKEN_A]]), []),
+          serverFile: async () => file,
+          connect: async () => fakeClient(sessions),
+          runWaker,
+          probeMs: 10,
+          onStale: (r) => stale.push(r),
+          watch: async () => undefined,
+        }),
+      );
+      expect(end).toBe("route_stale: port 39481 refused");
+      expect(stale).toEqual(["port 39481 refused"]);
+    });
+
+    it("a window's handed route that the log names at the same port is not a change", async () => {
+      const dir = await mkdtemp(join(tmpdir(), "agy-log-"));
+      try {
+        await mkdir(join(dir, "log"));
+        await writeFile(
+          join(dir, "log", "cli-20261220_172516.log"),
+          `Starting language server process with pid 77\nLanguage server listening on random port at 4567 for HTTP\n`,
+        );
+        let live = new Map([["4567", "t"]]);
+        const stale: string[] = [];
+        const lines: string[] = [];
+        const calls: string[][] = [];
+        const sent: boolean[] = [];
+        const runWaker: RunWaker = async (o) => {
+          live = new Map();
+          sent.push(await o.inject("hi", [], {} as never));
+          expect(stale).toEqual([]);
+          live = new Map([["4567", "t"]]);
+          sent.push(await o.inject("hi", [], {} as never));
+          return "aborted";
+        };
+        await serveRelay(
+          win({ agyPid: 77, appDataDir: dir }),
+          deps({
+            platform: "linux",
+            run: agentapi(() => live, calls),
+            connect: async () => fakeClient(sessions),
+            runWaker,
+            log: (l) => lines.push(l),
+            onStale: (r) => stale.push(r),
+            watch: async () => undefined,
+          }),
+        );
+        expect(sent).toEqual([false, true]);
+        expect(stale).toEqual([]);
+        expect(lines).toEqual([]);
+        expect(calls.filter((c) => c[0] === "send-message")).toHaveLength(1);
+      } finally {
+        await rm(dir, { recursive: true, force: true });
+      }
     });
 
     it("ends after a capped number of failed sends instead of requeueing forever", async () => {
