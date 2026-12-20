@@ -36,7 +36,7 @@ import {
   type RelayFrame,
 } from "@conveno/protocol";
 import { exportJWK, generateKeyPair, type JWTPayload, SignJWT } from "jose";
-import { Response as MfResponse, Miniflare } from "miniflare";
+import { convertV4MiniflareOptions, Response as MfResponse, Miniflare } from "miniflare";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { softApprover } from "../../crypto/src/test-webauthn.js";
 
@@ -128,32 +128,34 @@ function startRelay(
     compatibilityDate: COMPAT_DATE,
     serviceBindings: { RELAY: { name: "relay", entrypoint: "AccountAdmin" } },
   };
-  return new Miniflare({
-    ...(persist ? { durableObjectsPersist: persist } : {}),
-    workers: [
-      {
-        name: "relay",
-        modules: true,
-        scriptPath: fileURLToPath(new URL("../dist/index.js", import.meta.url)),
-        compatibilityDate: COMPAT_DATE,
-        durableObjects: { ACCOUNT_ROOM: { className: "AccountRoom", useSQLite: true } },
-        bindings: {
-          ACCOUNT_JWKS_URL: `${ISSUER}/api/auth/jwks`,
-          ACCOUNT_ISSUER: ISSUER,
-          ACCOUNT_AUDIENCE: "conveno",
-          ...vars,
+  return new Miniflare(
+    convertV4MiniflareOptions({
+      ...(persist ? { resourcePersistencePath: persist } : {}),
+      workers: [
+        {
+          name: "relay",
+          modules: true,
+          scriptPath: fileURLToPath(new URL("../dist/index.js", import.meta.url)),
+          compatibilityDate: COMPAT_DATE,
+          durableObjects: { ACCOUNT_ROOM: { className: "AccountRoom", useSQLite: true } },
+          bindings: {
+            ACCOUNT_JWKS_URL: `${ISSUER}/api/auth/jwks`,
+            ACCOUNT_ISSUER: ISSUER,
+            ACCOUNT_AUDIENCE: "conveno",
+            ...vars,
+          },
+          ...(account
+            ? { serviceBindings: { ACCOUNT: { name: "account", entrypoint: "RelayHooks" } } }
+            : {}),
+          outboundService: (req: Request) =>
+            new URL(req.url).pathname === "/api/auth/jwks"
+              ? MfResponse.json({ keys })
+              : new MfResponse("not found", { status: 404 }),
         },
-        ...(account
-          ? { serviceBindings: { ACCOUNT: { name: "account", entrypoint: "RelayHooks" } } }
-          : {}),
-        outboundService: (req: Request) =>
-          new URL(req.url).pathname === "/api/auth/jwks"
-            ? MfResponse.json({ keys })
-            : new MfResponse("not found", { status: 404 }),
-      },
-      ...(account ? [accountWorker] : []),
-    ],
-  });
+        ...(account ? [accountWorker] : []),
+      ],
+    }),
+  );
 }
 
 /** What the relay reported to the account service as revoked. */
