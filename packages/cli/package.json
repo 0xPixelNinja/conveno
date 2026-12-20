@@ -54,10 +54,10 @@
     "prepack": "node ../../scripts/copy-legal.mjs && node ../../scripts/copy-npm-readme.mjs"
   },
   "dependencies": {
-    "@agentclientprotocol/sdk": "2.13.0",
-    "@decimalturn/toml-patch": "3.3.5",
+    "@agentclientprotocol/sdk": "2.15.0",
+    "@decimalturn/toml-patch": "3.3.6",
     "@modelcontextprotocol/sdk": "1.32.2",
-    "@noble/ciphers": "2.4.0",
+    "@noble/ciphers": "2.5.0",
     "@noble/curves": "2.5.0",
     "@noble/hashes": "2.5.0",
     "ink": "8.0.0",
@@ -80,7 +80,7 @@
     "@conveno/daemon": "workspace:*",
     "@conveno/mcp": "workspace:*",
     "@conveno/protocol": "workspace:*",
-    "@types/react": "19.3.3",
+    "@types/react": "19.3.4",
     "ink-testing-library": "4.0.0"
   }
 }

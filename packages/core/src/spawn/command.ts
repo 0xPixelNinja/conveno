@@ -11,11 +11,7 @@ import {
 
 /** Stable reasons a start is refused. The app words them itself; the CLI prints `message` and `fix`. */
 export type SpawnErrorCode =
-  | "outside-home"
-  | "adapter-missing"
-  | "no-npx"
-  | "acp-missing"
-  | "no-window";
+  "outside-home" | "adapter-missing" | "no-npx" | "acp-missing" | "no-window";
 
 /** Why a CLI cannot be started the way the caller asked. The message is shown to the user. */
 export class SpawnError extends Error {

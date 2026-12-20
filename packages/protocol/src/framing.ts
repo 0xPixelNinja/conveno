@@ -6,8 +6,7 @@ export const MAX_LINE_BYTES = 1024 * 1024;
 export type FrameErrorCode = "line_too_long" | "invalid_json" | "incomplete_line";
 
 export type FrameResult =
-  | { ok: true; value: unknown }
-  | { ok: false; error: { code: FrameErrorCode; message: string } };
+  { ok: true; value: unknown } | { ok: false; error: { code: FrameErrorCode; message: string } };
 
 /** Serialise `obj` as one NDJSON line (JSON + `\n`). Throws if the line would exceed `maxLineBytes`. */
 export function encodeFrame(obj: unknown, maxLineBytes: number = MAX_LINE_BYTES): string {

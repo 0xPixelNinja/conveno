@@ -157,8 +157,7 @@ export function resolveRemote(hub: RelayHub, to: string): Session | undefined {
 
 /** Why a message to `<computer>:<name>` cannot be sent, when that is not just a wrong session name. */
 export type Unreachable =
-  | { why: "unknown"; prefix: string }
-  | { why: "relay_down" | "offline"; computer: string };
+  { why: "unknown"; prefix: string } | { why: "relay_down" | "offline"; computer: string };
 
 /**
  * For a name shaped `<computer>:<name>` that matched no remote session: whether the computer is

@@ -25,9 +25,7 @@ export interface RunMarker {
 
 /** What `readMarker` found. A file that cannot be parsed still counts as a marker. */
 export type MarkerState =
-  | { kind: "none" }
-  | { kind: "found"; marker: RunMarker }
-  | { kind: "unreadable"; raw: string };
+  { kind: "none" } | { kind: "found"; marker: RunMarker } | { kind: "unreadable"; raw: string };
 
 const MARKER_NAME = "real-cli-run.json";
 

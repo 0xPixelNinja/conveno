@@ -750,8 +750,7 @@ export type ParsedIpcRequest = {
 }[IpcMethodName];
 
 export type ParseRequestResult =
-  | { ok: true; request: ParsedIpcRequest }
-  | { ok: false; id: RpcId | null; error: RpcErrorObject };
+  { ok: true; request: ParsedIpcRequest } | { ok: false; id: RpcId | null; error: RpcErrorObject };
 
 function isMethod(name: string): name is IpcMethodName {
   return Object.hasOwn(ipcMethods, name);
