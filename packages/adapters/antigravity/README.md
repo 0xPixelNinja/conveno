@@ -112,6 +112,22 @@ What Conveno does with it:
 - Wakes are per chat: the daemon keys a hosted wake by serve pid and conversation. The address and token a relay hands over are kept in memory for the serve process, and the other chats of that process are woken with them (`agentapi send-message <conversation>`), now and when a chat appears later. A chat's relay never follows the window to another conversation.
 - A chat's session has no MCP heartbeat of its own: it lives while the serve process does. When that process exits, every chat session goes offline. A chat seen again under a new serve process (same conversation) comes back with its id and mail.
 
+### When agy moves its server (adaptive routes)
+
+Verified live on Linux, 2026-12-20: `agy remote-control serve` (pid 2401020) updated itself to 1.6.1 and restarted its language server inside the same pid. The HTTP port changed from 43655 to 39481, and agy rewrote `~/.gemini/antigravity-cli/daemon/cli-server.json` (mode 0600) with `pid`, `port`, `csrfToken`, `startedAt`, `version`, `logFile` and `mode` (`"remote-control"`). The serve process also started a new `conveno mcp` child under the same pid. Conveno at that time kept the Dec 14 address from the relay hand-over, requeued sends forever with nothing logged, and showed the chat as `live`.
+
+What Conveno does now:
+
+- A serve chat's wake takes its route from `cli-server.json` when the file's `pid` is the serve process and that process is alive (`mode` is not checked; the pid is the proof). It reads the file again before each send. When `startedAt` or the port changes, it uses the new port and token and its log reader follows the new `logFile`. A serve chat then needs no `conveno agy-relay` hand-over. The hand-over still works when there is no usable file.
+- A refused connection, a 401/403, or an unknown conversation counts as a stale route. The wake reads the route again and retries once. If that also fails, or 5 sends in a row fail some other way, the wake ends. The daemon log gets one line such as `wake of the antigravity serve chat 38995289 (pid N): ended (route_stale: port 43655 refused)`. The session shows `wakeable: false` and `wakeIssue` (in `conveno status --json`, whoami's "Idle wake" line and `conveno doctor`). Messages stay queued.
+- The next `Stop` hands the chat to the daemon again, even though it already did once for that conversation and daemon. If the route has not changed since it went stale, the daemon refuses and the hook asks for the relay step.
+- A hook of the serve process, and a new MCP registration under the same pid, make its wakes read the route again. An idle wake checks its route about every 60 s (`agentapi get-conversation-metadata`).
+- A window `conveno spawn-run` started, or one handed over from the agent's shell, reads the port again from the newest log of its agy process after a failure. The token stays the one it has. If agy made a new token, the next turn end asks for the relay step again.
+- The log reader also switches by itself when a newer `cli-*.log` of the same agy process appears.
+- On Linux the agy pid is paired with its start time (`/proc/<pid>/stat` field 22), so a reused pid ends the wake. Elsewhere it is the pid only.
+
+Not verified: whether the CSRF token changed at the 1.6.1 restart (assumed yes, and handled); whether older agy versions write `startedAt`, `logFile` or `mode`; the exact text `agentapi` prints for a refused connection or a rejected token (matched loosely: `connection refused`, `401`/`403`, `Unauthenticated`, `PermissionDenied`, `csrf`); interactive windows restarting their server inside the same pid; all of this on Windows and macOS. agy 1.6.1's binary has `agy server restart` ("Safely restart the server ... --wait / --force") and the string "shared server (pid %d) is managed by remote-control; run `agy remote-control stop` instead", so `agy server restart` probably refuses a serve process. Not run.
+
 Not verified: that the serve process's own command line and the MCP server's ancestry give the same host pid on Windows and macOS; that `workspacePaths` is always set for a chat; how agy treats a conversation another agent API client created; whether `agentapi send-message` works for a chat with no hook seen yet. A chat that never calls a hook or a tool is invisible.
 
 ## Desktop app

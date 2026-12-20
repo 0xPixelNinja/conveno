@@ -6,6 +6,7 @@ import type { ConfigChange } from "@conveno/core";
 import { afterEach, describe, expect, it } from "vitest";
 import { main } from "./main.js";
 import { fakeAdapter, type TestCtx, testCtx } from "./test-utils.js";
+import { VERSION } from "./version.js";
 
 const ctxs: TestCtx[] = [];
 afterEach(async () => {
@@ -270,6 +271,26 @@ describe("doctor: daemon version", () => {
     expect(c.outText()).toContain("running 0.0.1");
     expect(c.errText()).toContain("background service is from");
     expect(c.errText()).toContain("conveno daemon stop");
+  });
+});
+
+describe("doctor: sessions whose wake route went stale", () => {
+  it("names each session that cannot be woken and why", async () => {
+    const connect = (async () => ({
+      daemonVersion: VERSION,
+      close: async () => undefined,
+      "session.list": async () => ({
+        sessions: [
+          { name: "antigravity@hopnyx-1", wakeable: false, wakeIssue: "port 43655 refused" },
+          { name: "claude@hopnyx-1", wakeable: true },
+        ],
+      }),
+    })) as never;
+    const c = await make({ adapters: [planned()], connect });
+    expect(await main(["doctor"], c)).toBe(0);
+    expect(c.errText()).toContain("1 session cannot be woken right now.");
+    expect(c.errText()).toContain("antigravity@hopnyx-1: port 43655 refused");
+    expect(c.errText()).not.toContain("claude@hopnyx-1");
   });
 });
 

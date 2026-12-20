@@ -34,7 +34,7 @@ export function tierFor(daemon: Daemon, row: SessionRow): DeliveryTier {
   if (row.deliveryTier === "acp") return "acp";
   if (listenerConnected(daemon, row.id)) return "live";
   if (row.status === "busy" && daemon.listeners.has(row.id)) return "live";
-  if (daemonWakerFor(daemon, row)) return "live";
+  if (daemonWakerFor(daemon, row) && !daemon.wakersOff.has(row.id)) return "live";
   return row.deliveryTier;
 }
 
@@ -88,8 +88,11 @@ export function listenerGone(daemon: Daemon, conn: Conn): void {
   }
 }
 
+/** The waker that may be asked for `row`. One on trial after a cooldown is asked but not "live". */
 function daemonWakerFor(daemon: Daemon, row: SessionRow): DaemonWake | undefined {
-  if (row.nativeId === undefined || daemon.wakersOff.has(row.id)) return undefined;
+  if (row.nativeId === undefined || daemon.wakersOff.get(row.id)?.retrying === false) {
+    return undefined;
+  }
   return daemon.wakers[row.cli];
 }
 
@@ -177,6 +180,8 @@ function startDaemonWake(daemon: Daemon, id: SessionId): void {
     daemon.daemonWaking.delete(id);
     if (outcome === "queued" || outcome === "unknown" || daemon.stopping) {
       daemon.wakeRetry.delete(id);
+      // Only a wake the tool took proves the waker: a timeout leaves a session on trial there.
+      if (outcome === "queued" && daemon.wakersOff.delete(id)) daemon.relay?.sessionsChanged();
       if (!daemon.stopping) {
         // `queued`: the tool holds them until its turn starts. `unknown`: never handed over again.
         // Either is ignored for messages the observer already confirmed delivered.
@@ -201,7 +206,15 @@ function startDaemonWake(daemon: Daemon, id: SessionId): void {
     }
     if (outcome === "unsupported") {
       daemon.wakeRetry.delete(id);
-      daemon.wakersOff.add(row.id);
+      const version = daemon.store.getSession(id)?.cliVersion;
+      daemon.wakersOff.set(row.id, {
+        atMs: daemon.now().getTime(),
+        retrying: false,
+        ...(version !== undefined ? { version } : {}),
+      });
+      daemon.log.note(
+        `the ${row.cli} waker cannot wake ${row.name}: off for ${WAKERS_OFF_MS / 60_000} min or until ${row.cli} changes`,
+      );
       daemon.relay?.sessionsChanged();
     }
     if (daemon.store.getSession(id)?.status === "offline") {
@@ -211,6 +224,36 @@ function startDaemonWake(daemon: Daemon, id: SessionId): void {
     requeueFor(daemon, id, ids);
     if (outcome === "failed") scheduleWakeRetry(daemon, id);
   })();
+}
+
+/**
+ * How long a session's daemon waker stays off after \`unsupported\`. An update of the CLI (a new
+ * version at its next registration) turns it back on sooner.
+ */
+export const WAKERS_OFF_MS = 10 * 60_000;
+
+/**
+ * Ask daemon wakers again after their cooldown, and turn them fully back on when the CLI's version
+ * changed. After a cooldown the session stays `next_turn` until a wake goes through, so one that
+ * can never wake (no waker binary, a shim) does not flap between live and not. Sweep.
+ */
+export function wakersBackOn(daemon: Daemon, nowMs: number): void {
+  for (const [id, off] of [...daemon.wakersOff]) {
+    const row = daemon.store.getSession(id);
+    if (!row) {
+      daemon.wakersOff.delete(id);
+      continue;
+    }
+    const updated = row.cliVersion !== off.version;
+    if (!updated && (off.retrying !== false || nowMs - off.atMs < WAKERS_OFF_MS)) continue;
+    if (updated) daemon.wakersOff.delete(id);
+    else daemon.wakersOff.set(id, { ...off, retrying: true });
+    daemon.log.note(
+      `the ${row.cli} waker is on again for ${row.name} (${updated ? `${row.cli} changed` : "cooldown over"})`,
+    );
+    daemon.relay?.sessionsChanged();
+    if (row.status === "idle") daemonWake(daemon, id as SessionId);
+  }
 }
 
 /** Try a daemon wake of \`id\` again later, each time waiting twice as long, up to a cap. */

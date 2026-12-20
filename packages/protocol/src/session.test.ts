@@ -36,6 +36,14 @@ describe("SessionName", () => {
 });
 
 describe("Session", () => {
+  it("carries a wake issue, and a client that predates the field still reads the session", () => {
+    const s = { ...sessionFixture(), wakeable: false, wakeIssue: "port 43655 refused" };
+    expect(Session.parse(s).wakeIssue).toBe("port 43655 refused");
+    const older = Session.omit({ wakeIssue: true });
+    expect(older.safeParse(s).success).toBe(true);
+    expect(Session.safeParse({ ...s, wakeIssue: "" }).success).toBe(false);
+  });
+
   it("accepts a minimal session", () => {
     expect(Session.safeParse(sessionFixture()).success).toBe(true);
   });

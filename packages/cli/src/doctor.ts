@@ -246,6 +246,19 @@ export async function runDoctor(ctx: Ctx, argv: string[] = []): Promise<number> 
         ];
         ok++;
       }
+      // Sessions whose wake ended on a stale route (the tool's server moved or refused).
+      const stuck = sessions.filter((s) => s.wakeIssue !== undefined && s.wakeable !== true);
+      if (stuck.length > 0) {
+        warnings++;
+        notes.push(
+          warnBlock(
+            t,
+            `${plural(stuck.length, "session")} cannot be woken right now.`,
+            "Each is tried again at its next turn end. Messages to them wait until then.",
+            stuck.map((s) => `${s.name}: ${s.wakeIssue}`).join("; "),
+          ),
+        );
+      }
     } finally {
       await client.close().catch(() => undefined);
     }

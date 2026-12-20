@@ -880,40 +880,63 @@ const relayEnded = askedMarker("agy-relay-ended");
 /** The quiet wake was handed to the daemon once for this conversation, window and daemon. */
 const quietTried = askedMarker("agy-quiet-tried");
 
-/** What `agy server` publishes (`<home>/.gemini/antigravity-cli/daemon/cli-server.json`, agy 1.5.29). */
-interface SharedServer {
+/**
+ * What agy's server publishes in `<home>/.gemini/antigravity-cli/daemon/cli-server.json` (mode
+ * 0600): `agy server` (agy 1.5.29) and `agy remote-control serve` (1.6.1, which also writes
+ * `startedAt`, `version`, `logFile` and `mode` "remote-control", and rewrites the file when it
+ * restarts its language server inside the same process). `csrfToken` is a secret.
+ */
+export interface ServerFile {
   pid: number;
   port: number;
   csrfToken: string;
   exePath?: string;
+  /** Changes when the server restarts, also inside the same process. Not a secret. */
+  startedAt?: string;
+  version?: string;
+  logFile?: string;
+  mode?: string;
 }
 
-const sharedServerFile = (): string =>
-  join(homedir(), ".gemini", "antigravity-cli", "daemon", "cli-server.json");
+export const serverFilePath = (home: string = homedir()): string =>
+  join(home, ".gemini", "antigravity-cli", "daemon", "cli-server.json");
 
-/** agy's hidden shared CLI server, when one has published itself. Never throws. */
-async function sharedServer(): Promise<SharedServer | undefined> {
-  const raw = await readText(sharedServerFile()).catch(() => null);
+/** agy's server record, when one is published and well formed. Never throws. */
+export async function readServerFile(
+  path: string = serverFilePath(),
+): Promise<ServerFile | undefined> {
+  const raw = await readText(path).catch(() => null);
   if (raw === null) return undefined;
   try {
     const v: unknown = JSON.parse(raw);
     if (!isObject(v)) return undefined;
-    const { pid, port, csrfToken, exePath } = v;
+    const { pid, port, csrfToken, exePath, startedAt, version, logFile, mode } = v;
     if (typeof pid !== "number" || !Number.isInteger(pid) || pid <= 0) return undefined;
     if (typeof port !== "number" || !Number.isInteger(port) || port <= 0 || port > 65535) {
       return undefined;
     }
     if (typeof csrfToken !== "string" || !TOKEN.test(csrfToken)) return undefined;
+    const text = (x: unknown, max: number): x is string =>
+      typeof x === "string" && x !== "" && x.length <= max;
+    const at =
+      typeof startedAt === "number" && Number.isFinite(startedAt) ? String(startedAt) : startedAt;
     return {
       pid,
       port,
       csrfToken,
-      ...(typeof exePath === "string" && exePath !== "" ? { exePath } : {}),
+      ...(text(exePath, 4096) ? { exePath } : {}),
+      ...(text(at, 64) ? { startedAt: at } : {}),
+      ...(text(version, 64) ? { version } : {}),
+      ...(text(logFile, 4096) ? { logFile } : {}),
+      ...(text(mode, 64) ? { mode } : {}),
     };
   } catch {
     return undefined;
   }
 }
+
+/** agy's hidden shared CLI server, when one has published itself. Never throws. */
+const sharedServer = (): Promise<ServerFile | undefined> => readServerFile();
 
 /** A CSRF token as agy makes them: no spaces, bounded. */
 const TOKEN = /^[A-Za-z0-9._~+/=-]{16,256}$/;
@@ -1245,7 +1268,12 @@ async function hook(event: string, input: unknown, ctx: HookContext): Promise<Ho
       session !== null &&
       askKey !== undefined &&
       session.deliveryTier === "next_turn";
-    const tried = !wanted || askKey === undefined || (await quietTried.wasAsked(askKey));
+    // A wake that ended on a stale route (agy restarted its server) is handed over again: the
+    // daemon resolves the route afresh.
+    const tried =
+      !wanted ||
+      askKey === undefined ||
+      (session?.wakeIssue === undefined && (await quietTried.wasAsked(askKey)));
     const asked = !wanted || askKey === undefined || (await relayAsk.wasAsked(askKey));
     const command = tried && asked ? null : await hostCommand(session?.hostPid);
     // A window Conveno can reach from outside is handed to the daemon: no step in the chat. Once

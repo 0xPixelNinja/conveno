@@ -1,19 +1,32 @@
 import { execFile, spawn, spawnSync } from "node:child_process";
 import { open } from "node:fs/promises";
+import { homedir } from "node:os";
 import { join } from "node:path";
-import { RELAY_HANDED_MARKER, RELAY_SUBCOMMAND } from "@conveno/adapter-antigravity";
+import {
+  RELAY_HANDED_MARKER,
+  RELAY_SUBCOMMAND,
+  readServerFile,
+  type ServerFile,
+} from "@conveno/adapter-antigravity";
 import { connect } from "@conveno/client";
 import {
   type Ancestry,
   askedMarker,
   type ConvenoClient,
+  classifyRouteFailure,
   type DaemonWakeHost,
   defaultIsAlive,
+  findOnPath,
+  isStaleFailure,
+  processStartTime,
+  type Resolved,
+  type RouteFailure,
+  routeTracker,
   runWaker as sharedWaker,
   type WakeStop,
 } from "@conveno/core";
 import type { Session } from "@conveno/protocol";
-import { lsHttpPort } from "./agy-log.js";
+import { lsHttpRoute } from "./agy-log.js";
 import { watchConversation } from "./agy-watch.js";
 import { type Ctx, connectOpts } from "./ctx.js";
 
@@ -89,6 +102,22 @@ export interface ServeDeps {
   watch?: typeof watchConversation;
   /** Replaces the check that the window still shows a conversation, for tests. */
   shown?: (conversationId: string) => Promise<boolean | undefined>;
+  /** Replaces the reader of agy's `cli-server.json` (a serve host's own route), for tests. */
+  serverFile?: () => Promise<ServerFile | undefined>;
+  /** Replaces the reader of a process's start time, for tests. */
+  startTime?: (pid: number) => Promise<string | undefined>;
+  /** How often an idle relay checks that its route still answers. Default 60 s. */
+  probeMs?: number;
+  /** How long refusals on an unchanged route must go on before the route is called stale. Default 30 s. */
+  refusalMs?: number;
+  /** Replaces the clock the refusal window runs on, for tests. */
+  now?: () => number;
+  /** A line for the daemon log (a route change). Never anything from `env`. */
+  log?: (line: string) => void;
+  /** The route went stale and the relay ends: a short reason, never a secret. */
+  onStale?: (reason: string) => void;
+  /** Gives the caller a way to make the relay look at its route again now. */
+  onRefresh?: (refresh: () => void) => void;
 }
 
 /** How the command hands a window to the daemon. True: the daemon runs its relay now. */
@@ -112,6 +141,8 @@ type SendResult = "sent" | "failed" | "unknown";
 interface RunOutput {
   result: SendResult;
   stdout: string;
+  /** What it printed on stderr, when anything (agy prints a refused connection there). */
+  stderr?: string;
 }
 export type SendRun = (
   file: string,
@@ -136,12 +167,14 @@ export const runSend: SendRun = (file, args, timeoutMs, env) =>
       file,
       args,
       { timeout: timeoutMs, windowsHide: true, encoding: "utf8", ...(env ? { env } : {}) },
-      (err, stdout) => {
+      (err, stdout, stderr) => {
         const out = typeof stdout === "string" ? stdout : "";
-        if (!err) return resolve({ result: "sent", stdout: out });
+        const errText = typeof stderr === "string" ? stderr.slice(0, 4_000) : "";
+        const withErr = errText !== "" ? { stderr: errText } : {};
+        if (!err) return resolve({ result: "sent", stdout: out, ...withErr });
         // Killed by the time limit (or for too much output): it ran, and may have sent.
         const killed = (err as { killed?: boolean }).killed;
-        resolve({ result: killed ? "unknown" : "failed", stdout: out });
+        resolve({ result: killed ? "unknown" : "failed", stdout: out, ...withErr });
       },
     );
   });
@@ -190,7 +223,21 @@ export async function conversationKnown(
   exe: string,
   conversationId: string,
 ): Promise<boolean | undefined> {
-  if (io.platform === "win32" && !/\.exe$/i.test(exe)) return undefined;
+  const r = await probeConversation(io, exe, conversationId);
+  return r === "ok" ? true : r === "not_found" ? false : undefined;
+}
+
+/**
+ * `agentapi get-conversation-metadata <id>`, and how it failed: `not_found` (agy does not know the
+ * conversation), `refused` (nothing listens on the address: the server moved), `unauthorized` (the
+ * token was rejected) or `other`.
+ */
+export async function probeConversation(
+  io: AgentApiIo,
+  exe: string,
+  conversationId: string,
+): Promise<"ok" | RouteFailure> {
+  if (io.platform === "win32" && !/\.exe$/i.test(exe)) return "other";
   try {
     const r = await (io.run ?? runSend)(
       exe,
@@ -198,11 +245,11 @@ export async function conversationKnown(
       LOOKUP_TIMEOUT_MS,
       ...(io.env ? [io.env] : []),
     );
-    if (r.result === "sent") return true;
-    if (r.result === "failed" && /NotFound|not[ _]found/i.test(r.stdout)) return false;
-    return undefined;
+    if (r.result === "sent") return "ok";
+    if (r.result === "unknown") return "other";
+    return classifyRouteFailure(r.stdout, r.stderr);
   } catch {
-    return undefined;
+    return "other";
   }
 }
 
@@ -247,7 +294,17 @@ export async function sendOutcome(
   conversationId: string,
   text: string,
 ): Promise<SendResult> {
-  if (io.platform === "win32" && !/\.exe$/i.test(exe)) return "failed";
+  return (await sendDetailed(io, exe, conversationId, text)).result;
+}
+
+/** `sendOutcome`, with how a failed send failed (see `probeConversation`). */
+async function sendDetailed(
+  io: AgentApiIo,
+  exe: string,
+  conversationId: string,
+  text: string,
+): Promise<{ result: SendResult; failure?: RouteFailure }> {
+  if (io.platform === "win32" && !/\.exe$/i.test(exe)) return { result: "failed" };
   try {
     const r = await (io.run ?? runSend)(
       exe,
@@ -255,10 +312,14 @@ export async function sendOutcome(
       SEND_TIMEOUT_MS,
       ...(io.env ? [io.env] : []),
     );
-    if (r.result !== "sent") return r.result;
-    return replyNamesRecipient(r.stdout, conversationId) ? "sent" : "failed";
+    if (r.result === "failed") {
+      return { result: "failed", failure: classifyRouteFailure(r.stdout, r.stderr) };
+    }
+    if (r.result !== "sent") return { result: r.result };
+    if (replyNamesRecipient(r.stdout, conversationId)) return { result: "sent" };
+    return { result: "failed", failure: classifyRouteFailure(r.stdout) };
   } catch {
-    return "failed";
+    return { result: "failed", failure: "other" };
   }
 }
 
@@ -281,8 +342,16 @@ async function reportUnknown(client: ConvenoClient, sessionId: string, ids: stri
 /**
  * Why a relay ended. `stopped`: asked to, or agy exited. `no_address`: agy's log names no port
  * for the window's language server, or it did not answer there with the token it was given.
+ * `route_stale: <why>`: the route stopped answering (refused, token rejected) after one re-resolve
+ * and retry, or sends kept failing; the next turn end hands the window over again.
  */
-type RelayEnd = "stopped" | "superseded" | "no_session" | "gone" | "no_address";
+type RelayEnd =
+  "stopped" | "superseded" | "no_session" | "gone" | "no_address" | `route_stale: ${string}`;
+
+/** Failed sends in a row (with no stale answer) after which a relay ends instead of retrying. */
+const MAX_SEND_FAILURES = 5;
+/** How often an idle relay checks its route. */
+const PROBE_MS = 60_000;
 
 const END: Partial<Record<WakeStop | "no_session" | "one_shot", string>> = {
   no_session:
@@ -346,14 +415,21 @@ async function findLsAddress(
   conversationId: string,
   agyPid: number,
   appDataDir: string,
-): Promise<string | undefined> {
-  const port = await lsHttpPort(appDataDir, agyPid);
-  if (port === undefined) return undefined;
-  const address = `127.0.0.1:${port}`;
+): Promise<{ address: string; file: string } | undefined> {
+  const found = await lsHttpRoute(appDataDir, agyPid);
+  if (found === undefined) return undefined;
+  const address = `127.0.0.1:${found.port}`;
   const env = { ...io.env, ANTIGRAVITY_LS_ADDRESS: address };
   return (await conversationKnown({ ...io, env }, exe, conversationId)) === true
-    ? address
+    ? { address, file: found.file }
     : undefined;
+}
+
+/** Where a relay reaches agy's language server. `token` is a secret. */
+interface AgyRoute {
+  address: string;
+  token?: string;
+  logFile?: string;
 }
 
 /**
@@ -401,15 +477,146 @@ export async function serveRelay(w: RelayWindow, deps: ServeDeps): Promise<Relay
     env: agentApiEnv(w),
     ...(deps.run ? { run: deps.run } : {}),
   };
-  if (!w.env.ANTIGRAVITY_LS_ADDRESS) {
-    const address =
+
+  // The route: a serve host's own record (`cli-server.json`) first, else what was handed over, else
+  // the port agy's log names for the process. Re-resolved when a call fails the way a stale route
+  // fails, and for a serve host before each send.
+  const startTime =
+    agyPid === undefined ? undefined : await (deps.startTime ?? processStartTime)(agyPid);
+  const fingerprint = (instance: string) => ({
+    pid: agyPid ?? 0,
+    ...(startTime !== undefined ? { startTime } : {}),
+    instance,
+  });
+  const fromServerFile = async (): Promise<Resolved<AgyRoute> | undefined> => {
+    if (w.serve !== true || agyPid === undefined) return undefined;
+    const f = await (deps.serverFile ?? readServerFile)();
+    // Only this very process's record: another agy server may have written the file since. Its
+    // `mode` ("remote-control" for serve) is not checked: the pid is the proof.
+    if (f === undefined || f.pid !== agyPid || !deps.isAlive(agyPid)) return undefined;
+    return {
+      value: {
+        address: `127.0.0.1:${f.port}`,
+        token: f.csrfToken,
+        ...(f.logFile !== undefined ? { logFile: f.logFile } : {}),
+      },
+      fingerprint: fingerprint(`server ${f.startedAt ?? "-"} ${f.port}`),
+    };
+  };
+  const fromLog = async (): Promise<Resolved<AgyRoute> | undefined> => {
+    if (w.serve === true || agyPid === undefined || w.appDataDir === undefined) return undefined;
+    const found = await lsHttpRoute(w.appDataDir, agyPid);
+    if (found === undefined) return undefined;
+    return {
+      value: { address: `127.0.0.1:${found.port}`, logFile: found.file },
+      fingerprint: fingerprint(`log ${found.file} ${found.port}`),
+    };
+  };
+  const route = routeTracker<AgyRoute>(async () => (await fromServerFile()) ?? (await fromLog()));
+  const portOf = (): string => (io.env?.ANTIGRAVITY_LS_ADDRESS ?? "").split(":").pop() ?? "";
+  const apply = (): void => {
+    const r = route.current?.value;
+    if (r === undefined) return;
+    io.env = {
+      ...io.env,
+      ANTIGRAVITY_LS_ADDRESS: r.address,
+      ...(r.token !== undefined ? { ANTIGRAVITY_CSRF_TOKEN: r.token } : {}),
+    };
+  };
+  // Set by any re-resolve that found another address or token, cleared by an answer from the route.
+  let changedSinceLastOk = false;
+  /**
+   * Ask the route's source again; take a changed route, and log where it moved (no token). Changed
+   * means another address or token, not another fingerprint: a handed route that the log names at
+   * the same port is the same route.
+   */
+  const reresolve = async (): Promise<boolean> => {
+    const before = io.env?.ANTIGRAVITY_LS_ADDRESS;
+    const tokenBefore = io.env?.ANTIGRAVITY_CSRF_TOKEN;
+    if (!(await route.refresh())) return false;
+    const portBefore = portOf();
+    apply();
+    if (
+      io.env?.ANTIGRAVITY_LS_ADDRESS === before &&
+      io.env?.ANTIGRAVITY_CSRF_TOKEN === tokenBefore
+    ) {
+      return false;
+    }
+    const after = portOf();
+    deps.log?.(
+      portBefore !== after ? `route changed: port ${portBefore} -> ${after}` : "route changed",
+    );
+    changedSinceLastOk = true;
+    return true;
+  };
+  // While agy restarts, its record or log can lag and the same route refuses for a moment: that is
+  // stale only once it changed and still fails, or the refusals go on for the window.
+  const refusalMs = deps.refusalMs ?? 30_000;
+  let refusals = 0;
+  let firstRefusal = 0;
+  const refusedAgain = (): boolean => {
+    const t = (deps.now ?? Date.now)();
+    if (refusals === 0) firstRefusal = t;
+    refusals++;
+    return refusals >= 2 && t - firstRefusal >= refusalMs;
+  };
+  /** Read a probe's answer: a refusal is `retry` until the route changed or the window passed. */
+  const judge = (r: "ok" | RouteFailure): "ok" | "retry" | RouteFailure => {
+    if (r === "ok") {
+      refusals = 0;
+      changedSinceLastOk = false;
+    } else if (r === "refused" || r === "unauthorized") {
+      const long = refusedAgain();
+      return long || changedSinceLastOk ? r : "retry";
+    }
+    return r;
+  };
+  if (w.serve === true && (await route.refresh())) apply();
+  else if (w.env.ANTIGRAVITY_LS_ADDRESS) {
+    route.set({
+      value: { address: w.env.ANTIGRAVITY_LS_ADDRESS },
+      fingerprint: fingerprint("handed"),
+    });
+  } else {
+    const found =
       agyPid === undefined || w.appDataDir === undefined
         ? undefined
         : await findLsAddress(io, exe, conversationId, agyPid, w.appDataDir);
-    if (address === undefined) return "no_address";
-    io.env = { ...io.env, ANTIGRAVITY_LS_ADDRESS: address };
+    if (found === undefined) return "no_address";
+    io.env = { ...io.env, ANTIGRAVITY_LS_ADDRESS: found.address };
+    route.set({
+      value: { address: found.address, logFile: found.file },
+      fingerprint: fingerprint(`log ${found.file} ${portOf()}`),
+    });
   }
-  if ((await conversationKnown(io, exe, conversationId)) === false) return "gone";
+  if (!io.env?.ANTIGRAVITY_LS_ADDRESS) return "no_address";
+
+  const staleText = (f: RouteFailure): string =>
+    f === "refused"
+      ? `port ${portOf()} refused`
+      : f === "unauthorized"
+        ? `port ${portOf()} rejected the token`
+        : "conversation not found";
+  /**
+   * Probe the conversation; on a stale answer re-resolve the route and probe once more. The answer
+   * is read with `judge` by the caller that accepts it.
+   */
+  const probe = async (id: string): Promise<"ok" | RouteFailure> => {
+    const r = await probeConversation(io, exe, id);
+    if (r === "ok" || r === "other") return r;
+    await reresolve();
+    return probeConversation(io, exe, id);
+  };
+  const first = judge(await probe(conversationId));
+  if (first === "not_found") {
+    deps.onStale?.(staleText(first));
+    return "gone";
+  }
+  if (first === "refused" || first === "unauthorized") {
+    const why = staleText(first);
+    deps.onStale?.(why);
+    return `route_stale: ${why}`;
+  }
 
   const controller = new AbortController();
   const signal = controller.signal;
@@ -450,8 +657,65 @@ export async function serveRelay(w: RelayWindow, deps: ServeDeps): Promise<Relay
 
   let client: ConvenoClient | undefined;
   let gone = false;
+  let staleReason: string | undefined;
+  let failures = 0;
+  let sending = false;
+  let sends = 0;
+  let probing = false;
   let retry = retryBase;
   let looking = Date.now();
+  /** The route is stale for good: say why, and end the relay so the next turn end re-arms it. */
+  const endStale = (why: string): void => {
+    if (staleReason !== undefined || gone) return;
+    staleReason = why;
+    route.markStale(why);
+    deps.onStale?.(why);
+    controller.abort();
+  };
+  const endGone = (): void => {
+    if (staleReason !== undefined || gone) return;
+    gone = true;
+    deps.onStale?.(staleText("not_found"));
+    controller.abort();
+  };
+  /** A failed send that was not a stale answer: counted, and a cap ends the relay. */
+  const failedSend = (): false => {
+    failures++;
+    if (failures >= MAX_SEND_FAILURES) endStale(`${failures} sends in a row failed`);
+    return false;
+  };
+  /** Re-resolve and probe while idle: a dead route is found before a message waits on it. */
+  const check = async (): Promise<void> => {
+    if (sending || probing || signal.aborted) return;
+    probing = true;
+    try {
+      // A reused pid is another program: this window is gone.
+      if (agyPid !== undefined && startTime !== undefined) {
+        const now = await (deps.startTime ?? processStartTime)(agyPid);
+        if (now !== undefined && now !== startTime) return stop();
+      }
+      if (w.serve === true) await reresolve();
+      const sendsBefore = sends;
+      const answer = await probe(conversationId);
+      // A send ran during the probe: its answer is older than the send's own.
+      if (sending || sends !== sendsBefore) return;
+      const r = judge(answer);
+      if (r === "not_found") endGone();
+      else if (r === "refused" || r === "unauthorized") endStale(staleText(r));
+      else if (r === "ok") route.markLive();
+    } finally {
+      probing = false;
+    }
+  };
+  const probeTimer = setInterval(() => void check(), deps.probeMs ?? PROBE_MS);
+  probeTimer.unref();
+  let lastRefresh = 0;
+  deps.onRefresh?.(() => {
+    // A hook or an MCP registration of the host: look at the route now, at most once a second.
+    if (Date.now() - lastRefresh < 1_000 || signal.aborted) return;
+    lastRefresh = Date.now();
+    void reresolve().catch(() => undefined);
+  });
   try {
     while (!signal.aborted) {
       let session: Session | undefined;
@@ -505,6 +769,9 @@ export async function serveRelay(w: RelayWindow, deps: ServeDeps): Promise<Relay
             sessionId,
             conversationId: target,
             appDataDir: w.appDataDir,
+            // A restarted language server writes a new log: follow the one the route names.
+            logFile: () => route.current?.value.logFile,
+            ...(agyPid !== undefined ? { pid: agyPid } : {}),
             signal: watchCtl.signal,
           }).catch(() => undefined)
         : Promise.resolve();
@@ -515,29 +782,66 @@ export async function serveRelay(w: RelayWindow, deps: ServeDeps): Promise<Relay
         // A conversation switch moves the session; the relay of the old one is then superseded.
         nativeId: target,
         ...(hostPid ? { isHostAlive: () => deps.isAlive(hostPid) } : {}),
+        // The base wait of the shared waker's retries.
+        retryMs: retryBase,
         inject: async (text, messages) => {
-          // A conversation agy no longer knows takes nothing: keep the messages and stop.
-          if ((await conversationKnown(io, exe, target)) === false) {
-            gone = true;
-            controller.abort();
-            return false;
+          sending = true;
+          sends++;
+          try {
+            // A serve host rewrites its record when it restarts its server: read it before each send.
+            if (w.serve === true) await reresolve();
+            const known = judge(await probe(target));
+            // A conversation agy no longer knows takes nothing: keep the messages and stop.
+            if (known === "not_found") {
+              endGone();
+              return false;
+            }
+            if (known === "refused" || known === "unauthorized") {
+              endStale(staleText(known));
+              return false;
+            }
+            if (known === "retry") return failedSend();
+            if ((await shown(target)) === false) return false;
+            const body = relayText(text, messages.length);
+            let r = await sendDetailed(io, exe, target, body);
+            // Refused, rejected or unknown: nothing was taken. Re-resolve and try once more.
+            if (r.result === "failed" && r.failure !== undefined && isStaleFailure(r.failure)) {
+              await reresolve();
+              r = await sendDetailed(io, exe, target, body);
+            }
+            if (r.result === "unknown") {
+              await reportUnknown(
+                c,
+                sessionId,
+                messages.map((m) => m.id),
+              );
+            }
+            if (r.result !== "failed") {
+              failures = 0;
+              refusals = 0;
+              changedSinceLastOk = false;
+              route.markLive();
+              return true;
+            }
+            if (r.failure !== undefined && isStaleFailure(r.failure)) {
+              const f = r.failure;
+              const long = refusedAgain();
+              if (f === "not_found" || changedSinceLastOk || long) {
+                endStale(staleText(f));
+                return false;
+              }
+            }
+            return failedSend();
+          } finally {
+            sending = false;
           }
-          if ((await shown(target)) === false) return false;
-          const r = await sendOutcome(io, exe, target, relayText(text, messages.length));
-          if (r === "unknown") {
-            await reportUnknown(
-              c,
-              sessionId,
-              messages.map((m) => m.id),
-            );
-          }
-          return r !== "failed";
         },
       });
       watchCtl.abort();
       signal.removeEventListener("abort", stopWatch);
       await watching;
       if (gone) return "gone";
+      if (staleReason !== undefined) return `route_stale: ${staleReason}`;
       if (reason === "aborted" || reason === "host_exited") return "stopped";
       if (reason === "superseded") {
         // The window moved to another conversation: look for it again (above). Another relay took
@@ -551,8 +855,10 @@ export async function serveRelay(w: RelayWindow, deps: ServeDeps): Promise<Relay
       // offline, timeout, moved: look for the session again (agy may register it anew).
       looking = Date.now();
     }
+    if (staleReason !== undefined) return `route_stale: ${staleReason}`;
     return "stopped";
   } finally {
+    clearInterval(probeTimer);
     if (agyTimer) clearInterval(agyTimer);
     deps.signal.removeEventListener("abort", stop);
     await client?.close().catch(() => undefined);
@@ -567,13 +873,15 @@ export const agyRelayHost: DaemonWakeHost = {
   exeNames: ["agy", "agy.exe"],
   start(req, io) {
     const token = req.env.ANTIGRAVITY_CSRF_TOKEN ?? req.token;
-    if (token === undefined) return undefined;
+    // A serve host's chat may come with no token: its route is agy's own record.
+    if (token === undefined && req.serve !== true) return undefined;
     const ctl = new AbortController();
+    let refresh: (() => void) | undefined;
     const done = serveRelay(
       {
         conversationId: req.nativeId,
         exe: req.exe,
-        env: { ...req.env, ANTIGRAVITY_CSRF_TOKEN: token },
+        env: { ...req.env, ...(token !== undefined ? { ANTIGRAVITY_CSRF_TOKEN: token } : {}) },
         ...(req.env.ANTIGRAVITY_APP_DATA_DIR
           ? { appDataDir: req.env.ANTIGRAVITY_APP_DATA_DIR }
           : {}),
@@ -591,9 +899,29 @@ export const agyRelayHost: DaemonWakeHost = {
           }),
         isAlive: defaultIsAlive,
         signal: ctl.signal,
+        log: io.log,
+        ...(io.stale ? { onStale: io.stale } : {}),
+        onRefresh: (f) => {
+          refresh = f;
+        },
       },
     ).then((end) => io.log(`ended (${end})`));
-    return { stop: () => ctl.abort(), done };
+    return { stop: () => ctl.abort(), done, refresh: () => refresh?.() };
+  },
+  async resolveServe(hostPid) {
+    const f = await readServerFile();
+    if (f === undefined || f.pid !== hostPid || !defaultIsAlive(hostPid)) return undefined;
+    const exe = f.exePath ?? findOnPath("agy", process.env, process.platform);
+    if (exe === undefined) return undefined;
+    return {
+      exe,
+      env: {
+        ANTIGRAVITY_APP_DATA_DIR: join(homedir(), ".gemini", "antigravity-cli"),
+        ANTIGRAVITY_LS_ADDRESS: `127.0.0.1:${f.port}`,
+        ANTIGRAVITY_CSRF_TOKEN: f.csrfToken,
+      },
+      instance: `server ${f.startedAt ?? "-"} ${f.port}`,
+    };
   },
 };
 

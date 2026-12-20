@@ -1,7 +1,7 @@
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { HostedWakeRequest } from "@conveno/core";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { HostedWakeIo, HostedWakeRequest } from "@conveno/core";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type Harness, type RawClient, register, startHarness } from "./test-utils.js";
 
 // agy's `remote-control serve`: one process, one MCP session, many chats. Each chat is a session.
@@ -322,6 +322,141 @@ describe("agy serve host wakes", () => {
     await c.call("wake.host", params(CONV_B, { hostPid: 8000 }));
     expect(wakes.stoppedIds).toEqual([CONV_A]);
     expect(wakes.started.every((r) => r.serve === undefined)).toBe(true);
+  });
+});
+
+describe("agy serve host routes (agy restarts its server inside the same pid)", () => {
+  /** A wake host that reads routes from a fake `cli-server.json` and lets the test end wakes. */
+  function routedHost() {
+    const record = { instance: "server A 43655", port: 43655 };
+    const wakes: {
+      req: HostedWakeRequest;
+      io: HostedWakeIo;
+      refreshed: number;
+      end: () => void;
+    }[] = [];
+    const host = {
+      exeNames: ["agy", "agy.exe"],
+      start: (req: HostedWakeRequest, io: HostedWakeIo) => {
+        let end: () => void = () => undefined;
+        const done = new Promise<void>((r) => {
+          end = r;
+        });
+        const w = { req, io, refreshed: 0, end };
+        wakes.push(w);
+        return {
+          stop: () => end(),
+          done,
+          refresh: () => {
+            w.refreshed++;
+          },
+        };
+      },
+      resolveServe: async (pid: number) =>
+        pid === SERVE
+          ? {
+              exe: "/root/.local/bin/agy",
+              env: {
+                ANTIGRAVITY_LS_ADDRESS: `127.0.0.1:${record.port}`,
+                ANTIGRAVITY_CSRF_TOKEN: "record-token",
+              },
+              instance: record.instance,
+            }
+          : undefined,
+    };
+    return { record, wakes, host };
+  }
+  let r: ReturnType<typeof routedHost>;
+  beforeEach(async () => {
+    r = routedHost();
+    await h.restart({ wakeHosts: { antigravity: r.host } });
+    c = await h.authed();
+  });
+  const chat = async () =>
+    (await list()).find((s) => s.nativeId === CONV_A) as Row & {
+      wakeable?: boolean;
+      wakeIssue?: string;
+    };
+
+  it("wakes a chat with the route agy's record gives, with no relay hand-over", async () => {
+    await serveMcp();
+    await bindChat(CONV_A, { workspace: hopnyx });
+    await vi.waitFor(() => expect(r.wakes).toHaveLength(1));
+    expect(r.wakes[0]?.req).toMatchObject({ nativeId: CONV_A, serve: true, hostPid: SERVE });
+    expect(r.wakes[0]?.req.env.ANTIGRAVITY_LS_ADDRESS).toBe("127.0.0.1:43655");
+  });
+
+  it("a stale route ends the wake with a reason: not wakeable, logged, and re-armed only by a new route or the relay", async () => {
+    await serveMcp();
+    await bindChat(CONV_A, { workspace: hopnyx });
+    await vi.waitFor(() => expect(r.wakes).toHaveLength(1));
+    const w = r.wakes[0];
+    w?.io.stale?.("port 43655 refused");
+    w?.io.log("ended (route_stale: port 43655 refused)");
+    w?.end();
+    await vi.waitFor(async () => expect((await chat()).wakeIssue).toBe("port 43655 refused"));
+    expect((await chat()).wakeable).toBe(false);
+    expect((await chat()).status).not.toBe("offline");
+    // More hooks with the same dead route start nothing.
+    await bindChat(CONV_A);
+    await new Promise((res) => setTimeout(res, 20));
+    expect(r.wakes).toHaveLength(1);
+    // The Stop hook hands the chat over again: the same dead route is refused, so the hook asks
+    // for the relay step instead.
+    const stop = {
+      cli: "antigravity",
+      nativeId: CONV_A,
+      exe: "/root/.local/bin/agy",
+      env: { ANTIGRAVITY_APP_DATA_DIR: "/root/.gemini/antigravity-cli" },
+      hostPid: SERVE,
+    };
+    expect(await c.call("wake.host", stop)).toEqual({ hosted: false });
+    // agy rewrote its record (new port): the next turn end re-arms the wake.
+    r.record.instance = "server B 39481";
+    r.record.port = 39481;
+    expect(await c.call("wake.host", stop)).toEqual({ hosted: true });
+    expect(r.wakes[1]?.req.env.ANTIGRAVITY_LS_ADDRESS).toBe("127.0.0.1:39481");
+    // Its listener connects: the issue is gone.
+    const id = (await chat()).id;
+    await c.call("turn.wake", { sessionId: id, listenerId: "relay-listener-1", nativeId: CONV_A });
+    expect((await chat()).wakeIssue).toBeUndefined();
+    await h.daemon.close();
+    const log = readFileSync(join(h.dir, "logs", "daemon.log"), "utf8");
+    expect(log).toContain(
+      `wake of the antigravity serve chat ${CONV_A.slice(0, 8)} (pid ${SERVE}): ended (route_stale: port 43655 refused)`,
+    );
+    expect(log).not.toContain("record-token");
+  });
+
+  it("a relay hand-over still works as the fallback when agy writes no record", async () => {
+    r.host.resolveServe = async () => undefined;
+    await serveMcp();
+    await bindChat(CONV_A, { workspace: hopnyx });
+    await new Promise((res) => setTimeout(res, 20));
+    expect(r.wakes).toHaveLength(0);
+    const handed = await c.call("wake.host", {
+      cli: "antigravity",
+      nativeId: CONV_A,
+      exe: "/root/.local/bin/agy",
+      env: { ANTIGRAVITY_CSRF_TOKEN: "relay-token", ANTIGRAVITY_LS_ADDRESS: "127.0.0.1:4567" },
+      hostPid: SERVE,
+    });
+    expect(handed).toEqual({ hosted: true });
+    expect(r.wakes[0]?.req.env.ANTIGRAVITY_CSRF_TOKEN).toBe("relay-token");
+  });
+
+  it("a hook of the host and a new MCP registration under the same pid make its wakes look again", async () => {
+    await serveMcp();
+    await bindChat(CONV_A, { workspace: hopnyx });
+    await vi.waitFor(() => expect(r.wakes).toHaveLength(1));
+    const w = r.wakes[0];
+    const before = w?.refreshed ?? 0;
+    await bindChat(CONV_A);
+    expect(w?.refreshed).toBe(before + 1);
+    // agy started a new `conveno mcp` for the restarted server, under the same serve pid.
+    await serveMcp();
+    expect(w?.refreshed).toBe(before + 2);
+    expect(r.wakes).toHaveLength(1);
   });
 });
 

@@ -14,7 +14,7 @@ import type { IpcParams } from "@conveno/protocol";
 import type { SessionRow } from "../store.js";
 import { moveToFolder } from "./binding.js";
 import type { Daemon } from "./context.js";
-import { startServeWakes } from "./hosted.js";
+import { refreshServe, startServeWakes } from "./hosted.js";
 import { isRetired, register, samePath, touchHook, view } from "./sessions.js";
 import { reopen } from "./windows.js";
 
@@ -112,7 +112,8 @@ async function arrive(daemon: Daemon, row: SessionRow, pid: number): Promise<Ses
     daemon.store.updateSession(row.id, { awaySince: null, lastSeenAt: daemon.iso() });
   }
   const now = daemon.store.getSession(row.id) ?? row;
-  startServeWakes(daemon, pid);
+  // A hook of the host: its wakes look at their route again (agy may have restarted its server).
+  refreshServe(daemon, pid);
   return now;
 }
 

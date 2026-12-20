@@ -15,7 +15,13 @@ import {
   spawnRecordPath,
   writeSpawnRecord,
 } from "@conveno/core";
-import { newSessionId, RpcErrorCode, type Session, type SessionId } from "@conveno/protocol";
+import {
+  newDeviceId,
+  newSessionId,
+  RpcErrorCode,
+  type Session,
+  type SessionId,
+} from "@conveno/protocol";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -29,6 +35,7 @@ import {
   isSessionOffline,
   modelMenuNote,
   SERVER_INSTRUCTIONS,
+  whoamiText,
 } from "./index.js";
 import { FakeDaemon } from "./test-utils.js";
 
@@ -1691,5 +1698,27 @@ describe("stop_helper", () => {
     const row = table.split("\n").find((l) => l.startsWith("planner")) ?? "";
     expect(row).toContain(me);
     expect(table).toMatch(/STARTED BY/);
+  });
+});
+
+describe("whoami and a stale wake route", () => {
+  const base: Session = {
+    id: newSessionId(),
+    name: "antigravity@hopnyx-1",
+    cli: "antigravity",
+    deviceId: newDeviceId(),
+    cwd: "/work/hopnyx",
+    status: "idle",
+    deliveryTier: "next_turn",
+    spawned: false,
+    spawnDepth: 0,
+    startedAt: "2026-12-20T17:00:00.000Z",
+    lastSeenAt: "2026-12-20T17:00:00.000Z",
+  };
+  it("says the idle wake is off and why, only while the session cannot be woken", () => {
+    const off = whoamiText({ ...base, wakeable: false, wakeIssue: "port 43655 refused" });
+    expect(off).toContain("Idle wake: off for now (port 43655 refused)");
+    expect(whoamiText({ ...base, wakeable: true })).not.toContain("Idle wake");
+    expect(whoamiText(base)).not.toContain("Idle wake");
   });
 });

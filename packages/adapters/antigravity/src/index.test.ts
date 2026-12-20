@@ -1582,6 +1582,20 @@ describe("quiet wake and the quiet relay", () => {
     expect(host).toHaveBeenCalledTimes(1);
   });
 
+  it("hands the window over again at a later turn end when its wake ended on a stale route", async () => {
+    commandLines.set(8100, "/opt/agy/agy");
+    const { client, host, bind } = make();
+    await agy.hook("Stop", stopOf(), { client, hostPid: 8100 });
+    expect(host).toHaveBeenCalledTimes(1);
+    // agy restarted its server: the daemon's wake ended and the session says why.
+    bind.mockImplementation(async () => ({
+      session: { ...me, wakeable: false, wakeIssue: "port 43655 refused" },
+    }));
+    const next = await agy.hook("Stop", stopOf(), { client, hostPid: 8100 });
+    expect(next.stdout).toBe("");
+    expect(host).toHaveBeenCalledTimes(2);
+  });
+
   it("asks for the relay at once when the daemon has no token for the window", async () => {
     commandLines.set(8100, "/opt/agy/agy");
     const { client } = make(() => ({ hosted: false }));

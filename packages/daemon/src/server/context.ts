@@ -128,10 +128,12 @@ export class Daemon {
   stopping = false;
   /**
    * Sessions whose daemon waker answered \`unsupported\` (no \`queue\` in that binary, an ephemeral
-   * thread): not asked again for them while the daemon runs, so a new daemon checks afresh. Other
-   * sessions of the same CLI are still woken.
+   * thread), with when and the CLI version then: not asked again until a cooldown passed or the
+   * CLI's version changed (see \`wakersBackOn\`). After the cooldown \`retrying\` is set: the waker is
+   * asked again, but the session is not live until a wake goes through. Other sessions of the same
+   * CLI are still woken.
    */
-  readonly wakersOff = new Set<string>();
+  readonly wakersOff = new Map<string, { atMs: number; version?: string; retrying: boolean }>();
   /** When each session's last daemon wake was handed over, to tell a wake that never became a turn. */
   readonly wokenAt = new Map<string, number>();
   /**
@@ -166,7 +168,17 @@ export class Daemon {
    * variables a relay handed over (language server address and CSRF token, good for the whole
    * process). In memory only, never logged.
    */
-  readonly serveRoutes = new Map<number, { exe: string; env: Record<string, string> }>();
+  readonly serveRoutes = new Map<
+    number,
+    { exe: string; env: Record<string, string>; instance: string }
+  >();
+  /**
+   * Why a session's hosted wake ended on a stale route, with the route instance it used, until a
+   * listener of the session connects again. Shown as \`Session.wakeIssue\`. In memory only.
+   */
+  readonly wakeIssues = new Map<string, { reason: string; instance?: string }>();
+  /** Serve hosts whose route is being read from the CLI's own record right now. */
+  readonly serveResolving = new Set<number>();
   /** Per-CLI hosts of a window's own wake (`wake.host`, Antigravity). Set once at start. */
   wakeHosts: Partial<Record<CliKind, DaemonWakeHost>> = {};
   /** Random per daemon process, in the `hello` answer: a new value means a restart. */

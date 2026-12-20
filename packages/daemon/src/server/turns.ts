@@ -302,6 +302,8 @@ export function turnWake(daemon: Daemon, conn: Conn, p: IpcParams<"turn.wake">) 
   } else {
     known.conn = conn;
   }
+  // A listener asks: whatever made its wake's route stale is over.
+  daemon.wakeIssues.delete(row.id);
   // The session became wakeable: other devices see the new tier.
   if (!wasConnected) daemon.relay?.sessionsChanged();
   // A message from the person starts every count over, the quick-wake stop included.

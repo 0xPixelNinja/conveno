@@ -29,6 +29,10 @@ export interface WatchOptions {
   conversationId: string;
   /** Antigravity's data folder, `ANTIGRAVITY_APP_DATA_DIR`. */
   appDataDir: string;
+  /** The log the window's route names now: the follower switches when it changes. */
+  logFile?: () => string | undefined;
+  /** The agy process, to notice a newer log of its restarted language server. */
+  pid?: number;
   signal: AbortSignal;
   pollMs?: number;
   settleMs?: number;
@@ -57,6 +61,8 @@ export async function watchConversation(o: WatchOptions): Promise<void> {
   const follower = agyLogFollower({
     appDataDir: o.appDataDir,
     conversationId: o.conversationId,
+    ...(o.logFile ? { logFile: o.logFile } : {}),
+    ...(o.pid !== undefined ? { pid: o.pid } : {}),
     now,
   });
   const pollMs = o.pollMs ?? WATCH_POLL_MS;

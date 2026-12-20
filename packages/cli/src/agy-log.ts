@@ -90,18 +90,41 @@ const LS_HTTP = /Language server listening on \w+ port at (\d+) for (?:local )?H
  * request there makes agy print a TLS error into its window. Undefined when no log says.
  */
 export async function lsHttpPort(appDataDir: string, pid: number): Promise<number | undefined> {
-  const dir = join(appDataDir, "log");
+  return (await lsHttpRoute(appDataDir, pid))?.port;
+}
+
+/** `lsHttpPort`, with the log that names it: a newer log means a restarted language server. */
+export async function lsHttpRoute(
+  appDataDir: string,
+  pid: number,
+): Promise<{ port: number; file: string } | undefined> {
+  const file = await newestLogOf(join(appDataDir, "log"), pid, LOG_PID_FILES_MAX);
+  if (file === undefined) return undefined;
+  const head = await readRange(file, 0, LOG_HEAD_BYTES).catch(() => "");
+  const port = Number(LS_HTTP.exec(head)?.[1]);
+  return Number.isInteger(port) && port > 0 && port < 65536 ? { port, file } : undefined;
+}
+
+/**
+ * The newest log whose head names language server process `pid` (at most `max` looked at, and
+ * only names after `newerThan`).
+ */
+async function newestLogOf(
+  dir: string,
+  pid: number,
+  max: number,
+  newerThan?: string,
+): Promise<string | undefined> {
   let names: string[];
   try {
     names = (await readdir(dir)).filter((n) => LOG_FILE.test(n)).sort();
   } catch {
     return undefined;
   }
-  for (const name of names.reverse().slice(0, LOG_PID_FILES_MAX)) {
+  for (const name of names.reverse().slice(0, max)) {
+    if (newerThan !== undefined && name <= newerThan) break;
     const head = await readRange(join(dir, name), 0, LOG_HEAD_BYTES).catch(() => "");
-    if (LS_PID.exec(head)?.[1] !== String(pid)) continue;
-    const port = Number(LS_HTTP.exec(head)?.[1]);
-    return Number.isInteger(port) && port > 0 && port < 65536 ? port : undefined;
+    if (LS_PID.exec(head)?.[1] === String(pid)) return join(dir, name);
   }
   return undefined;
 }
@@ -134,6 +157,13 @@ export function agyLogFollower(opts: {
   /** Antigravity's data folder (`ANTIGRAVITY_APP_DATA_DIR`); the logs are in its `log` folder. */
   appDataDir: string;
   conversationId: string;
+  /**
+   * The log the window's route names now (agy serve's `cli-server.json` `logFile`). When it
+   * changes the follower switches to it: agy restarted its language server and writes a new log.
+   */
+  logFile?: () => string | undefined;
+  /** The agy process: a newer log whose head names it is its restarted language server's. */
+  pid?: number;
   now?: () => number;
 }) {
   const dir = join(opts.appDataDir, "log");
@@ -142,6 +172,84 @@ export function agyLogFollower(opts: {
   let offset = 0;
   let rest = "";
   let lastFind = Number.NEGATIVE_INFINITY;
+  /** When a newer log was last looked for while one is followed. */
+  let lastNewer = now();
+
+  /** The lines the followed file gained since the last read, once. Empty when unreadable. */
+  async function drain(): Promise<AgyLogEvent[]> {
+    if (file === undefined) return [];
+    try {
+      const { size } = await stat(file);
+      if (size <= offset) return [];
+      const skip = size - offset > POLL_BYTES_MAX;
+      const from = skip ? size - POLL_BYTES_MAX : offset;
+      const read = await readRange(file, from, size - from);
+      // A read that starts mid-file starts mid-line: drop that line.
+      const text = skip ? read.slice(read.indexOf("\n") + 1) : rest + read;
+      const end = text.lastIndexOf("\n") + 1;
+      const events: AgyLogEvent[] = [];
+      for (const line of text.slice(0, end).split("\n")) {
+        const e = parseAgyLogLine(line);
+        if (e) events.push(e);
+      }
+      return events;
+    } catch {
+      return [];
+    }
+  }
+
+  /**
+   * Follow `path` from its end, giving only the prompt open there, after what the old file still
+   * had unread. Undefined if unreadable.
+   */
+  async function switchTo(path: string): Promise<AgyLogEvent[] | undefined> {
+    try {
+      const { size } = await stat(path);
+      const start = Math.max(0, size - LOG_SCAN_BYTES);
+      const text = await readRange(path, start, size - start);
+      const old = await drain();
+      return [...old, ...take({ path, size, text })];
+    } catch {
+      return undefined;
+    }
+  }
+
+  function take(found: { path: string; size: number; text: string }): AgyLogEvent[] {
+    file = found.path;
+    lastNewer = now();
+    // Anything after the last newline is a line still being written: read it next time.
+    const end = found.text.lastIndexOf("\n") + 1;
+    offset = found.size - Buffer.byteLength(found.text.slice(end), "utf8");
+    rest = "";
+    const open = openConfirmation(found.text.slice(0, end), opts.conversationId);
+    return open ? [{ kind: "confirm", tool: open.tool, step: open.step }] : [];
+  }
+
+  /** A log newer than the one followed that belongs to this window, if one appeared. */
+  async function newer(current: string): Promise<string | undefined> {
+    const base = current.split(/[\\/]/).pop() ?? "";
+    if (opts.pid !== undefined) {
+      const own = await newestLogOf(dir, opts.pid, LOG_FILES_MAX, base);
+      if (own !== undefined) return own;
+    }
+    let names: string[];
+    try {
+      names = (await readdir(dir)).filter((n) => LOG_FILE.test(n) && n > base).sort();
+    } catch {
+      return undefined;
+    }
+    for (const name of names.reverse().slice(0, LOG_FILES_MAX)) {
+      const path = join(dir, name);
+      try {
+        const { size } = await stat(path);
+        const start = Math.max(0, size - LOG_SCAN_BYTES);
+        if ((await readRange(path, start, size - start)).includes(opts.conversationId)) return path;
+      } catch {
+        // Gone or unreadable: try the next one.
+      }
+    }
+    return undefined;
+  }
 
   /** The newest log that mentions the conversation, with the text read from it. */
   async function find(): Promise<{ path: string; size: number; text: string } | undefined> {
@@ -172,18 +280,25 @@ export function agyLogFollower(opts: {
     },
     async poll(): Promise<AgyLogEvent[]> {
       try {
+        const pinned = opts.logFile?.();
+        if (pinned !== undefined && pinned !== file) {
+          const events = await switchTo(pinned);
+          if (events !== undefined) return events;
+        }
         if (file === undefined) {
           if (now() - lastFind < LOG_FIND_EVERY_MS) return [];
           lastFind = now();
           const found = await find();
           if (!found) return [];
-          file = found.path;
-          // Anything after the last newline is a line still being written: read it next time.
-          const end = found.text.lastIndexOf("\n") + 1;
-          offset = found.size - Buffer.byteLength(found.text.slice(end), "utf8");
-          rest = "";
-          const open = openConfirmation(found.text.slice(0, end), opts.conversationId);
-          return open ? [{ kind: "confirm", tool: open.tool, step: open.step }] : [];
+          return take(found);
+        }
+        if (pinned === undefined && now() - lastNewer >= LOG_FIND_EVERY_MS) {
+          lastNewer = now();
+          const next = await newer(file);
+          if (next !== undefined) {
+            const events = await switchTo(next);
+            if (events !== undefined) return events;
+          }
         }
         const { size } = await stat(file);
         if (size < offset) {
@@ -194,8 +309,8 @@ export function agyLogFollower(opts: {
         if (size === offset) return [];
         const skip = size - offset > POLL_BYTES_MAX;
         const from = skip ? size - POLL_BYTES_MAX : offset;
-        if (skip) rest = "";
-        const text = rest + (await readRange(file, from, size - from));
+        const read = await readRange(file, from, size - from);
+        const text = skip ? read.slice(read.indexOf("\n") + 1) : rest + read;
         const end = text.lastIndexOf("\n") + 1;
         rest = text.slice(end);
         offset = size - Buffer.byteLength(rest, "utf8");
