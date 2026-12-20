@@ -344,12 +344,7 @@ async function reportUnknown(client: ConvenoClient, sessionId: string, ids: stri
  * and retry, or sends kept failing; the next turn end hands the window over again.
  */
 type RelayEnd =
-  | "stopped"
-  | "superseded"
-  | "no_session"
-  | "gone"
-  | "no_address"
-  | `route_stale: ${string}`;
+  "stopped" | "superseded" | "no_session" | "gone" | "no_address" | `route_stale: ${string}`;
 
 /** Failed sends in a row (with no stale answer) after which a relay ends instead of retrying. */
 const MAX_SEND_FAILURES = 5;

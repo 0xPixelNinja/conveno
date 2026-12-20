@@ -16,9 +16,7 @@ export interface RouteFingerprint {
 }
 
 export type RouteState =
-  | { state: "live" }
-  | { state: "stale"; reason: string }
-  | { state: "unreachable"; reason: string };
+  { state: "live" } | { state: "stale"; reason: string } | { state: "unreachable"; reason: string };
 
 /** How a call over a route failed. `refused`, `unauthorized` and `not_found` mean stale. */
 export type RouteFailure = "refused" | "unauthorized" | "not_found" | "other";
