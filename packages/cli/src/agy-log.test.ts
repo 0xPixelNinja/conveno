@@ -189,6 +189,18 @@ describe("agyLogFollower after a language server restart", () => {
     await appendFile(pinned, user());
     expect(await f.poll()).toEqual([{ kind: "user", conversationId: CONV }]);
   });
+
+  it("gives what the old log still had unread before it switches to the newer one", async () => {
+    let pinned: string | undefined;
+    const f = agyLogFollower({ appDataDir: dir, conversationId: CONV, logFile: () => pinned });
+    await write("cli-20261214_100000.log", mention());
+    expect(await f.poll()).toEqual([]);
+    await appendFile(join(logDir(), "cli-20261214_100000.log"), cancel());
+    pinned = join(logDir(), "cli-20261220_172516.log");
+    await write("cli-20261220_172516.log", "started\n");
+    expect(await f.poll()).toEqual([{ kind: "cancel", conversationId: CONV }]);
+    expect(f.path).toBe(pinned);
+  });
 });
 
 describe("lastToolCall", () => {

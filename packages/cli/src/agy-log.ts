@@ -175,13 +175,37 @@ export function agyLogFollower(opts: {
   /** When a newer log was last looked for while one is followed. */
   let lastNewer = now();
 
-  /** Follow `path` from its end, giving only the prompt open there. Undefined if unreadable. */
+  /** The lines the followed file gained since the last read, once. Empty when unreadable. */
+  async function drain(): Promise<AgyLogEvent[]> {
+    if (file === undefined) return [];
+    try {
+      const { size } = await stat(file);
+      if (size <= offset) return [];
+      const from = size - offset > POLL_BYTES_MAX ? size - POLL_BYTES_MAX : offset;
+      const text = rest + (await readRange(file, from, size - from));
+      const end = text.lastIndexOf("\n") + 1;
+      const events: AgyLogEvent[] = [];
+      for (const line of text.slice(0, end).split("\n")) {
+        const e = parseAgyLogLine(line);
+        if (e) events.push(e);
+      }
+      return events;
+    } catch {
+      return [];
+    }
+  }
+
+  /**
+   * Follow `path` from its end, giving only the prompt open there, after what the old file still
+   * had unread. Undefined if unreadable.
+   */
   async function switchTo(path: string): Promise<AgyLogEvent[] | undefined> {
     try {
       const { size } = await stat(path);
       const start = Math.max(0, size - LOG_SCAN_BYTES);
       const text = await readRange(path, start, size - start);
-      return take({ path, size, text });
+      const old = await drain();
+      return [...old, ...take({ path, size, text })];
     } catch {
       return undefined;
     }
