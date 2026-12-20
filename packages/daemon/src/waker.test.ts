@@ -209,6 +209,32 @@ describe("daemon wakers", () => {
     expect(log).toContain("the codex waker is on again for cx (cooldown over)");
   });
 
+  it("after the cooldown keeps reporting next_turn until a wake goes through, so it does not flap", async () => {
+    const waker = fakeWaker();
+    const c = await setup({ codex: waker.wake });
+    const { peer, cx } = await codexSession(c, "thread-1");
+    await send(c, peer.id, "cx");
+    await waker.called(1);
+    waker.answer("unsupported");
+    await expect.poll(async () => (await sessionOf(c, cx.id))?.deliveryTier).toBe("next_turn");
+    const beat = () => c.call("session.heartbeat", { sessionId: cx.id });
+    if (h) h.clock.ms += 11 * 60_000;
+    await beat();
+    h?.daemon.sweep();
+    // Asked again, but a waker that has not worked yet is not live.
+    await waker.called(2);
+    expect((await sessionOf(c, cx.id))?.deliveryTier).toBe("next_turn");
+    waker.answer("unsupported");
+    await new Promise((r) => setTimeout(r, 20));
+    expect((await sessionOf(c, cx.id))?.deliveryTier).toBe("next_turn");
+    if (h) h.clock.ms += 11 * 60_000;
+    await beat();
+    h?.daemon.sweep();
+    await waker.called(3);
+    waker.answer("queued");
+    await expect.poll(async () => (await sessionOf(c, cx.id))?.deliveryTier).toBe("live");
+  });
+
   it("answering unsupported for one session still wakes the CLI's other sessions", async () => {
     const waker = fakeWaker();
     const c = await setup({ codex: waker.wake });

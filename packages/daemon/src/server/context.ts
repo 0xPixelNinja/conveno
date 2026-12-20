@@ -129,9 +129,11 @@ export class Daemon {
   /**
    * Sessions whose daemon waker answered \`unsupported\` (no \`queue\` in that binary, an ephemeral
    * thread), with when and the CLI version then: not asked again until a cooldown passed or the
-   * CLI's version changed (see \`wakersBackOn\`). Other sessions of the same CLI are still woken.
+   * CLI's version changed (see \`wakersBackOn\`). After the cooldown \`retrying\` is set: the waker is
+   * asked again, but the session is not live until a wake goes through. Other sessions of the same
+   * CLI are still woken.
    */
-  readonly wakersOff = new Map<string, { atMs: number; version?: string }>();
+  readonly wakersOff = new Map<string, { atMs: number; version?: string; retrying: boolean }>();
   /** When each session's last daemon wake was handed over, to tell a wake that never became a turn. */
   readonly wokenAt = new Map<string, number>();
   /**
