@@ -25,13 +25,27 @@ export type RouteFailure = "refused" | "unauthorized" | "not_found" | "other";
 
 export const isStaleFailure = (f: RouteFailure): boolean => f !== "other";
 
-/** What a failed call printed, read for why it failed. */
-export function classifyRouteFailure(text: string): RouteFailure {
-  if (/NotFound|not[ _]found/i.test(text)) return "not_found";
-  if (/connection refused|ECONNREFUSED|actively refused|connect: no such file/i.test(text)) {
+/**
+ * What a failed call printed, read for why it failed. A refused connection shows on either stream.
+ * An answer about the conversation or the token is agy's reply on stdout (an error printed by the
+ * shell or the OS, such as "command not found", is neither).
+ */
+export function classifyRouteFailure(stdout: string, stderr = ""): RouteFailure {
+  if (/\bNotFound\b|\b(?:trajectory|conversation)\b[^\n]*\bnot[ _]found/i.test(stdout)) {
+    return "not_found";
+  }
+  if (
+    /connection refused|ECONNREFUSED|actively refused|connect: no such file/i.test(
+      `${stdout}\n${stderr}`,
+    )
+  ) {
     return "refused";
   }
-  if (/\b40[13]\b|unauthori[sz]ed|unauthenticated|forbidden|PermissionDenied|csrf/i.test(text)) {
+  if (
+    /\bcode = (?:PermissionDenied|Unauthenticated)\b|\b(?:HTTP|status(?: code)?)[: =]*40[13]\b|\b40[13] (?:Unauthorized|Forbidden)\b|invalid csrf token/i.test(
+      stdout,
+    )
+  ) {
     return "unauthorized";
   }
   return "other";

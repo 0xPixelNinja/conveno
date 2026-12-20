@@ -9,6 +9,25 @@ import {
 } from "./route.js";
 
 describe("classifyRouteFailure", () => {
+  it("reads a missing command or config on stderr as another failure, not a gone conversation", () => {
+    expect(classifyRouteFailure("", "sh: agy: command not found")).toBe("other");
+    expect(classifyRouteFailure("", "Error: config file not found")).toBe("other");
+    expect(classifyRouteFailure("config not found", "")).toBe("other");
+    expect(classifyRouteFailure("", "NotFound")).toBe("other");
+    expect(
+      classifyRouteFailure(`{"error":"rpc error: code = NotFound desc = trajectory not found: x"}`),
+    ).toBe("not_found");
+  });
+  it("takes a rejected token only from agy's answer in a specific form", () => {
+    expect(classifyRouteFailure("", "HTTP 403 Forbidden")).toBe("other");
+    expect(classifyRouteFailure("processed 4010 files, csrf docs")).toBe("other");
+    expect(classifyRouteFailure("see error 4031 in the log")).toBe("other");
+    expect(classifyRouteFailure("Invalid CSRF token")).toBe("unauthorized");
+    expect(classifyRouteFailure("rpc error: code = PermissionDenied desc = nope")).toBe(
+      "unauthorized",
+    );
+    expect(classifyRouteFailure("", "connect: connection refused")).toBe("refused");
+  });
   it("tells a refused connection, a rejected token and an unknown conversation apart", () => {
     expect(classifyRouteFailure("dial tcp 127.0.0.1:43655: connect: connection refused")).toBe(
       "refused",
