@@ -180,8 +180,8 @@ function startDaemonWake(daemon: Daemon, id: SessionId): void {
     daemon.daemonWaking.delete(id);
     if (outcome === "queued" || outcome === "unknown" || daemon.stopping) {
       daemon.wakeRetry.delete(id);
-      // A wake that went through proves the waker: only now is a session on trial live again.
-      if (daemon.wakersOff.delete(id)) daemon.relay?.sessionsChanged();
+      // Only a wake the tool took proves the waker: a timeout leaves a session on trial there.
+      if (outcome === "queued" && daemon.wakersOff.delete(id)) daemon.relay?.sessionsChanged();
       if (!daemon.stopping) {
         // `queued`: the tool holds them until its turn starts. `unknown`: never handed over again.
         // Either is ignored for messages the observer already confirmed delivered.

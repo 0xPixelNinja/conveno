@@ -235,6 +235,23 @@ describe("daemon wakers", () => {
     await expect.poll(async () => (await sessionOf(c, cx.id))?.deliveryTier).toBe("live");
   });
 
+  it("a timeout on a retried waker does not put the session back on live", async () => {
+    const waker = fakeWaker();
+    const c = await setup({ codex: waker.wake });
+    const { peer, cx } = await codexSession(c, "thread-1");
+    await send(c, peer.id, "cx");
+    await waker.called(1);
+    waker.answer("unsupported");
+    await expect.poll(async () => (await sessionOf(c, cx.id))?.deliveryTier).toBe("next_turn");
+    if (h) h.clock.ms += 11 * 60_000;
+    await c.call("session.heartbeat", { sessionId: cx.id });
+    h?.daemon.sweep();
+    await waker.called(2);
+    waker.answer("unknown");
+    await new Promise((r) => setTimeout(r, 20));
+    expect((await sessionOf(c, cx.id))?.deliveryTier).toBe("next_turn");
+  });
+
   it("answering unsupported for one session still wakes the CLI's other sessions", async () => {
     const waker = fakeWaker();
     const c = await setup({ codex: waker.wake });
