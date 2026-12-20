@@ -13,12 +13,7 @@ import { formatContinuation } from "./message-format.js";
  * - `disconnected`: the daemon could not be reached (`runWaker` retries instead of stopping).
  */
 export type WakeStop =
-  | "aborted"
-  | "superseded"
-  | "offline"
-  | "host_exited"
-  | "timeout"
-  | "disconnected";
+  "aborted" | "superseded" | "offline" | "host_exited" | "timeout" | "disconnected";
 
 /** Messages the daemon handed a waker, marked delivered. The session is busy until the turn ends. */
 export interface WakeBatch {

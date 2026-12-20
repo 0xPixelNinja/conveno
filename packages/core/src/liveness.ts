@@ -21,8 +21,7 @@ export interface LivenessInput {
 }
 
 export type LivenessVerdict =
-  | { alive: true }
-  | { alive: false; reason: "heartbeat_timeout" | "host_dead" };
+  { alive: true } | { alive: false; reason: "heartbeat_timeout" | "host_dead" };
 
 /**
  * A session is away once 45 s pass without a heartbeat (`heartbeat_timeout`), and gone as soon as

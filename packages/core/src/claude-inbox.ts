@@ -38,8 +38,7 @@ export interface ClaudeInboxTarget {
 }
 
 export type ClaudeInboxCheck =
-  | { ok: true; target: ClaudeInboxTarget }
-  | { ok: false; reason: string };
+  { ok: true; target: ClaudeInboxTarget } | { ok: false; reason: string };
 
 /** What `claudeInboxTarget` reads from a path; `fs.lstatSync` in production. */
 export interface InboxStat {

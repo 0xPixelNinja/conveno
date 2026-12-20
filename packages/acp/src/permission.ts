@@ -15,8 +15,7 @@ export interface PermissionAsk {
 }
 
 export type PermissionOutcome =
-  | { outcome: "selected"; optionId: string }
-  | { outcome: "cancelled" };
+  { outcome: "selected"; optionId: string } | { outcome: "cancelled" };
 
 export interface PermissionDecision {
   allowed: boolean;
