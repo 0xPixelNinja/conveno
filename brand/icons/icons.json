@@ -1021,5 +1021,22 @@
     "inkLight": "svg-ink/light/cli-oc.svg",
     "inkDark": "svg-ink/dark/cli-oc.svg",
     "tuned16": false
+  },
+  "cli-gk": {
+    "meaning": "Monogram chip: gk (Grok). 20 px and up.",
+    "tags": [
+      "cli",
+      "monogram",
+      "gk",
+      "grok",
+      "chip"
+    ],
+    "category": "cli",
+    "solid": false,
+    "file": "svg/cli-gk.svg",
+    "file16": "svg16/cli-gk.svg",
+    "inkLight": "svg-ink/light/cli-gk.svg",
+    "inkDark": "svg-ink/dark/cli-gk.svg",
+    "tuned16": false
   }
 }

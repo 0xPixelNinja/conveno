@@ -128,7 +128,7 @@ button.cv-btn, button.cv-tab, button.cv-toast__close, input.cv-input, select.cv-
 .cv-session[data-state="error"] { border-color: var(--cv-error); }
 .cv-session[data-state="waiting"] { border-color: var(--cv-stamp); }
 
-/* CLI monogram chip: neutral mono pair on the rule. cl cx ag cu cp oc */
+/* CLI monogram chip: neutral mono pair on the rule. cl cx ag cu cp oc gk */
 .cv-cli {
   display: inline-grid; place-items: center; min-width: 24px; height: 18px; padding: 0 4px;
   font: 500 var(--cv-fs-xs)/1 var(--cv-f-mono); text-transform: lowercase;

@@ -27,8 +27,7 @@ export interface InstallStep {
 }
 
 export type InstallPlan =
-  | { installable: true; steps: InstallStep[] }
-  | { installable: false; hint: string };
+  { installable: true; steps: InstallStep[] } | { installable: false; hint: string };
 
 export type InstallResult = { ok: true } | { ok: false; reason: string; log: string };
 
