@@ -176,6 +176,13 @@ function quietUnread(daemon: Daemon, id: SessionId): { unreadQuiet?: number } {
   return n > 0 ? { unreadQuiet: n } : {};
 }
 
+/** Why an online session that cannot be woken now could not be (its wake's route went stale). */
+function wakeIssueOf(daemon: Daemon, row: SessionRow, tier: string): { wakeIssue?: string } {
+  if (tier === "live" || tier === "acp" || row.status === "offline") return {};
+  const issue = daemon.wakeIssues.get(row.id);
+  return issue ? { wakeIssue: issue.reason } : {};
+}
+
 /** The wire view of a session. Its `deliveryTier` is the live one (`tierFor`). */
 export function view(daemon: Daemon, row: SessionRow): Session {
   const tier = tierFor(daemon, row);
@@ -188,6 +195,7 @@ export function view(daemon: Daemon, row: SessionRow): Session {
     ...(row.deliveryTier === "acp" ? { helper: true as const } : {}),
     ...(starter !== undefined ? { startedByName: starter.name } : {}),
     wakeable: tier === "live" || tier === "acp",
+    ...wakeIssueOf(daemon, row, tier),
     ...(awaitsFirstMessage(daemon, row) ? { awaitsFirstMessage: true as const } : {}),
     ...quietUnread(daemon, row.id),
     ...(daemon.lastSent.has(row.id) ? { lastSentAt: daemon.lastSent.get(row.id) } : {}),
@@ -769,6 +777,7 @@ export function remove(daemon: Daemon, sessionId: SessionId) {
   daemon.wokenAt.delete(sessionId);
   daemon.interrupted.delete(sessionId);
   daemon.wakersOff.delete(sessionId);
+  daemon.wakeIssues.delete(sessionId);
   daemon.offlineSince.delete(sessionId);
   daemon.finishedSent.delete(sessionId);
   daemon.stoppingHelpers.delete(sessionId);

@@ -17,7 +17,7 @@ import { syncObserved } from "./observe.js";
 import { isChatRow } from "./serve.js";
 import { ALIAS_MS, depart, markAway, samePath } from "./sessions.js";
 import { replayTurnSpool } from "./turn-spool.js";
-import { retryDaemonWakes } from "./wake.js";
+import { retryDaemonWakes, wakersBackOn } from "./wake.js";
 import { sweepWindows, touchWindows } from "./windows.js";
 
 /** Offline sessions with unread mail are kept this long (PROTOCOL.md, daemon limits). */
@@ -94,6 +94,7 @@ export function pruneRetention(daemon: Daemon): void {
     daemon.wokenAt.delete(r.id);
     daemon.interrupted.delete(r.id);
     daemon.wakersOff.delete(r.id);
+    daemon.wakeIssues.delete(r.id);
     daemon.offlineSince.delete(r.id);
     daemon.attached.delete(r.id);
     daemon.windowPids.delete(r.id);
@@ -173,6 +174,7 @@ export function sweep(daemon: Daemon, sweepMs = DEFAULT_SWEEP_MS): void {
   const nowMs = daemon.now().getTime();
   noticeClockJump(daemon, nowMs, sweepMs);
   pruneRetention(daemon);
+  wakersBackOn(daemon, nowMs);
   retryDaemonWakes(daemon, nowMs);
   replayTurnSpool(daemon);
   syncObserved(daemon);

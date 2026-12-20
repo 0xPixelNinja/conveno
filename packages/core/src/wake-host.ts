@@ -32,6 +32,11 @@ export interface HostedWakeIo {
   dataDir: string;
   /** A line for the daemon log. Never pass anything from `env`. */
   log(line: string): void;
+  /**
+   * The wake found its route stale (refused, token rejected, conversation unknown, or sends that
+   * kept failing) and is ending: a short reason the session's status shows. Never a secret.
+   */
+  stale?(reason: string): void;
 }
 
 export interface HostedWake {
@@ -39,6 +44,19 @@ export interface HostedWake {
   stop(): void;
   /** Settles when the wake ended, by itself or after `stop`. */
   done: Promise<void>;
+  /**
+   * Look at the route again now: a hook of the host arrived, or its MCP server registered again
+   * (the host may have restarted its server inside the same process).
+   */
+  refresh?(): void;
+}
+
+/** A serve host's route as its own source of truth gives it. `env` holds a secret. */
+export interface ServeRoute {
+  exe: string;
+  env: Record<string, string>;
+  /** The server instance (agy: `cli-server.json`'s `startedAt`). Not a secret. */
+  instance: string;
 }
 
 export interface DaemonWakeHost {
@@ -49,4 +67,10 @@ export interface DaemonWakeHost {
   exeNames: readonly string[];
   /** Undefined when the request cannot reach the window (no token). */
   start(req: HostedWakeRequest, io: HostedWakeIo): HostedWake | undefined;
+  /**
+   * The route of serve host `hostPid` from the CLI's own record (agy: `cli-server.json`), when it
+   * names that process and the process is alive. Lets the daemon wake a serve chat with no relay
+   * hand-over. Never throws.
+   */
+  resolveServe?(hostPid: number): Promise<ServeRoute | undefined>;
 }

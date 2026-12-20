@@ -422,6 +422,9 @@ describe("serveRelay", () => {
     isAlive: () => true,
     signal: new AbortController().signal,
     run: async () => ok("{}"),
+    // Never the real ~/.gemini or /proc in a test.
+    serverFile: async () => undefined,
+    startTime: async () => undefined,
     ...over,
   });
 
@@ -790,6 +793,353 @@ describe("serveRelay", () => {
       deps({ connect: connectOne, runWaker: async () => "superseded", watch }),
     );
     expect(seen).toHaveLength(0);
+  });
+
+  describe("a serve host's route (agy restarts its language server inside the same pid)", () => {
+    const PID = 2401020;
+    const TOKEN_A = "tokenAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+    const TOKEN_B = "tokenBBBBBBBBBBBBBBBBBBBBBBBBBBBB";
+    const before = {
+      pid: PID,
+      port: 43655,
+      csrfToken: TOKEN_A,
+      startedAt: "2026-12-14T09:00:00Z",
+      logFile: "/home/u/.gemini/antigravity-cli/log/cli-20261214_090000.log",
+      mode: "remote-control",
+    };
+    const after = {
+      ...before,
+      port: 39481,
+      csrfToken: TOKEN_B,
+      startedAt: "2026-12-20T17:25:16Z",
+      logFile: "/home/u/.gemini/antigravity-cli/log/cli-20261220_172516.log",
+    };
+    const sessions = () => [
+      { id: "01JABCDEFGHJKMNPQRSTVWXYZ0", status: "idle", nativeId: CONV, hostPid: PID },
+    ];
+    const refused = (port: string) => ({
+      result: "failed" as const,
+      stdout: "",
+      stderr: `Error: dial tcp 127.0.0.1:${port}: connect: connection refused`,
+    });
+    /** agentapi that answers only on `live` ports with the token the server has for that port. */
+    const agentapi = (live: () => Map<string, string>, calls: string[][]) =>
+      vi.fn<SendRun>(async (_f, args, _t, env) => {
+        const port = (env?.ANTIGRAVITY_LS_ADDRESS ?? "").split(":").pop() ?? "";
+        calls.push([args[1] ?? "", port, env?.ANTIGRAVITY_CSRF_TOKEN ?? ""]);
+        const token = live().get(port);
+        if (token === undefined) return refused(port);
+        if (token !== env?.ANTIGRAVITY_CSRF_TOKEN) {
+          return { result: "failed" as const, stdout: "", stderr: "HTTP 403 Forbidden" };
+        }
+        return ok(args[1] === "send-message" ? sentTo(CONV) : "{}");
+      });
+    const serveWin = (over: Partial<RelayWindow> = {}) =>
+      win({ agyPid: PID, serve: true, env: {}, appDataDir: "/x", ...over });
+
+    it("reads the route from cli-server.json, and takes the new port and token when startedAt changes", async () => {
+      let file: typeof before = before;
+      let live = new Map([["43655", TOKEN_A]]);
+      const calls: string[][] = [];
+      const lines: string[] = [];
+      const logFiles: (string | undefined)[] = [];
+      const runWaker: RunWaker = async (o) => {
+        expect(await o.inject("one", [], {} as never)).toBe(true);
+        // The self-update: same pid, new port and token, file rewritten.
+        file = after;
+        live = new Map([["39481", TOKEN_B]]);
+        expect(await o.inject("two", [], {} as never)).toBe(true);
+        return "aborted";
+      };
+      const end = await serveRelay(
+        serveWin(),
+        deps({
+          platform: "linux",
+          run: agentapi(() => live, calls),
+          serverFile: async () => file,
+          connect: async () => fakeClient(sessions),
+          runWaker,
+          log: (l) => lines.push(l),
+          watch: async (o) => {
+            logFiles.push(o.logFile?.());
+            await new Promise((r) => o.signal.addEventListener("abort", r));
+            logFiles.push(o.logFile?.());
+          },
+        }),
+      );
+      expect(end).toBe("stopped");
+      const sends = calls.filter((c) => c[0] === "send-message");
+      expect(sends).toEqual([
+        ["send-message", "43655", TOKEN_A],
+        ["send-message", "39481", TOKEN_B],
+      ]);
+      expect(lines).toEqual(["route changed: port 43655 -> 39481"]);
+      expect(logFiles).toEqual([before.logFile, after.logFile]);
+      expect(lines.join("\n")).not.toContain("token");
+    });
+
+    it("needs no relay hand-over: a serve chat with no token is reached through the record", async () => {
+      const calls: string[][] = [];
+      const runWaker: RunWaker = async (o) => {
+        expect(await o.inject("hi", [], {} as never)).toBe(true);
+        return "aborted";
+      };
+      const end = await serveRelay(
+        serveWin(),
+        deps({
+          platform: "linux",
+          run: agentapi(() => new Map([["43655", TOKEN_A]]), calls),
+          serverFile: async () => before,
+          connect: async () => fakeClient(sessions),
+          runWaker,
+          watch: async () => undefined,
+        }),
+      );
+      expect(end).toBe("stopped");
+      expect(calls.at(-1)).toEqual(["send-message", "43655", TOKEN_A]);
+    });
+
+    it("ignores a record of another process and keeps the route handed over", async () => {
+      const calls: string[][] = [];
+      const runWaker: RunWaker = async (o) => {
+        await o.inject("hi", [], {} as never);
+        return "aborted";
+      };
+      await serveRelay(
+        serveWin({
+          env: {
+            ANTIGRAVITY_CSRF_TOKEN: "handed-token-xxxxxxxx",
+            ANTIGRAVITY_LS_ADDRESS: "127.0.0.1:4567",
+          },
+        }),
+        deps({
+          platform: "linux",
+          run: agentapi(() => new Map([["4567", "handed-token-xxxxxxxx"]]), calls),
+          serverFile: async () => ({ ...before, pid: 999 }),
+          connect: async () => fakeClient(sessions),
+          runWaker,
+          watch: async () => undefined,
+        }),
+      );
+      expect(calls.map((c) => c[1])).toEqual(["4567", "4567", "4567"]);
+      // A dead pid in the record is no route either.
+      const none = await serveRelay(
+        serveWin(),
+        deps({ serverFile: async () => before, isAlive: (pid) => pid !== PID }),
+      );
+      expect(none).toBe("no_address");
+    });
+
+    it("re-resolves after a refused connection and retries once, then delivers", async () => {
+      // The record is rewritten only once the old port already refused (the restart in between).
+      let file: typeof before = before;
+      let live = new Map([["43655", TOKEN_A]]);
+      const calls: string[][] = [];
+      const run = agentapi(() => live, calls);
+      const runWaker: RunWaker = async (o) => {
+        live = new Map([["39481", TOKEN_B]]);
+        const sent = await o.inject("hi", [], {} as never);
+        expect(sent).toBe(true);
+        return "aborted";
+      };
+      const reads = vi.fn(async () => {
+        const now = file;
+        // The second read of this send sees the rewritten file.
+        if (calls.some((c) => c[1] === "43655" && !live.has("43655"))) file = after;
+        return now;
+      });
+      const end = await serveRelay(
+        serveWin(),
+        deps({
+          platform: "linux",
+          run,
+          serverFile: reads,
+          connect: async () => fakeClient(sessions),
+          runWaker,
+          watch: async () => undefined,
+        }),
+      );
+      expect(end).toBe("stopped");
+      expect(calls.filter((c) => c[0] === "send-message")).toEqual([
+        ["send-message", "39481", TOKEN_B],
+      ]);
+    });
+
+    it("ends the wake with a reason when the route stays refused, so the next turn end re-arms it", async () => {
+      let live = new Map([["43655", TOKEN_A]]);
+      const calls: string[][] = [];
+      const stale: string[] = [];
+      const lines: string[] = [];
+      let injected: boolean | undefined;
+      const runWaker: RunWaker = async (o) => {
+        live = new Map();
+        injected = await o.inject("hi", [], {} as never);
+        return o.signal?.aborted ? "aborted" : "timeout";
+      };
+      const end = await serveRelay(
+        serveWin(),
+        deps({
+          platform: "linux",
+          run: agentapi(() => live, calls),
+          serverFile: async () => before,
+          connect: async () => fakeClient(sessions),
+          runWaker,
+          log: (l) => lines.push(l),
+          onStale: (r) => stale.push(r),
+          watch: async () => undefined,
+        }),
+      );
+      expect(injected).toBe(false);
+      expect(end).toBe("route_stale: port 43655 refused");
+      expect(stale).toEqual(["port 43655 refused"]);
+      // One probe, one re-resolve and probe again: no send, no endless retry.
+      expect(calls.filter((c) => c[0] === "send-message")).toEqual([]);
+      expect(JSON.stringify([end, stale, lines])).not.toContain(TOKEN_A);
+    });
+
+    it("ends with the token rejected after a restart that changed it", async () => {
+      const stale: string[] = [];
+      const runWaker: RunWaker = async (o) => {
+        await o.inject("hi", [], {} as never);
+        return "aborted";
+      };
+      let live = new Map([["4567", "t"]]);
+      const end = await serveRelay(
+        win({ agyPid: PID }),
+        deps({
+          platform: "linux",
+          run: agentapi(() => live, []),
+          connect: async () => fakeClient(sessions),
+          runWaker: async (o) => {
+            live = new Map([["4567", "new-token-xxxxxxxxxxx"]]);
+            return runWaker(o);
+          },
+          onStale: (r) => stale.push(r),
+          watch: async () => undefined,
+        }),
+      );
+      // win() hands over token "t" on 4567: rejected once the server has another token.
+      expect(end).toBe("route_stale: port 4567 rejected the token");
+      expect(stale).toEqual(["port 4567 rejected the token"]);
+    });
+
+    it("a window's relay re-reads the port from agy's newest log after a refusal", async () => {
+      const dir = await mkdtemp(join(tmpdir(), "agy-log-"));
+      try {
+        await mkdir(join(dir, "log"));
+        await writeFile(
+          join(dir, "log", "cli-20261220_172516.log"),
+          `Starting language server process with pid 77\nLanguage server listening on random port at 6002 for HTTP\n`,
+        );
+        let live = new Map([["4567", "t"]]);
+        const calls: string[][] = [];
+        const runWaker: RunWaker = async (o) => {
+          live = new Map([["6002", "t"]]);
+          expect(await o.inject("hi", [], {} as never)).toBe(true);
+          return "aborted";
+        };
+        const lines: string[] = [];
+        const end = await serveRelay(
+          win({ agyPid: 77, appDataDir: dir }),
+          deps({
+            platform: "linux",
+            run: agentapi(() => live, calls),
+            connect: async () => fakeClient(sessions),
+            runWaker,
+            log: (l) => lines.push(l),
+            watch: async () => undefined,
+          }),
+        );
+        expect(end).toBe("stopped");
+        expect(calls.filter((c) => c[0] === "send-message").map((c) => c[1])).toEqual(["6002"]);
+        expect(lines).toEqual(["route changed: port 4567 -> 6002"]);
+      } finally {
+        await rm(dir, { recursive: true, force: true });
+      }
+    });
+
+    it("an idle probe finds a dead route and ends the wake", async () => {
+      let live = new Map([["43655", TOKEN_A]]);
+      const stale: string[] = [];
+      const runWaker: RunWaker = async (o) => {
+        live = new Map();
+        await new Promise((r) => o.signal?.addEventListener("abort", r));
+        return "aborted";
+      };
+      const end = await serveRelay(
+        serveWin(),
+        deps({
+          platform: "linux",
+          run: agentapi(() => live, []),
+          serverFile: async () => before,
+          connect: async () => fakeClient(sessions),
+          runWaker,
+          probeMs: 10,
+          onStale: (r) => stale.push(r),
+          watch: async () => undefined,
+        }),
+      );
+      expect(end).toBe("route_stale: port 43655 refused");
+      expect(stale).toEqual(["port 43655 refused"]);
+    });
+
+    it("looks at the route again when the daemon says a hook or an MCP registration arrived", async () => {
+      let file: typeof before = before;
+      const lines: string[] = [];
+      let refresh: (() => void) | undefined;
+      const runWaker: RunWaker = async () => {
+        file = after;
+        refresh?.();
+        await vi.waitFor(() => expect(lines).toEqual(["route changed: port 43655 -> 39481"]));
+        return "aborted";
+      };
+      await serveRelay(
+        serveWin(),
+        deps({
+          platform: "linux",
+          run: agentapi(() => new Map([["43655", TOKEN_A]]), []),
+          serverFile: async () => file,
+          connect: async () => fakeClient(sessions),
+          runWaker,
+          log: (l) => lines.push(l),
+          onRefresh: (f) => {
+            refresh = f;
+          },
+          watch: async () => undefined,
+        }),
+      );
+      expect(lines).toEqual(["route changed: port 43655 -> 39481"]);
+    });
+
+    it("ends after a capped number of failed sends instead of requeueing forever", async () => {
+      const stale: string[] = [];
+      let n = 0;
+      const run = vi.fn<SendRun>(async (_f, args) =>
+        args[1] === "send-message" ? { result: "failed" as const, stdout: "" } : ok("{}"),
+      );
+      const runWaker: RunWaker = async (o) => {
+        while (!o.signal?.aborted && n < 20) {
+          n++;
+          await o.inject("hi", [], {} as never);
+        }
+        return "aborted";
+      };
+      const end = await serveRelay(
+        serveWin(),
+        deps({
+          platform: "linux",
+          run,
+          serverFile: async () => before,
+          connect: async () => fakeClient(sessions),
+          runWaker,
+          onStale: (r) => stale.push(r),
+          watch: async () => undefined,
+        }),
+      );
+      expect(n).toBe(5);
+      expect(end).toBe("route_stale: 5 sends in a row failed");
+      expect(stale).toEqual(["5 sends in a row failed"]);
+    });
   });
 
   it("gives up when no session ever holds its conversation", async () => {

@@ -13,6 +13,9 @@ import {
 
 export const STATUS_TEXT_MAX = 200;
 
+/** Longest `Session.wakeIssue`. */
+export const WAKE_ISSUE_MAX = 200;
+
 /** Longest CLI-side session id (`Session.nativeId`). */
 export const NATIVE_ID_MAX = 256;
 
@@ -115,6 +118,12 @@ export const Session = z.object({
    * until the user's next prompt. Absent on a daemon or device that does not report it.
    */
   wakeable: z.boolean().optional(),
+  /**
+   * Why the session cannot be woken right now although it could be (its wake's route went stale:
+   * the CLI's server moved, refused, or rejected the token). Set only while `wakeable` is false;
+   * the next turn end tries again. Absent from older daemons.
+   */
+  wakeIssue: z.string().min(1).max(WAKE_ISSUE_MAX).optional(),
   /**
    * An Antigravity window that has not had its first turn yet: it cannot be woken before the
    * person types its first message, so messages to it wait until then. Absent otherwise.

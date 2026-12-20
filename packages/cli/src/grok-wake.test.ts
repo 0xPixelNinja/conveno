@@ -412,6 +412,36 @@ describe("runGrokWake: waking a window", () => {
     }
   });
 
+  it("reads the lease again after a failed send and sends to the host's new socket", async () => {
+    const NEW = "/tmp/agent-host/daemon-2.sock";
+    let leased = SOCKET;
+    const sockets: string[] = [];
+    const send = vi.fn(async (socket: string) => {
+      sockets.push(socket);
+      if (socket === SOCKET) {
+        // The host restarted: the old socket refuses, the lease names the new one.
+        leased = NEW;
+        throw new AgentHostError("unreachable", "connect ECONNREFUSED");
+      }
+      return { turnId: "t2" };
+    });
+    const t = await setup({
+      sendMessage: send,
+      readLease: async () => ({ windowPid: process.pid, socket: leased }),
+    });
+    try {
+      await vi.waitFor(async () => expect(await tier(t)).toBe("live"), { timeout: 5_000 });
+      await say(t, "after the restart");
+      await vi.waitFor(() => expect(sockets).toEqual([SOCKET, NEW]), { timeout: 5_000 });
+      const log = await logOf(t.c);
+      expect(log).toContain(`lease changed, socket=${NEW}`);
+      expect(log).toContain("sent: ok");
+      expect(log).not.toContain("after the restart");
+    } finally {
+      await t.close();
+    }
+  });
+
   it("gives the window back to the watcher after three failed sends, with the messages kept", async () => {
     const send = vi.fn(async () => {
       throw new AgentHostError("rejected", "SendMessage was refused (unimplemented)");

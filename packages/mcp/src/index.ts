@@ -294,7 +294,7 @@ function wakeLine(w: WakePath): string[] {
   return [];
 }
 
-function whoamiText(s: Session, wake: WakePath = { kind: "none" }): string {
+export function whoamiText(s: Session, wake: WakePath = { kind: "none" }): string {
   return [
     `Name: ${s.name}`,
     `CLI: ${s.cli}${s.cliVersion ? ` ${s.cliVersion}` : ""}`,
@@ -303,6 +303,10 @@ function whoamiText(s: Session, wake: WakePath = { kind: "none" }): string {
     ...(s.helper && s.startedByName ? [`Helper: started by ${s.startedByName}`] : []),
     `Session id: ${s.id}`,
     ...wakeLine(wake),
+    // The session's wake ended on a stale route: say so instead of claiming it can be woken.
+    ...(s.wakeIssue !== undefined && s.wakeable !== true
+      ? [`Idle wake: off for now (${s.wakeIssue}); tried again at the next turn end`]
+      : []),
   ].join("\n");
 }
 

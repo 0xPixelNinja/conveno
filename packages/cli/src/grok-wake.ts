@@ -289,7 +289,9 @@ interface ListenArgs {
 
 /** The loop: find the Conveno session of the conversation, run the waker, find it again if lost. */
 async function listen(a: ListenArgs): Promise<Ended> {
-  const { ctx, conversation, lease, host, deps, signal, log } = a;
+  const { ctx, conversation, host, deps, signal, log } = a;
+  // The host may restart with a new socket while the window lives: a failed send reads it again.
+  let lease = a.lease;
   const runWaker = deps.runWaker ?? sharedWaker;
   const pollMs = deps.pollMs ?? 2_000;
   const findMs = deps.findMs ?? 600_000;
@@ -458,8 +460,8 @@ async function listen(a: ListenArgs): Promise<Ended> {
         // Failed sends are tried again after the same wait as a lost connection (the waker's own default is longer).
         ...(deps.retryMs === undefined ? {} : { retryMs: deps.retryMs }),
         inject: async (text, messages) => {
-          try {
-            const shown = wakeText(text, messages.length);
+          const shown = wakeText(text, messages.length);
+          const send = async (): Promise<true> => {
             const sent = await host.sendMessage(lease.socket, conversation, shown);
             await log(
               `sent: ok deliveredAs=${sent.deliveredAs ?? "-"} turnId=${sent.turnId ?? "-"}`,
@@ -469,6 +471,21 @@ async function listen(a: ListenArgs): Promise<Ended> {
             failures = 0;
             void follow();
             return true;
+          };
+          try {
+            try {
+              return await send();
+            } catch (first) {
+              if (first instanceof AgentHostError && first.kind === "timeout") throw first;
+              // Before this counts as a failure: the lease may name a new socket (the host restarted).
+              const fresh = await host.readLease(grokHome, conversation).catch(() => null);
+              if (!fresh || fresh.socket === lease.socket) throw first;
+              await log(
+                `sent: failed ${first instanceof AgentHostError ? first.kind : "error"}; lease changed, socket=${fresh.socket}`,
+              );
+              lease = fresh;
+              return await send();
+            }
           } catch (e) {
             await log(`sent: failed ${e instanceof AgentHostError ? e.kind : "error"}`);
             // No answer in time: the host may have the text. Never send it twice.

@@ -18,7 +18,7 @@ import { report, status } from "./delivery.js";
 import { helperNote, notifyWhenDone } from "./done.js";
 import { subscribe } from "./events.js";
 import { helperLastAnswer, helperStop } from "./helpers.js";
-import { dropTokens, hostWake, keepToken } from "./hosted.js";
+import { dropTokens, hostWake, keepToken, refreshServe } from "./hosted.js";
 import { ack, deliver, inbox, ownerSend, recent, sendMessage } from "./messaging.js";
 import {
   needsAnswer,
@@ -177,6 +177,9 @@ function dispatch(daemon: Daemon, conn: Conn, req: ParsedIpcRequest): unknown | 
       const p = req.params;
       return registerAsync(daemon, p).then((r) => {
         if (p.forms !== undefined) setForms(daemon, r.session.id, p.forms);
+        // A serve host's MCP server registers again when agy restarts its server inside the same
+        // process: its chats' wakes look at their route again.
+        if (p.variant === "serve" && p.hostPid !== undefined) refreshServe(daemon, p.hostPid);
         return r;
       });
     }

@@ -201,7 +201,14 @@ function startDaemonWake(daemon: Daemon, id: SessionId): void {
     }
     if (outcome === "unsupported") {
       daemon.wakeRetry.delete(id);
-      daemon.wakersOff.add(row.id);
+      const version = daemon.store.getSession(id)?.cliVersion;
+      daemon.wakersOff.set(row.id, {
+        atMs: daemon.now().getTime(),
+        ...(version !== undefined ? { version } : {}),
+      });
+      daemon.log.note(
+        `the ${row.cli} waker cannot wake ${row.name}: off for ${WAKERS_OFF_MS / 60_000} min or until ${row.cli} changes`,
+      );
       daemon.relay?.sessionsChanged();
     }
     if (daemon.store.getSession(id)?.status === "offline") {
@@ -211,6 +218,31 @@ function startDaemonWake(daemon: Daemon, id: SessionId): void {
     requeueFor(daemon, id, ids);
     if (outcome === "failed") scheduleWakeRetry(daemon, id);
   })();
+}
+
+/**
+ * How long a session's daemon waker stays off after \`unsupported\`. An update of the CLI (a new
+ * version at its next registration) turns it back on sooner.
+ */
+export const WAKERS_OFF_MS = 10 * 60_000;
+
+/** Turn daemon wakers back on after their cooldown, or when the CLI's version changed. Sweep. */
+export function wakersBackOn(daemon: Daemon, nowMs: number): void {
+  for (const [id, off] of [...daemon.wakersOff]) {
+    const row = daemon.store.getSession(id);
+    if (!row) {
+      daemon.wakersOff.delete(id);
+      continue;
+    }
+    const updated = row.cliVersion !== off.version;
+    if (!updated && nowMs - off.atMs < WAKERS_OFF_MS) continue;
+    daemon.wakersOff.delete(id);
+    daemon.log.note(
+      `the ${row.cli} waker is on again for ${row.name} (${updated ? `${row.cli} changed` : "cooldown over"})`,
+    );
+    daemon.relay?.sessionsChanged();
+    if (row.status === "idle") daemonWake(daemon, id as SessionId);
+  }
 }
 
 /** Try a daemon wake of \`id\` again later, each time waiting twice as long, up to a cap. */

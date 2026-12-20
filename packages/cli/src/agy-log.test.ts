@@ -145,6 +145,52 @@ describe("agyLogFollower", () => {
   });
 });
 
+describe("agyLogFollower after a language server restart", () => {
+  let dir: string;
+  const logDir = () => join(dir, "log");
+  const write = (name: string, text: string) => writeFile(join(logDir(), name), text);
+  const head = (pid: number) =>
+    `I1220 17:25:16.000000     114 server.go:3345] Starting language server process with pid ${pid}\n`;
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), "conveno-agylog-"));
+    await mkdir(logDir(), { recursive: true });
+  });
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it("switches to a newer log of the same agy process, which does not name the conversation yet", async () => {
+    let t = 0;
+    const f = agyLogFollower({ appDataDir: dir, conversationId: CONV, pid: 2401020, now: () => t });
+    await write("cli-20261214_100000.log", head(2401020) + mention());
+    expect(await f.poll()).toEqual([]);
+    expect(f.path).toMatch(/cli-20261214_100000\.log$/);
+    // agy restarted its language server inside the same process and writes a new log.
+    await write("cli-20261220_172516.log", head(2401020) + confirm(3));
+    // Another agy process's newer log is never taken.
+    await write("cli-20261220_180000.log", head(999));
+    t = 11_000;
+    expect(await f.poll()).toEqual([{ kind: "confirm", tool: "Bash", step: 3 }]);
+    expect(f.path).toMatch(/cli-20261220_172516\.log$/);
+    await appendFile(join(logDir(), "cli-20261220_172516.log"), cancel());
+    expect(await f.poll()).toEqual([{ kind: "cancel", conversationId: CONV }]);
+  });
+
+  it("follows the log the route names as soon as it changes", async () => {
+    let pinned: string | undefined;
+    const f = agyLogFollower({ appDataDir: dir, conversationId: CONV, logFile: () => pinned });
+    await write("cli-20261214_100000.log", mention());
+    expect(await f.poll()).toEqual([]);
+    expect(f.path).toMatch(/cli-20261214_100000\.log$/);
+    pinned = join(logDir(), "cli-20261220_172516.log");
+    await write("cli-20261220_172516.log", "started\n");
+    expect(await f.poll()).toEqual([]);
+    expect(f.path).toBe(pinned);
+    await appendFile(pinned, user());
+    expect(await f.poll()).toEqual([{ kind: "user", conversationId: CONV }]);
+  });
+});
+
 describe("lastToolCall", () => {
   let dir: string;
   beforeEach(async () => {
