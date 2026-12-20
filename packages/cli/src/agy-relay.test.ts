@@ -830,7 +830,7 @@ describe("serveRelay", () => {
         const token = live().get(port);
         if (token === undefined) return refused(port);
         if (token !== env?.ANTIGRAVITY_CSRF_TOKEN) {
-          return { result: "failed" as const, stdout: "", stderr: "HTTP 403 Forbidden" };
+          return { result: "failed" as const, stdout: "HTTP 403 Forbidden" };
         }
         return ok(args[1] === "send-message" ? sentTo(CONV) : "{}");
       });
@@ -973,6 +973,8 @@ describe("serveRelay", () => {
       let injected: boolean | undefined;
       const runWaker: RunWaker = async (o) => {
         live = new Map();
+        // The first refusal on an unchanged route is retried; refusals that go on end the wake.
+        await o.inject("hi", [], {} as never);
         injected = await o.inject("hi", [], {} as never);
         return o.signal?.aborted ? "aborted" : "timeout";
       };
@@ -984,6 +986,7 @@ describe("serveRelay", () => {
           serverFile: async () => before,
           connect: async () => fakeClient(sessions),
           runWaker,
+          refusalMs: 0,
           log: (l) => lines.push(l),
           onStale: (r) => stale.push(r),
           watch: async () => undefined,
@@ -1001,6 +1004,7 @@ describe("serveRelay", () => {
       const stale: string[] = [];
       const runWaker: RunWaker = async (o) => {
         await o.inject("hi", [], {} as never);
+        await o.inject("hi", [], {} as never);
         return "aborted";
       };
       let live = new Map([["4567", "t"]]);
@@ -1014,6 +1018,7 @@ describe("serveRelay", () => {
             live = new Map([["4567", "new-token-xxxxxxxxxxx"]]);
             return runWaker(o);
           },
+          refusalMs: 0,
           onStale: (r) => stale.push(r),
           watch: async () => undefined,
         }),
@@ -1075,6 +1080,7 @@ describe("serveRelay", () => {
           connect: async () => fakeClient(sessions),
           runWaker,
           probeMs: 10,
+          refusalMs: 0,
           onStale: (r) => stale.push(r),
           watch: async () => undefined,
         }),
@@ -1109,6 +1115,106 @@ describe("serveRelay", () => {
         }),
       );
       expect(lines).toEqual(["route changed: port 43655 -> 39481"]);
+    });
+
+    it("does not end the wake on one refusal while agy restarts: the route is the same, the next try delivers", async () => {
+      let up = false;
+      const stale: string[] = [];
+      const calls: string[] = [];
+      const run = vi.fn<SendRun>(async (_f, args) => {
+        calls.push(args[1] ?? "");
+        if (!up) return refused("43655");
+        return ok(args[1] === "send-message" ? sentTo(CONV) : "{}");
+      });
+      const results: boolean[] = [];
+      const runWaker: RunWaker = async (o) => {
+        results.push(await o.inject("hi", [], {} as never));
+        up = true;
+        results.push(await o.inject("hi", [], {} as never));
+        return "aborted";
+      };
+      const end = await serveRelay(
+        serveWin(),
+        deps({
+          platform: "linux",
+          run,
+          serverFile: async () => before,
+          connect: async () => fakeClient(sessions),
+          runWaker,
+          onStale: (r) => stale.push(r),
+          watch: async () => undefined,
+        }),
+      );
+      expect(results).toEqual([false, true]);
+      expect(stale).toEqual([]);
+      expect(end).toBe("stopped");
+      expect(calls).toContain("send-message");
+    });
+
+    it("sends when a later probe is inconclusive, and counts only a real send failure", async () => {
+      let probes = 0;
+      const run = vi.fn<SendRun>(async (_f, args) => {
+        if (args[1] === "get-conversation-metadata") {
+          probes++;
+          if (probes > 1) return { result: "unknown" as const, stdout: "" };
+        }
+        return ok(args[1] === "send-message" ? sentTo(CONV) : "{}");
+      });
+      let sent: boolean | undefined;
+      const runWaker: RunWaker = async (o) => {
+        sent = await o.inject("hi", [], {} as never);
+        return "aborted";
+      };
+      await serveRelay(
+        serveWin(),
+        deps({
+          platform: "linux",
+          run,
+          serverFile: async () => before,
+          connect: async () => fakeClient(sessions),
+          runWaker,
+          watch: async () => undefined,
+        }),
+      );
+      expect(sent).toBe(true);
+      expect(run.mock.calls.some((c) => c[1]?.[1] === "send-message")).toBe(true);
+    });
+
+    it("ignores an idle probe that a send overlapped", async () => {
+      let up = true;
+      let release: (() => void) | undefined;
+      const stale: string[] = [];
+      const run = vi.fn<SendRun>(async (_f, args) => {
+        if (args[1] === "get-conversation-metadata" && !up) {
+          await new Promise<void>((r) => (release = r));
+          return refused("43655");
+        }
+        return ok(args[1] === "send-message" ? sentTo(CONV) : "{}");
+      });
+      const runWaker: RunWaker = async (o) => {
+        up = false;
+        await vi.waitFor(() => expect(release).toBeDefined());
+        up = true;
+        await o.inject("hi", [], {} as never);
+        release?.();
+        await new Promise((r) => setTimeout(r, 30));
+        return "aborted";
+      };
+      await serveRelay(
+        serveWin(),
+        deps({
+          platform: "linux",
+          run,
+          serverFile: async () => before,
+          connect: async () => fakeClient(sessions),
+          runWaker,
+          probeMs: 5,
+          refusalMs: 0,
+          onStale: (r) => stale.push(r),
+          watch: async () => undefined,
+        }),
+      );
+      expect(stale).toEqual([]);
     });
 
     it("ends after a capped number of failed sends instead of requeueing forever", async () => {
