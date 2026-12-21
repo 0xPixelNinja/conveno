@@ -15,3 +15,10 @@ export function sanitizeLine(s: string): string {
     .replace(/\s+/g, " ")
     .trim();
 }
+
+/** `s` cut to at most `max` UTF-16 units, never between the two halves of a surrogate pair. */
+export function clipUnits(s: string, max: number): string {
+  if (s.length <= max) return s;
+  const end = max > 0 && /[\uD800-\uDBFF]/.test(s[max - 1] ?? "") ? max - 1 : max;
+  return s.slice(0, Math.max(0, end));
+}

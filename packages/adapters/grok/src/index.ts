@@ -38,7 +38,7 @@ import {
   type TurnReport,
   uninstallLauncher,
 } from "@conveno/core";
-import { NEED_OPTIONS_MAX, NEED_TEXT_MAX } from "@conveno/protocol";
+import { clipUnits, NEED_OPTIONS_MAX, NEED_TEXT_MAX } from "@conveno/protocol";
 import { agentHostSupported } from "./agent-host.js";
 import {
   addConfig,
@@ -645,7 +645,8 @@ async function pendingCall(path: unknown): Promise<{ name: string; input: JsonOb
   return null;
 }
 
-const clip = (text: string, max: number): string => text.trim().replace(/\s+/g, " ").slice(0, max);
+const clip = (text: string, max: number): string =>
+  clipUnits(text.trim().replace(/\s+/g, " "), max);
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
 
 /** The permission need's text and tool for a pending call, plain and short. */
@@ -677,7 +678,7 @@ function permissionNeed(call: { name: string; input: JsonObject } | null): {
     text = `Grok wants to use ${clip(name, 100)}`;
   }
   const cleanTool = clip(tool, 200);
-  return { text: text.slice(0, NEED_TEXT_MAX), ...(cleanTool === "" ? {} : { tool: cleanTool }) };
+  return { text: clipUnits(text, NEED_TEXT_MAX), ...(cleanTool === "" ? {} : { tool: cleanTool }) };
 }
 
 /** The question need's text and options for a pending AskQuestion call. */
@@ -703,7 +704,7 @@ function questionNeed(call: { name: string; input: JsonObject } | null): {
     .map((o, i) => ({ id: str(o.id) || String(i), label: clip(str(o.label), 200) }))
     .filter((o) => o.label !== "")
     .slice(0, NEED_OPTIONS_MAX)
-    .map((o) => ({ id: o.id.slice(0, 128), label: o.label, effect: "other" as const }));
+    .map((o) => ({ id: clipUnits(o.id, 128), label: o.label, effect: "other" as const }));
   return { text, ...(options.length > 0 ? { options } : {}) };
 }
 

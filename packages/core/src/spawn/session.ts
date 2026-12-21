@@ -1,5 +1,5 @@
 import { readFileSync, rmSync, statSync } from "node:fs";
-import { CliKind, newSessionId, type Session, type SessionId } from "@conveno/protocol";
+import { CliKind, clipUnits, newSessionId, type Session, type SessionId } from "@conveno/protocol";
 import type { ConvenoClient } from "../client.js";
 import { resolveWorkerModel } from "../helper-models.js";
 import { generateSessionName, validateRename } from "../naming.js";
@@ -449,7 +449,7 @@ function failureReason(logPath: string, from: number): string | undefined {
       .filter((l) => l.trim() !== "")
       .at(-1)
       ?.trim();
-    return last ? `Its last output: ${last.slice(0, 300)}` : undefined;
+    return last ? `Its last output: ${clipUnits(last, 300)}` : undefined;
   } catch {
     return undefined;
   }

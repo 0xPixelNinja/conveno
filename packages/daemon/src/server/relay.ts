@@ -1,6 +1,7 @@
 import { ConvenoError } from "@conveno/core";
 import {
   type BounceReason,
+  clipUnits,
   type LinkRequest,
   type Message,
   newMessageId,
@@ -102,7 +103,7 @@ export function relayHost(daemon: Daemon) {
         from: DAEMON_SENDER_ID,
         to,
         kind: "system",
-        body: { event, detail: detail.slice(0, 2_000) },
+        body: { event, detail: clipUnits(detail, 2_000) },
         urgent: false,
         createdAt: daemon.iso(),
       };

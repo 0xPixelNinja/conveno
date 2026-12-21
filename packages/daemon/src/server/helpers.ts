@@ -9,6 +9,7 @@ import {
   stopRequestPath,
 } from "@conveno/core";
 import {
+  clipUnits,
   FINAL_TEXT_MAX_CHARS,
   type IpcParams,
   type IpcResult,
@@ -74,7 +75,7 @@ export function keepAnswer(
   p: Pick<IpcParams<"turn.end">, "outcome" | "finalText">,
 ): void {
   if (!isHelper(row) || p.outcome === undefined) return;
-  const text = (p.finalText ?? "").slice(0, FINAL_TEXT_MAX_CHARS);
+  const text = clipUnits(p.finalText ?? "", FINAL_TEXT_MAX_CHARS);
   daemon.store.saveAnswer(row.id, JSON.stringify({ text, outcome: p.outcome, at: daemon.iso() }));
 }
 
@@ -131,7 +132,7 @@ function failedDetail(reason: string | undefined): string {
   const flat = (reason ?? "").replace(/\s+/g, " ").trim();
   if (flat === "") return TURN_FAILED;
   const text = `${TURN_FAILED}: ${flat}`;
-  return text.length > 200 ? `${text.slice(0, 197)}...` : text;
+  return text.length > 200 ? `${clipUnits(text, 197)}...` : text;
 }
 
 /** One finished note from `row` to `to`. False when `to`'s mailbox is full. */

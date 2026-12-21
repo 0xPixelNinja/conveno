@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import {
+  clipUnits,
   FINAL_TEXT_MAX_CHARS,
   NATIVE_ID_MAX,
   RpcErrorCode,
@@ -216,7 +217,7 @@ export function reportParams(report: TurnReport | undefined): {
     ...(typeof text === "string" && text.trim() !== ""
       ? {
           finalText:
-            text.length > FINAL_TEXT_MAX_CHARS ? text.slice(0, FINAL_TEXT_MAX_CHARS) : text,
+            text.length > FINAL_TEXT_MAX_CHARS ? clipUnits(text, FINAL_TEXT_MAX_CHARS) : text,
         }
       : {}),
     ...(typeof id === "string" && id !== "" && id.length <= NATIVE_ID_MAX
