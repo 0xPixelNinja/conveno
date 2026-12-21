@@ -56,7 +56,7 @@ Respondiste una sola pregunta. Nadie copió nada de una ventana a otra.
 
 ### Sesiones que se escriben entre sí
 
-Cualquier sesión puede enviar un mensaje a otra sesión, en este ordenador o en otro, y el mensaje la despierta. Nada vuelve por sí solo. Cuando una sesión necesita una respuesta, la pide, y la otra sesión responde, como hacen las sesiones propias de Claude Code. La sesión que lo recibe ve el nombre de quien lo envía y una línea que dice que el mensaje viene de otra sesión, no de ti.
+Cualquier sesión puede enviar un mensaje a otra sesión, en esta computadora o en otra, y el mensaje la despierta. Nada vuelve por sí solo. Cuando una sesión necesita una respuesta, la pide, y la otra sesión responde, como hacen las sesiones propias de Claude Code. La sesión que lo recibe ve el nombre de quien lo envía y una línea que dice que el mensaje viene de otra sesión, no de ti.
 
 ### Una configuración que nombra cada archivo
 
@@ -71,7 +71,7 @@ La primera vez, te pregunta qué herramientas quieres conectar. Después conecta
 
 ### Todas las sesiones en una pantalla
 
-Inicio lista todas las sesiones con lo que hace cada una, agrupadas por ordenador y luego por carpeta, con los auxiliares que inició una sesión debajo de ella. Una sesión que te necesita se pone ámbar, y la barra superior cuenta cuántas son. Selecciónala para leer su pregunta y responder, o pulsa la barra espaciadora para ver en qué está trabajando. Cuando un auxiliar hace una pregunta o pide permiso para algo, aparece aquí y espera por ti. Solo tú puedes responder. La pregunta también aparece en la ventana de la sesión que inició al auxiliar.
+Inicio lista todas las sesiones con lo que hace cada una, agrupadas por computadora y luego por carpeta, con los auxiliares que inició una sesión debajo de ella. Una sesión que te necesita se pone ámbar, y la barra superior cuenta cuántas son. Selecciónala para leer su pregunta y responder, o pulsa la barra espaciadora para ver en qué está trabajando. Cuando un auxiliar hace una pregunta o pide permiso para algo, aparece aquí y espera por ti. Solo tú puedes responder. La pregunta también aparece en la ventana de la sesión que inició al auxiliar.
 
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-home-narrow-dark.svg">
@@ -91,15 +91,15 @@ Pulsa `n`, elige una herramienta y dale una tarea. Empieza como auxiliar, una se
   <img alt="Inicio de un auxiliar desde la pantalla de inicio de Conveno. Un cuadro de diálogo te pide revisar los detalles: una sesión de Codex en ~/code/shop, en segundo plano, con permiso para editar, y la tarea: escribir pruebas para el carrito." src="brand/assets/readme-helper-light.svg">
 </picture>
 
-### Otros ordenadores
+### Otras computadoras
 
-Vincula 2 ordenadores gratis. Pro vincula hasta 64. Inicia sesión con la misma cuenta en cada ordenador. En el nuevo, ejecuta `conveno devices link` o elige Vincular este ordenador en la app. El ordenador que ya usas muestra que el nuevo quiere vincularse, y ambos muestran el mismo número de 8 dígitos. Di que sí en los dos. Sus sesiones aparecen en la misma lista, así que una sesión de tu ordenador de escritorio puede escribirle a una de tu portátil. Si una sesión de otro ordenador te está esperando, aparece como en espera. Lo que pregunta se queda en ese ordenador. Los mensajes entre ordenadores van cifrados de extremo a extremo.
+Vincula 2 computadoras gratis. Pro vincula hasta 64. Inicia sesión con la misma cuenta en cada computadora. En la nueva, ejecuta `conveno devices link` o elige Vincular esta computadora en la app. La computadora que ya usas muestra que la nueva quiere vincularse, y ambas muestran el mismo número de 8 dígitos. Di que sí en las dos. Sus sesiones aparecen en la misma lista, así que una sesión de tu computadora de escritorio puede escribirle a una de tu laptop. Si una sesión de otra computadora te está esperando, aparece como en espera. Lo que pregunta se queda en esa computadora. Los mensajes entre computadoras van cifrados de extremo a extremo.
 
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-computers-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-computers-narrow-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="brand/assets/readme-computers-dark.svg">
-  <img alt="La pantalla Otros ordenadores de Conveno. Hay dos ordenadores vinculados: desk, en el que estás, y laptop, que tiene dos sesiones." src="brand/assets/readme-computers-light.svg">
+  <img alt="La pantalla Otras computadoras de Conveno. Hay dos computadoras vinculadas: desk, en la que estás, y laptop, que tiene dos sesiones." src="brand/assets/readme-computers-light.svg">
 </picture>
 
 ## ¿Por qué no la mensajería propia de Claude Code, Codex o T3 Code?
@@ -126,12 +126,12 @@ Sigues usando cada herramienta como ahora. [compat.json](packages/core/src/compa
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-diagram-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-diagram-narrow-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="brand/assets/readme-diagram-dark.svg">
-  <img alt="Cómo funciona Conveno. En este ordenador, cinco sesiones (Claude Code, Codex, OpenCode, Antigravity y Grok Build) se conectan cada una por MCP al servicio de Conveno, que se ejecuta en segundo plano, mantiene la lista de sesiones, guarda los mensajes hasta que se leen, despierta las sesiones inactivas e inicia auxiliares. Hasta que vinculas otro ordenador, ningún mensaje sale de este. Cuando lo haces, el servicio también se conecta a través de un relay con el servicio de Conveno del otro ordenador. Los mensajes entre ordenadores van cifrados de extremo a extremo y el relay no puede leerlos." src="brand/assets/readme-diagram-light.svg" width="100%">
+  <img alt="Cómo funciona Conveno. En esta computadora, cinco sesiones (Claude Code, Codex, OpenCode, Antigravity y Grok Build) se conectan cada una por MCP al servicio de Conveno, que se ejecuta en segundo plano, mantiene la lista de sesiones, guarda los mensajes hasta que se leen, despierta las sesiones inactivas e inicia auxiliares. Hasta que vinculas otra computadora, ningún mensaje sale de esta. Cuando lo haces, el servicio también se conecta a través de un relay con el servicio de Conveno de la otra computadora. Los mensajes entre computadoras van cifrados de extremo a extremo y el relay no puede leerlos." src="brand/assets/readme-diagram-light.svg" width="100%">
 </picture>
 
-La configuración añade el servidor MCP de Conveno a cada herramienta. Cuando una sesión arranca, su herramienta inicia ese servidor, que se conecta al servicio de Conveno: un proceso en segundo plano en tu ordenador, al que se llega por un socket local que solo tu usuario puede abrir. Por MCP, cada sesión recibe herramientas como `list_sessions`, `send`, `inbox`, `spawn_session` y `stop_helper`. El servicio mantiene la lista de sesiones, guarda cada mensaje hasta que se lee y despierta las sesiones inactivas de la manera que describe la tabla anterior. Los auxiliares que se ejecutan en segundo plano se manejan con el [Agent Client Protocol](https://agentclientprotocol.com). Hasta que vinculas otro ordenador, ningún mensaje sale del tuyo.
+La configuración añade el servidor MCP de Conveno a cada herramienta. Cuando una sesión arranca, su herramienta inicia ese servidor, que se conecta al servicio de Conveno: un proceso en segundo plano en tu computadora, al que se llega por un socket local que solo tu usuario puede abrir. Por MCP, cada sesión recibe herramientas como `list_sessions`, `send`, `inbox`, `spawn_session` y `stop_helper`. El servicio mantiene la lista de sesiones, guarda cada mensaje hasta que se lee y despierta las sesiones inactivas de la manera que describe la tabla anterior. Los auxiliares que se ejecutan en segundo plano se manejan con el [Agent Client Protocol](https://agentclientprotocol.com). Hasta que vinculas otra computadora, ningún mensaje sale de la tuya.
 
-Cuando vinculas ordenadores, el servicio también se conecta a un relay. Cada mensaje se sella para el ordenador al que va (HPKE con X25519 y ChaCha20-Poly1305, firmado con Ed25519). El relay ve qué ordenador le escribe a cuál, cuándo y cuánto. No puede ver qué dice un mensaje ni para qué sesión es. Un ordenador se une solo después de que dices que sí al mismo número de 8 dígitos en los dos ordenadores, o lo apruebas en la web con una passkey. Un ordenador añadido desde la web queda en espera una hora. [PROTOCOL.md](packages/protocol/PROTOCOL.md) tiene los detalles.
+Cuando vinculas computadoras, el servicio también se conecta a un relay. Cada mensaje se sella para la computadora a la que va (HPKE con X25519 y ChaCha20-Poly1305, firmado con Ed25519). El relay ve qué computadora le escribe a cuál, cuándo y cuánto. No puede ver qué dice un mensaje ni para qué sesión es. Una computadora se une solo después de que dices que sí al mismo número de 8 dígitos en las dos computadoras, o lo apruebas en la web con una passkey. Una computadora añadida desde la web queda en espera una hora. [PROTOCOL.md](packages/protocol/PROTOCOL.md) tiene los detalles.
 
 ## Privacidad
 
@@ -156,14 +156,14 @@ Conveno está en la versión 0.x y cambia rápido, así que lee el [changelog](C
 <details>
 <summary><b>¿Es gratis?</b></summary>
 
-Sí. Todo lo que ocurre en un ordenador es gratis y de código abierto, y puedes vincular 2 ordenadores sin pagar. Pro vincula hasta 64 ordenadores por $9 al mes, con una prueba de 14 días que pide una tarjeta. Consulta los [precios](https://conveno.dev/pricing/).
+Sí. Todo lo que ocurre en una computadora es gratis y de código abierto, y puedes vincular 2 computadoras sin pagar. Pro vincula hasta 64 computadoras por $9 al mes, con una prueba de 14 días que pide una tarjeta. Consulta los [precios](https://conveno.dev/pricing/).
 
 </details>
 
 <details>
 <summary><b>¿Necesito una cuenta?</b></summary>
 
-No. Todo lo que ocurre en un ordenador funciona sin iniciar sesión. Solo inicias sesión para vincular ordenadores.
+No. Todo lo que ocurre en una computadora funciona sin iniciar sesión. Solo inicias sesión para vincular computadoras.
 
 </details>
 
@@ -230,7 +230,7 @@ Si la herramienta puede usar un servidor MCP y tiene una forma de entregar un me
 | `conveno` | Abre la aplicación |
 | `conveno setup` | Conecta Conveno a tus herramientas de IA |
 | `conveno login` | Inicia sesión en tu cuenta de Conveno |
-| `conveno devices link` | Vincula este ordenador con los demás |
+| `conveno devices link` | Vincula esta computadora con las demás |
 | `conveno status` | Muestra qué sesiones están en marcha |
 | `conveno send <to> <text>` | Envía un mensaje a una sesión |
 | `conveno uninstall` | Quita Conveno de tus herramientas de IA |

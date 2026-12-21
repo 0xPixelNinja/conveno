@@ -56,7 +56,7 @@ Vous avez répondu à une seule question. Personne n'a rien copié d'une fenêtr
 
 ### Des sessions qui s'envoient des messages
 
-N'importe quelle session peut envoyer un message à n'importe quelle autre session, sur cette machine ou sur une autre, et le message la réveille. Rien ne revient tout seul. Quand une session a besoin d'une réponse, elle la demande, et l'autre session répond, comme le font les sessions de Claude Code entre elles. La session qui reçoit voit le nom de l'expéditeur et une ligne indiquant que le message vient d'une autre session, pas de vous.
+N'importe quelle session peut envoyer un message à n'importe quelle autre session, sur cet ordinateur ou sur un autre, et le message la réveille. Rien ne revient tout seul. Quand une session a besoin d'une réponse, elle la demande, et l'autre session répond, comme le font les sessions de Claude Code entre elles. La session qui reçoit voit le nom de l'expéditeur et une ligne indiquant que le message vient d'une autre session, pas de vous.
 
 ### Une configuration qui nomme chaque fichier
 
@@ -71,7 +71,7 @@ Le premier lancement demande quels outils vous voulez connecter. Il connecte ens
 
 ### Toutes les sessions sur un seul écran
 
-L'accueil liste chaque session avec ce qu'elle fait, regroupée par machine, puis par dossier, avec en dessous les assistants qu'une session a lancés. Une session qui a besoin de vous passe à l'ambre, et la barre du haut compte combien elles sont. Sélectionnez-la pour lire sa question et répondre, ou appuyez sur espace pour voir sur quoi elle travaille. Quand un assistant pose une question ou demande la permission de faire quelque chose, cela apparaît ici et attend. Vous seul pouvez répondre. La question apparaît aussi dans la fenêtre de la session qui a lancé l'assistant.
+L'accueil liste chaque session avec ce qu'elle fait, regroupée par ordinateur, puis par dossier, avec en dessous les assistants qu'une session a lancés. Une session qui a besoin de vous passe à l'ambre, et la barre du haut compte combien elles sont. Sélectionnez-la pour lire sa question et répondre, ou appuyez sur espace pour voir sur quoi elle travaille. Quand un assistant pose une question ou demande la permission de faire quelque chose, cela apparaît ici et attend. Vous seul pouvez répondre. La question apparaît aussi dans la fenêtre de la session qui a lancé l'assistant.
 
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-home-narrow-dark.svg">
@@ -91,15 +91,15 @@ Appuyez sur `n`, choisissez un outil et donnez-lui une tâche. Il démarre comme
   <img alt="Lancer un assistant depuis l'écran d'accueil de Conveno. Une boîte de dialogue vous demande de vérifier les détails : une session Codex dans ~/code/shop, en arrière-plan, autorisée à modifier, avec la tâche : écrire des tests pour le panier." src="brand/assets/readme-helper-light.svg">
 </picture>
 
-### Autres machines
+### Autres ordinateurs
 
-Associez 2 machines gratuitement. Pro en associe jusqu'à 64. Connectez-vous avec le même compte sur chaque machine. Sur la nouvelle, lancez `conveno devices link` ou choisissez Link this computer dans l'application. La machine que vous utilisez déjà indique que la nouvelle veut s'associer, et les deux affichent le même nombre à 8 chiffres. Répondez oui sur les deux. Leurs sessions apparaissent dans la même liste, si bien qu'une session sur votre ordinateur de bureau peut écrire à une session sur votre portable. Si une session sur une autre machine vous attend, elle apparaît comme en attente. Ce qu'elle demande reste sur cette machine. Les messages entre machines sont chiffrés de bout en bout.
+Associez 2 ordinateurs gratuitement. Pro en associe jusqu'à 64. Connectez-vous avec le même compte sur chaque ordinateur. Sur le nouveau, lancez `conveno devices link` ou choisissez Link this computer dans l'application. L'ordinateur que vous utilisez déjà indique que le nouveau veut s'associer, et les deux affichent le même nombre à 8 chiffres. Répondez oui sur les deux. Leurs sessions apparaissent dans la même liste, si bien qu'une session sur votre ordinateur de bureau peut écrire à une session sur votre portable. Si une session sur un autre ordinateur vous attend, elle apparaît comme en attente. Ce qu'elle demande reste sur cet ordinateur. Les messages entre ordinateurs sont chiffrés de bout en bout.
 
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-computers-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-computers-narrow-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="brand/assets/readme-computers-dark.svg">
-  <img alt="L'écran Autres machines dans Conveno. Deux machines sont associées : desk, celle sur laquelle vous êtes, et laptop, qui a deux sessions." src="brand/assets/readme-computers-light.svg">
+  <img alt="L'écran Autres ordinateurs dans Conveno. Deux ordinateurs sont associés : desk, celui sur lequel vous êtes, et laptop, qui a deux sessions." src="brand/assets/readme-computers-light.svg">
 </picture>
 
 ## Pourquoi pas la messagerie propre à Claude Code, Codex ou T3 Code ?
@@ -126,12 +126,12 @@ Vous continuez à utiliser chaque outil comme aujourd'hui. [compat.json](package
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-diagram-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-diagram-narrow-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="brand/assets/readme-diagram-dark.svg">
-  <img alt="Comment fonctionne Conveno. Sur cette machine, cinq sessions (Claude Code, Codex, OpenCode, Antigravity et Grok Build) se connectent chacune via MCP au service Conveno, qui tourne en arrière-plan, tient la liste des sessions, garde les messages jusqu'à leur lecture, réveille les sessions inactives et lance les assistants. Tant que vous n'associez pas une autre machine, aucun message ne quitte celle-ci. Une fois que vous l'avez fait, le service se connecte aussi, par un relais, au service Conveno de l'autre machine. Les messages entre machines sont chiffrés de bout en bout et le relais ne peut pas les lire." src="brand/assets/readme-diagram-light.svg" width="100%">
+  <img alt="Comment fonctionne Conveno. Sur cet ordinateur, cinq sessions (Claude Code, Codex, OpenCode, Antigravity et Grok Build) se connectent chacune via MCP au service Conveno, qui tourne en arrière-plan, tient la liste des sessions, garde les messages jusqu'à leur lecture, réveille les sessions inactives et lance les assistants. Tant que vous n'associez pas un autre ordinateur, aucun message ne quitte celui-ci. Une fois que vous l'avez fait, le service se connecte aussi, par un relais, au service Conveno de l'autre ordinateur. Les messages entre ordinateurs sont chiffrés de bout en bout et le relais ne peut pas les lire." src="brand/assets/readme-diagram-light.svg" width="100%">
 </picture>
 
-La configuration ajoute le serveur MCP de Conveno à chaque outil. Au démarrage d'une session, son outil lance ce serveur, qui se connecte au service Conveno : un processus en arrière-plan sur votre machine, joint par un socket local que seul votre utilisateur peut ouvrir. Via MCP, chaque session obtient des outils comme `list_sessions`, `send`, `inbox`, `spawn_session` et `stop_helper`. Le service tient la liste des sessions, garde chaque message jusqu'à sa lecture et réveille les sessions inactives de la manière que décrit le tableau ci-dessus. Les assistants qui tournent en arrière-plan sont pilotés via l'[Agent Client Protocol](https://agentclientprotocol.com). Tant que vous n'associez pas une autre machine, aucun message ne quitte la vôtre.
+La configuration ajoute le serveur MCP de Conveno à chaque outil. Au démarrage d'une session, son outil lance ce serveur, qui se connecte au service Conveno : un processus en arrière-plan sur votre ordinateur, joint par un socket local que seul votre utilisateur peut ouvrir. Via MCP, chaque session obtient des outils comme `list_sessions`, `send`, `inbox`, `spawn_session` et `stop_helper`. Le service tient la liste des sessions, garde chaque message jusqu'à sa lecture et réveille les sessions inactives de la manière que décrit le tableau ci-dessus. Les assistants qui tournent en arrière-plan sont pilotés via l'[Agent Client Protocol](https://agentclientprotocol.com). Tant que vous n'associez pas un autre ordinateur, aucun message ne quitte le vôtre.
 
-Une fois les machines associées, le service se connecte aussi à un relais. Chaque message est scellé pour la machine à laquelle il est destiné (HPKE avec X25519 et ChaCha20-Poly1305, signé avec Ed25519). Le relais voit quelle machine écrit à quelle autre, quand et en quelle quantité. Il ne peut pas voir ce que dit un message ni à quelle session il est destiné. Une machine n'est admise qu'après que vous avez répondu oui au même nombre à 8 chiffres sur les deux machines, ou que vous l'avez approuvée sur le web avec une passkey. Une machine ajoutée depuis le web est mise en attente pendant une heure. [PROTOCOL.md](packages/protocol/PROTOCOL.md) donne les détails.
+Une fois les ordinateurs associés, le service se connecte aussi à un relais. Chaque message est scellé pour l'ordinateur auquel il est destiné (HPKE avec X25519 et ChaCha20-Poly1305, signé avec Ed25519). Le relais voit quel ordinateur écrit à quel autre, quand et en quelle quantité. Il ne peut pas voir ce que dit un message ni à quelle session il est destiné. Un ordinateur n'est admis qu'après que vous avez répondu oui au même nombre à 8 chiffres sur les deux ordinateurs, ou que vous l'avez approuvé sur le web avec une passkey. Un ordinateur ajouté depuis le web est mis en attente pendant une heure. [PROTOCOL.md](packages/protocol/PROTOCOL.md) donne les détails.
 
 ## Confidentialité
 
@@ -156,14 +156,14 @@ Conveno est en 0.x et évolue vite : lisez donc le [changelog](CHANGELOG.md) ava
 <details>
 <summary><b>Est-ce gratuit ?</b></summary>
 
-Oui. Tout ce qui se passe sur une machine est gratuit et open source, et vous pouvez associer 2 machines gratuitement. Pro associe jusqu'à 64 machines pour 9 $ par mois, avec un essai de 14 jours qui demande une carte. Voir les [tarifs](https://conveno.dev/pricing/).
+Oui. Tout ce qui se passe sur un ordinateur est gratuit et open source, et vous pouvez associer 2 ordinateurs gratuitement. Pro associe jusqu'à 64 ordinateurs pour 9 $ par mois, avec un essai de 14 jours qui demande une carte. Voir les [tarifs](https://conveno.dev/pricing/).
 
 </details>
 
 <details>
 <summary><b>Ai-je besoin d'un compte ?</b></summary>
 
-Non. Tout ce qui se passe sur une machine fonctionne sans connexion. Vous ne vous connectez que pour associer des machines.
+Non. Tout ce qui se passe sur un ordinateur fonctionne sans connexion. Vous ne vous connectez que pour associer des ordinateurs.
 
 </details>
 
@@ -230,7 +230,7 @@ Si l'outil peut utiliser un serveur MCP et dispose d'un moyen de remettre un mes
 | `conveno` | Ouvre l'application |
 | `conveno setup` | Connecte Conveno à vos outils d'IA |
 | `conveno login` | Vous connecte à votre compte Conveno |
-| `conveno devices link` | Associe cette machine à vos autres machines |
+| `conveno devices link` | Associe cet ordinateur à vos autres ordinateurs |
 | `conveno status` | Montre quelles sessions tournent |
 | `conveno send <to> <text>` | Envoie un message à une session |
 | `conveno uninstall` | Retire Conveno de vos outils d'IA |
