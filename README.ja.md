@@ -228,6 +228,7 @@ Conveno 自身はモデルを呼び出さず、API キーも持ちません。�
 | コマンド | 内容 |
 |---|---|
 | `conveno` | アプリを開く |
+| `conveno setup` | Conveno を AI ツールに接続する |
 | `conveno login` | Conveno アカウントにサインインする |
 | `conveno devices link` | このコンピューターをほかのコンピューターとリンクする |
 | `conveno status` | 実行中のセッションを確認する |

@@ -228,6 +228,7 @@ Conveno는 모델을 직접 호출하지 않으며 API 키도 없습니다. 각 
 | 명령어 | 하는 일 |
 |---|---|
 | `conveno` | 앱 열기 |
+| `conveno setup` | Conveno를 AI 도구에 연결 |
 | `conveno login` | Conveno 계정에 로그인 |
 | `conveno devices link` | 이 컴퓨터를 다른 컴퓨터와 연결 |
 | `conveno status` | 실행 중인 세션 확인 |

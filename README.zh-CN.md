@@ -228,6 +228,7 @@ Conveno 自己不调用任何模型，也没有 API 密钥。每个会话都在�
 | 命令 | 作用 |
 |---|---|
 | `conveno` | 打开应用 |
+| `conveno setup` | 把 Conveno 连接到你的 AI 工具 |
 | `conveno login` | 登录你的 Conveno 账号 |
 | `conveno devices link` | 将这台电脑与你的其他电脑关联 |
 | `conveno status` | 查看哪些会话正在运行 |

@@ -228,6 +228,7 @@ Si la herramienta puede usar un servidor MCP y tiene una forma de entregar un me
 | Comando | Qué hace |
 |---|---|
 | `conveno` | Abre la aplicación |
+| `conveno setup` | Conecta Conveno a tus herramientas de IA |
 | `conveno login` | Inicia sesión en tu cuenta de Conveno |
 | `conveno devices link` | Vincula este ordenador con los demás |
 | `conveno status` | Muestra qué sesiones están en marcha |
