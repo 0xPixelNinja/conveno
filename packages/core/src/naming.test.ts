@@ -33,6 +33,18 @@ describe("generateSessionName", () => {
     );
     expect(sanitizeNamePart("")).toBe("workspace");
   });
+  it("keeps what it can of non-ASCII folder names", () => {
+    expect(sanitizeNamePart("Jürgen")).toBe("jurgen");
+    expect(sanitizeNamePart("Straße-Café")).toBe("strasse-cafe");
+    expect(sanitizeNamePart("cafe\u0301")).toBe("cafe");
+    expect(sanitizeNamePart("项目")).toMatch(/^workspace-[0-9a-f]{4}$/);
+    expect(sanitizeNamePart("项目")).toBe(sanitizeNamePart("项目"));
+    expect(sanitizeNamePart("项目")).not.toBe(sanitizeNamePart("プロジェクト"));
+    expect(sanitizeNamePart("api-项目")).toBe("api");
+    expect(generateSessionName("claude", "プロジェクト", [])).toMatch(
+      /^claude@workspace-[0-9a-f]{4}-1$/,
+    );
+  });
   it("always yields a valid, unique name (property)", () => {
     const r = rng(7);
     const alphabet = "abcXYZ019 _.-@/é中!";

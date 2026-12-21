@@ -24,14 +24,43 @@ export interface NamedSession {
 
 const MAX_NAME = 64;
 
-/** Make a directory name safe to embed in a session name: lowercase, `[a-z0-9._-]`, non-empty. */
+const LATIN_FOLD: Record<string, string> = {
+  ß: "ss",
+  æ: "ae",
+  œ: "oe",
+  ø: "o",
+  đ: "d",
+  ð: "d",
+  ł: "l",
+  þ: "th",
+};
+
+/** FNV-1a over the code points, four hex digits: a stable tag for names with no ASCII in them. */
+function shortTag(raw: string): string {
+  let h = 0x811c9dc5;
+  for (const ch of raw.normalize("NFC")) {
+    h = Math.imul(h ^ (ch.codePointAt(0) ?? 0), 0x01000193) >>> 0;
+  }
+  return (h & 0xffff).toString(16).padStart(4, "0");
+}
+
+/**
+ * Make a directory name safe to embed in a session name: lowercase, `[a-z0-9._-]`, non-empty.
+ * Accented Latin letters lose their marks (`Jürgen` is `jurgen`); a name with no ASCII letters at
+ * all (`项目`) becomes `workspace-<tag>`, so two such folders still get different names.
+ */
 export function sanitizeNamePart(raw: string): string {
-  const cleaned = raw
+  const folded = raw
+    .normalize("NFKD")
+    .replace(/\p{M}+/gu, "")
     .toLowerCase()
+    .replace(/[ßæœøđðłþ]/g, (c) => LATIN_FOLD[c] ?? c);
+  const cleaned = folded
     .replace(/[^a-z0-9._-]+/g, "-")
     .replace(/^[^a-z0-9]+/, "")
     .replace(/-+$/, "");
-  return cleaned === "" ? "workspace" : cleaned;
+  if (cleaned !== "") return cleaned;
+  return /[\p{L}\p{N}]/u.test(raw) ? `workspace-${shortTag(raw)}` : "workspace";
 }
 
 /**
