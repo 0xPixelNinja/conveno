@@ -13,10 +13,16 @@ import { fileURLToPath } from "node:url";
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const files = [
   "README.zh-CN.md",
+  "README.zh-TW.md",
   "README.ja.md",
   "README.ko.md",
+  "README.de.md",
   "README.es.md",
+  "README.fr.md",
+  "README.id.md",
+  "README.it.md",
   "README.pt-BR.md",
+  "README.ru.md",
 ];
 const hash = createHash("sha256")
   .update(readFileSync(join(root, "README.md")))
