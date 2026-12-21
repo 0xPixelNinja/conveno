@@ -1,3 +1,5 @@
+import { clipUnits } from "@conveno/protocol";
+
 // Answers to `session/request_permission` (reference/src/acp/docs/protocol/v1/tool-calls.mdx,
 // "Requesting Permission"). A helper is denied what its access preset and allow list do not cover.
 
@@ -250,8 +252,8 @@ export class AskPersonPolicy implements PermissionPolicy {
       reply = await Promise.race([
         deps
           .ask({
-            ...(ask.title !== undefined ? { title: ask.title.slice(0, 500) } : {}),
-            ...(ask.kind !== undefined ? { kind: ask.kind.slice(0, 100) } : {}),
+            ...(ask.title !== undefined ? { title: clipUnits(ask.title, 500) } : {}),
+            ...(ask.kind !== undefined ? { kind: clipUnits(ask.kind, 100) } : {}),
             timeoutMs,
             unanswered: deps.unanswered,
           })

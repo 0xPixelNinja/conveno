@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { ConvenoError } from "@conveno/core";
 import {
+  clipUnits,
   type IpcParams,
   type IpcResult,
   type NeedAnswer,
@@ -42,7 +43,7 @@ export function permissionAsk(
     need: {
       id: needId,
       kind: "permission",
-      text: (p.title ?? "a tool call").slice(0, 2000),
+      text: clipUnits(p.title ?? "a tool call", 2000),
       ...(p.kind ? { tool: p.kind } : {}),
       options: [
         { id: "allow", label: "Allow", effect: "allow_once" },

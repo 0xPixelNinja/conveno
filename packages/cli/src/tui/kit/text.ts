@@ -131,3 +131,30 @@ function breakAt(word: string, width: number, neat: boolean): string[] {
  */
 export const wrapRows = (text: string, width: number): string[] =>
   wordRows(text, Math.max(1, width));
+
+/** Offset just before the grapheme that ends at `pos` (0 at the start). Never inside a pair. */
+export function prevBoundary(text: string, pos: number): number {
+  let prev = 0;
+  for (const { index, segment } of graphemes.segment(text)) {
+    if (index + segment.length >= pos) return index < pos ? index : prev;
+    prev = index;
+  }
+  return Math.min(prev, pos);
+}
+
+/** Offset just after the grapheme that starts at `pos` (the text length at the end). */
+export function nextBoundary(text: string, pos: number): number {
+  for (const { index, segment } of graphemes.segment(text)) {
+    if (index + segment.length > pos) return index + segment.length;
+  }
+  return text.length;
+}
+
+/** Start of the grapheme holding offset `pos`, so a cursor restored from old state lands whole. */
+export function snapBoundary(text: string, pos: number): number {
+  if (pos >= text.length) return text.length;
+  for (const { index, segment } of graphemes.segment(text)) {
+    if (index + segment.length > pos) return index;
+  }
+  return text.length;
+}

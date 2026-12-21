@@ -39,6 +39,7 @@ import {
   uninstallLauncher,
 } from "@conveno/core";
 import {
+  clipUnits,
   NEED_OPTIONS_MAX,
   NEED_TEXT_MAX,
   NEED_WAIT_MAX_MS,
@@ -1038,18 +1039,20 @@ function parseQuestion(input: unknown): { text: string; options: string[] } | nu
   const call = isObject(input) ? input.toolCall : undefined;
   if (!isObject(call) || call.name !== QUESTION_TOOL || !isObject(call.args)) return null;
   const questions = Array.isArray(call.args.questions) ? call.args.questions.filter(isObject) : [];
-  const text = questions
-    .map((q) => (typeof q.question === "string" ? q.question.trim() : ""))
-    .filter(Boolean)
-    .join(" ")
-    .slice(0, NEED_TEXT_MAX);
+  const text = clipUnits(
+    questions
+      .map((q) => (typeof q.question === "string" ? q.question.trim() : ""))
+      .filter(Boolean)
+      .join(" "),
+    NEED_TEXT_MAX,
+  );
   if (text === "") return null;
   const raw = questions[0]?.options;
   const options = (Array.isArray(raw) ? raw : [])
     .map((o) =>
       typeof o === "string" ? o : isObject(o) && typeof o.label === "string" ? o.label : "",
     )
-    .map((o) => o.trim().slice(0, 200))
+    .map((o) => clipUnits(o.trim(), 200))
     .filter(Boolean)
     .slice(0, NEED_OPTIONS_MAX);
   return { text, options };

@@ -6,6 +6,7 @@
 import type { ConvenoClient } from "@conveno/core";
 import { cliDescriptor } from "@conveno/core";
 import {
+  clipUnits,
   type IpcResult,
   NEED_ANSWER_MAX,
   NEED_WAIT_MAX_MS,
@@ -99,7 +100,7 @@ export function answerOf(need: NeedsYou, content: ElicitResult["content"]): Need
   const reply = typeof content?.reply === "string" ? content.reply.trim() : "";
   const optionId =
     typeof choice === "string" && need.options?.some((o) => o.id === choice) ? choice : undefined;
-  const text = need.allowText && reply !== "" ? reply.slice(0, NEED_ANSWER_MAX) : undefined;
+  const text = need.allowText && reply !== "" ? clipUnits(reply, NEED_ANSWER_MAX) : undefined;
   if (optionId === undefined && text === undefined) return undefined;
   return {
     ...(optionId !== undefined ? { optionId } : {}),

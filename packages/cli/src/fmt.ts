@@ -1,4 +1,5 @@
 import type { Theme } from "@conveno/brand";
+import stringWidth from "string-width";
 
 /**
  * Shorten the home directory to `~`. Windows and macOS file names ignore letter case, so there
@@ -24,9 +25,8 @@ export function tilde(
   return path;
 }
 
-/** Length of a string without ANSI escapes. */
-// biome-ignore lint/suspicious/noControlCharactersInRegex: matching the ESC byte of ANSI sequences is the point
-const visibleLength = (s: string): number => s.replace(/\u001b\[[0-9;]*m/g, "").length;
+/** Cells a string takes on screen: ANSI escapes count 0, wide characters 2, combining marks 0. */
+const visibleLength = (s: string): number => stringWidth(s);
 
 const padEnd = (s: string, width: number): string =>
   s + " ".repeat(Math.max(0, width - visibleLength(s)));

@@ -8,7 +8,7 @@
 import { Box, Text } from "ink";
 import { cut } from "../ui.js";
 import { SpinnerCell } from "./spinner.js";
-import { cellWidth, wrapRows } from "./text.js";
+import { cellWidth, padCells, wrapRows } from "./text.js";
 import { useKit } from "./util.js";
 import { useFrameWidth } from "./width.js";
 
@@ -78,7 +78,7 @@ export function Steps({ rows, width }: StepsProps) {
             <Box>
               <Box width={2}>{marker}</Box>
               <Text wrap="truncate" {...(dim ? k.quiet : k.ink)}>
-                {r.label.padEnd(labelW)}
+                {padCells(r.label, labelW)}
               </Text>
               {r.note && !below ? (
                 <Text wrap="truncate" {...k.quiet}>

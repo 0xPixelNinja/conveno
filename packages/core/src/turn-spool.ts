@@ -1,7 +1,13 @@
 import { randomBytes } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { type CliKind, FINAL_TEXT_MAX_CHARS, NATIVE_ID_MAX, TurnOutcome } from "@conveno/protocol";
+import {
+  type CliKind,
+  clipUnits,
+  FINAL_TEXT_MAX_CHARS,
+  NATIVE_ID_MAX,
+  TurnOutcome,
+} from "@conveno/protocol";
 import { z } from "zod";
 
 /** Folder under the data dir that holds turn ends the daemon has not confirmed yet. */
@@ -64,7 +70,7 @@ export function spoolTurnEnd(
       nativeId: note.nativeId.slice(0, NATIVE_ID_MAX),
       outcome: note.outcome,
       ...(typeof note.finalText === "string" && note.finalText.trim() !== ""
-        ? { finalText: note.finalText.slice(0, FINAL_TEXT_MAX_CHARS) }
+        ? { finalText: clipUnits(note.finalText, FINAL_TEXT_MAX_CHARS) }
         : {}),
       ...(typeof note.nativeTurnId === "string" &&
       note.nativeTurnId !== "" &&

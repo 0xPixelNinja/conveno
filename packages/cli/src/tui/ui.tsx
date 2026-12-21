@@ -25,7 +25,7 @@ import {
 } from "react";
 import { useKeys } from "./kit/layer.js";
 import { useLive, useLiveState } from "./kit/live.js";
-import { cutCells } from "./kit/text.js";
+import { cutCells, nextBoundary, prevBoundary, snapBoundary } from "./kit/text.js";
 import type { ClickInfo, MouseHub } from "./mouse.js";
 
 export type { ClickInfo } from "./mouse.js";
@@ -453,7 +453,7 @@ export function TextBox({
   const area = useRef<DOMElement>(null);
   useClick(area, () => onFocusRequest?.(), { isActive: onFocusRequest !== undefined });
   const [cursorAt, setCursor, getCursor] = useLiveState(value.length);
-  const pos = Math.min(cursorAt, value.length);
+  const pos = snapBoundary(value, Math.min(cursorAt, value.length));
   // Typed characters can arrive faster than React renders: edit the text as the last key left it.
   const live = useLive(value);
   const edit = (next: string, to: number): void => {
@@ -465,7 +465,7 @@ export function TextBox({
   useKeys(
     (input, key) => {
       const text = live.get();
-      const pos = Math.min(getCursor(), text.length);
+      const pos = snapBoundary(text, Math.min(getCursor(), text.length));
       if (key.ctrl && input === "c") {
         if (text !== "") edit("", 0);
         return;
@@ -479,14 +479,15 @@ export function TextBox({
         else onSubmit(text);
         return;
       }
-      if (key.leftArrow) return setCursor(Math.max(0, pos - 1));
-      if (key.rightArrow) return setCursor(Math.min(text.length, pos + 1));
+      if (key.leftArrow) return setCursor(prevBoundary(text, pos));
+      if (key.rightArrow) return setCursor(nextBoundary(text, pos));
       if (key.ctrl && input === "a") return setCursor(0);
       if (key.ctrl && input === "e") return setCursor(text.length);
       if (key.ctrl && input === "u") return edit(text.slice(pos), 0);
       if (key.backspace || key.delete) {
         if (pos === 0) return;
-        return edit(text.slice(0, pos - 1) + text.slice(pos), pos - 1);
+        const from = prevBoundary(text, pos);
+        return edit(text.slice(0, from) + text.slice(pos), from);
       }
       if (key.ctrl && input === "j" && multiline)
         return edit(`${text.slice(0, pos)}\n${text.slice(pos)}`, pos + 1);
@@ -510,8 +511,9 @@ export function TextBox({
     );
   }
   const before = value.slice(0, pos);
-  const at = value[pos] ?? " ";
-  const after = value.slice(pos + 1);
+  const end = nextBoundary(value, pos);
+  const at = value.slice(pos, end) || " ";
+  const after = value.slice(end);
   void ascii;
   return wrap(
     <Text>

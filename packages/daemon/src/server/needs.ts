@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { ConvenoError, cliDescriptor } from "@conveno/core";
 import {
+  clipUnits,
   type IpcParams,
   type IpcResult,
   type Message,
@@ -197,7 +198,7 @@ export function openStarterOf(
 function noticeLine(need: NeedsYou): string {
   const tool = need.tool ? `${need.tool}: ` : "";
   const line = sanitizeLine(`${tool}${need.text}`).replace(/[:;,\s]+$/, "");
-  const text = line.length > 200 ? `${line.slice(0, 197)}...` : line;
+  const text = line.length > 200 ? `${clipUnits(line, 197)}...` : line;
   return /[.!?]$/.test(text) ? text : `${text}.`;
 }
 
