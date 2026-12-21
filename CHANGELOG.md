@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.2.8 (2026-12-21)
+
+The stable release of the 0.2.8 test builds (rc.1 to rc.11, below). In short:
+
+- Antigravity: each remote-control chat (`agy remote-control serve`) and each desktop app chat is its own session in its own project folder. Remote-control chats can be messaged and woken one by one, and stay wakeable when Antigravity restarts or updates itself.
+- Idle Claude Code sessions run by `claude remote-control` can be woken by a message.
+- When a wake can't get through, the session shows why instead of quietly staying unwakeable.
+- Conveno runs under the login service on Linux and macOS, so the system restarts it after a crash. Stopping it holds until you start it again. New: `conveno daemon restart`, and a Background service screen in the app.
+- Turning on web approval from the Computers screen works.
+- A stopped helper no longer leaves its session on "needs you".
+- Non-English text: text fields delete whole characters, `conveno status` lines up Chinese, Japanese and Korean text, and folders like `Jürgen` or `项目` get sensible session names (a session in such a folder gets its new name after you update).
+- The README is in 12 languages.
+
 ## 0.2.8-rc.11 (2026-12-21)
 
 ### Fixed
