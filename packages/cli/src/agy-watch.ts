@@ -39,7 +39,9 @@ export interface WatchOptions {
   now?: () => number;
 }
 
-const clip = (text: string, max: number): string => text.trim().replace(/\s+/g, " ").slice(0, max);
+const squash = (text: string): string => text.trim().replace(/\s+/g, " ");
+
+const clip = (text: string, max: number): string => [...squash(text)].slice(0, max).join("");
 
 /** The need's text: what agy asks to do, as the person should read it. */
 export function permissionText(

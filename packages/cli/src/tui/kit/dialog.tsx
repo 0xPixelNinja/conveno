@@ -44,7 +44,7 @@ import { KeyBar, type KeyHint } from "./keybar.js";
 import { LayerContext, useKeys } from "./layer.js";
 import { useLiveState } from "./live.js";
 import { Overlay } from "./overlay.js";
-import { cellWidth, cutCells, padCells, wrapRows, wrapWords } from "./text.js";
+import { cellWidth, cutCells, padCells, prevBoundary, wrapRows, wrapWords } from "./text.js";
 import { boxInner, TitledBox } from "./titled-box.js";
 import { strong, tint, useKit } from "./util.js";
 import { atLeast, breakpointOf, useViewport } from "./viewport.js";
@@ -415,7 +415,7 @@ export function DialogSelect({
     else if (key.return) pick(now);
     else if (!filter) return;
     else if (key.backspace || key.delete) {
-      setQuery((s) => s.slice(0, -1));
+      setQuery((s) => s.slice(0, prevBoundary(s, s.length)));
       setIndex(0);
     } else if (input && !key.ctrl && !key.meta && !key.escape && !key.tab) {
       setQuery((s) => s + input.replace(/[\r\n]+/g, ""));

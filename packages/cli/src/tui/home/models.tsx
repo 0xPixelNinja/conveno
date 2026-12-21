@@ -5,6 +5,7 @@ import { Box, Text } from "ink";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { AppActions, WorkerModelsData } from "../contract.js";
 import { cutCells, type KeyHint, Spinner, useKeys } from "../kit/index.js";
+import { prevBoundary } from "../kit/text.js";
 import { useKit } from "../kit/util.js";
 import { Keys, Lede, type ListRow, PickList, Quiet, useRoom } from "./parts.js";
 
@@ -235,7 +236,7 @@ export function WorkerModelsScreen({
     }
     if (view.k === "models" && view.state === "ready") {
       if (key.backspace || key.delete) {
-        setQuery((s) => s.slice(0, -1));
+        setQuery((s) => s.slice(0, prevBoundary(s, s.length)));
         return setFocus(0);
       }
       if (!typing && input === "/") return setTyping(true);
