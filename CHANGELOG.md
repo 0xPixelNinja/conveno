@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.2.8-rc.11 (2026-12-21)
+
+### Fixed
+
+- Text fields in the app (the message box and the filters) move and delete by whole characters, so backspace on an emoji or an accented letter no longer leaves half a character behind.
+- `conveno status` lines up its columns when session details hold Chinese, Japanese or Korean text.
+- Session names made from folder names keep accented letters as plain ones (`Jürgen` becomes `jurgen`, not `j-rgen`), and a folder with no Latin letters (such as `项目`) gets `workspace-` plus a short code that stays the same for that folder, so two such folders no longer share a name. A session in such a folder gets its new name after you update.
+- Long messages, questions and status lines are no longer cut in the middle of an emoji.
+
+### Changed
+
+- The README is now also in German, French, Indonesian, Italian, Russian and Traditional Chinese.
+
 ## 0.2.8-rc.10 (2026-12-20)
 
 ### Added
