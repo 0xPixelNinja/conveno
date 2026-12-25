@@ -39,6 +39,7 @@ import {
   sessionHint,
   spawnSession,
   validateRename,
+  webUse,
 } from "@conveno/core";
 import {
   CLI_KINDS,
@@ -1473,7 +1474,18 @@ export async function runStdio(opts: { cli: CliKind; daemonEntry?: string }): Pr
     ...(process.ppid > 1 ? { parentPid: process.ppid } : {}),
     onExit: () => void stop().then(() => process.exit(0)),
     // OpenCode 2's background service starts this server for every folder it ever loaded.
-    ...(opts.cli === "opencode" ? { windowOpen: () => openCodeWindowOpen(process.cwd()) } : {}),
+    // A folder in use through its web page has no window process; a note says so (`webUse`).
+    ...(opts.cli === "opencode"
+      ? {
+          windowOpen: async () => {
+            const open = await openCodeWindowOpen(process.cwd());
+            if (open !== false) return open;
+            const { hostPid } = await host;
+            const dir = convenoDataDir(process.platform, process.env, homedir());
+            return hostPid !== undefined && (await webUse(dir).active(hostPid, process.cwd()));
+          },
+        }
+      : {}),
     ...(opts.cli === "claude"
       ? {
           claudeInbox: {

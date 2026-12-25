@@ -1,16 +1,25 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { AdapterEnv, ConvenoClient } from "@conveno/core";
+import { type AdapterEnv, type ConvenoClient, webUse } from "@conveno/core";
 import { parse } from "jsonc-parser";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { adapterContract } from "../../claude/src/contract-kit.js";
 import opencodeDefault, { MIN_VERSION, opencodeAdapter, turnReport } from "./index.js";
 import { PLUGIN_MARKER, pluginSource, tuiPluginSource } from "./plugin.js";
 
+const fake = vi.hoisted(() => ({ data: "", window: false as boolean | undefined }));
+vi.mock("@conveno/core", async (original) => ({
+  ...(await original<typeof import("@conveno/core")>()),
+  dataDir: () => fake.data,
+  openCodeWindowOpen: async () => fake.window,
+}));
+
 let home: string;
 beforeEach(async () => {
   home = await mkdtemp(join(tmpdir(), "conveno-oc-"));
+  fake.data = join(home, "conveno-data");
+  fake.window = false;
 });
 afterEach(async () => {
   await rm(home, { recursive: true, force: true });
@@ -1348,6 +1357,43 @@ describe("hook (run by the plugin)", () => {
         ),
       ).resolves.toEqual({ stdout: "", exitCode: 0 });
     });
+  });
+});
+
+describe("a folder used without a terminal window", () => {
+  const client = {
+    "session.bind": async () => ({ session: null }),
+    "turn.start": async () => ({}),
+    "turn.end": async () => ({ messages: [] }),
+  } as unknown as ConvenoClient;
+  const run = (event: string) =>
+    opencodeAdapter.hook(event, { sessionID: "ses_1", directory: home, hostPid: 9 }, { client });
+  const used = () => webUse(fake.data).active(9, home);
+
+  it("a prompt from the web page marks the folder", async () => {
+    await run("Start");
+    expect(await used()).toBe(true);
+  });
+
+  it("a prompt marks nothing while a terminal window is open, or when that is unknown", async () => {
+    fake.window = true;
+    await run("Start");
+    fake.window = undefined;
+    await run("Start");
+    expect(await used()).toBe(false);
+  });
+
+  it("the end of a turn alone marks nothing (opencode run has just exited)", async () => {
+    await run("Idle");
+    expect(await used()).toBe(false);
+  });
+
+  it("marks the first prompt also before the daemon runs", async () => {
+    const input = { sessionID: "ses_1", directory: home, hostPid: 9 };
+    await opencodeAdapter.hookWithoutDaemon?.("Idle", input, {});
+    expect(await used()).toBe(false);
+    await opencodeAdapter.hookWithoutDaemon?.("Start", input, {});
+    expect(await used()).toBe(true);
   });
 });
 
