@@ -56,10 +56,10 @@
   "dependencies": {
     "@agentclientprotocol/sdk": "2.15.0",
     "@decimalturn/toml-patch": "3.3.6",
-    "@modelcontextprotocol/sdk": "1.32.2",
+    "@modelcontextprotocol/sdk": "1.32.3",
     "@noble/ciphers": "2.5.0",
-    "@noble/curves": "2.5.0",
-    "@noble/hashes": "2.5.0",
+    "@noble/curves": "2.5.1",
+    "@noble/hashes": "2.5.1",
     "ink": "8.0.0",
     "jsonc-parser": "3.3.1",
     "react": "19.3.1",
