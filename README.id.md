@@ -1,4 +1,4 @@
-<!-- source: README.md sha256:2c18a3292497d6840c84323c45489303006bc862d834b459fd510e7bd4f9714a synced: 2026-12-21 -->
+<!-- source: README.md sha256:2753c44ace845f595653b3f88fd192d1593566f474ae7c751344fd4e3d7193ed synced: 2026-12-25 -->
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-poster-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-poster-narrow-light.svg">
@@ -156,7 +156,7 @@ Conveno masih di versi 0.x dan berubah cepat, jadi baca [changelog](CHANGELOG.md
 <details>
 <summary><b>Apakah gratis?</b></summary>
 
-Ya. Semua yang ada di satu komputer gratis dan sumber terbuka, dan Anda bisa menautkan 2 komputer secara gratis. Pro menautkan hingga 64 komputer seharga $9 per bulan, dengan uji coba 14 hari yang meminta kartu. Lihat [harga](https://conveno.dev/pricing/).
+Ya. Semua yang ada di satu komputer gratis dan sumber terbuka, dan Anda bisa menautkan 2 komputer secara gratis. Pro menautkan hingga 64 komputer seharga $9 per bulan. Lihat [harga](https://conveno.dev/pricing/).
 
 </details>
 

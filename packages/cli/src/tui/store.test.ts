@@ -379,9 +379,9 @@ describe("store: activity", () => {
 
 describe("billingUrl", () => {
   it("opens production billing by default and the configured app otherwise", () => {
-    expect(billingUrl({})).toBe("https://app.conveno.dev/billing");
+    expect(billingUrl({})).toBe("https://app.conveno.dev/billing?start=pro");
     expect(billingUrl({ CONVENO_APP_URL: "http://localhost:5173/" })).toBe(
-      "http://localhost:5173/billing",
+      "http://localhost:5173/billing?start=pro",
     );
   });
 });

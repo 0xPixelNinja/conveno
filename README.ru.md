@@ -1,4 +1,4 @@
-<!-- source: README.md sha256:2c18a3292497d6840c84323c45489303006bc862d834b459fd510e7bd4f9714a synced: 2026-12-21 -->
+<!-- source: README.md sha256:2753c44ace845f595653b3f88fd192d1593566f474ae7c751344fd4e3d7193ed synced: 2026-12-25 -->
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-poster-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-poster-narrow-light.svg">
@@ -156,7 +156,7 @@ Conveno в версии 0.x и быстро меняется, поэтому п�
 <details>
 <summary><b>Это бесплатно?</b></summary>
 
-Да. Всё, что работает на одном компьютере, бесплатно и имеет открытый исходный код, а 2 компьютера можно связать бесплатно. Pro связывает до 64 компьютеров за 9 $ в месяц, с 14-дневным пробным периодом, для которого нужна карта. См. [цены](https://conveno.dev/pricing/).
+Да. Всё, что работает на одном компьютере, бесплатно и имеет открытый исходный код, а 2 компьютера можно связать бесплатно. Pro связывает до 64 компьютеров за 9 $ в месяц. См. [цены](https://conveno.dev/pricing/).
 
 </details>
 

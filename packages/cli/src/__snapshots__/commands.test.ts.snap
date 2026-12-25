@@ -66,7 +66,7 @@ For scripts and technical users
   doctor                            Check each CLI and the daemon
   login                             Sign in to your Conveno account
   logout                            Sign out and delete the saved tokens
-  account                           Show your plan and trial
+  account                           Show your plan
   daemon start|stop|restart|status  Manage the background daemon
 
 Options

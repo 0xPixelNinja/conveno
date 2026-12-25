@@ -25,10 +25,10 @@ export function planText(a: NonNullable<AppState["account"]>): string {
 }
 
 /**
- * Signed in, not on Pro, and never subscribed: the 14-day trial can start. A returning customer
- * gets no second trial (Checkout charges at once), so an ended plan does not offer one.
+ * Signed in, not on Pro, and never subscribed: offer to get Pro. An account with an earlier
+ * subscription is not offered it here.
  */
-export function canStartTrial(a: AppState["account"]): boolean {
+export function canGetPro(a: AppState["account"]): boolean {
   return a?.signedIn === true && a.checked && !!a.plan && !/pro/i.test(a.plan) && !a.status;
 }
 
@@ -43,7 +43,7 @@ export function proEnded(a: AppState["account"]): boolean {
 const WATCH_MS = 4_000;
 
 /**
- * Read the account again when the screen opens, so a trial started in the browser shows up
+ * Read the account again when the screen opens, so a plan bought in the browser shows up
  * without a restart. While `watching`, keep reading it every few seconds.
  */
 export function useAccountRefresh(store: Store, watching: boolean): void {
@@ -70,12 +70,12 @@ export function AccountScreen({ store, deps, onBack }: AccountProps) {
   const state = useStoreState(store);
   const account = state.account;
   const [button, setButton] = useState("");
-  const [trialOpened, setTrialOpened] = useState(false);
+  const [billingOpened, setBillingOpened] = useState(false);
   const [phase, setPhase] = useState<"idle" | "signing-in" | "signing-out">("idle");
   const [note, setNote] = useState<{ text: string; ok: boolean } | undefined>();
   const signedIn = account?.signedIn === true && state.relay?.state !== "logged_out";
-  const trial = canStartTrial(account);
-  useAccountRefresh(store, trial && trialOpened);
+  const offerPro = canGetPro(account);
+  useAccountRefresh(store, offerPro && billingOpened);
   useKeys(
     (input, key) => {
       if (key.escape) onBack();
@@ -85,8 +85,8 @@ export function AccountScreen({ store, deps, onBack }: AccountProps) {
   );
   const items = signedIn
     ? [
-        ...(trial ? [{ id: "trial", label: "Start 14-day trial" }] : []),
-        ...(trial ? [] : [{ id: "page", label: "Open account page" }]),
+        ...(offerPro ? [{ id: "pro", label: "Get Pro" }] : []),
+        ...(offerPro ? [] : [{ id: "page", label: "Open account page" }]),
         { id: "out", label: "Sign out" },
         { id: "back", label: "Back" },
       ]
@@ -113,12 +113,12 @@ export function AccountScreen({ store, deps, onBack }: AccountProps) {
       );
       return;
     }
-    if (id === "trial") {
+    if (id === "pro") {
       try {
-        await store.actions.startTrial();
-        setTrialOpened(true);
+        await store.actions.getPro();
+        setBillingOpened(true);
         setNote({
-          text: "Opened the trial page in your browser. Come back here when you're done.",
+          text: "Opened the billing page in your browser. Come back here when you're done.",
           ok: true,
         });
       } catch (e) {
@@ -168,9 +168,7 @@ export function AccountScreen({ store, deps, onBack }: AccountProps) {
         <>
           <Text {...k.ink}>You're signed in.</Text>
           <Quiet>{account.checked ? `Plan: ${planText(account)}` : planText(account)}</Quiet>
-          {trial ? (
-            <Quiet>Free links 2 computers. Try Pro free for 14 days to link more.</Quiet>
-          ) : null}
+          {offerPro ? <Quiet>Free links 2 computers. Pro links up to 64.</Quiet> : null}
         </>
       ) : (
         <>
@@ -178,7 +176,7 @@ export function AccountScreen({ store, deps, onBack }: AccountProps) {
           <Quiet>
             {account.expired || account.signedIn
               ? "Your sign-in ended. Sign in again to link your computers."
-              : "Conveno works without an account. Sign in to link 2 computers free, or try Pro free for 14 days to link more."}
+              : "Conveno works without an account. Sign in to link 2 computers free. Pro links up to 64."}
           </Quiet>
         </>
       )}

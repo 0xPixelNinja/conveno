@@ -283,8 +283,8 @@ export interface AppActions {
    */
   resetDeviceList(): Promise<{ newIdentity: boolean }>;
   openAccountPage(): Promise<void>;
-  /** Open the page where the 14-day trial starts, in the browser. */
-  startTrial(): Promise<void>;
+  /** Open the billing page in the browser, going straight to the Pro checkout. */
+  getPro(): Promise<void>;
   /** What background helpers may do, as saved (the defaults when never chosen). */
   getWorkerAccess(): Promise<WorkerAccessChoice>;
   setWorkerAccess(choice: WorkerAccessChoice): Promise<void>;

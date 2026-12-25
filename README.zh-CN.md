@@ -1,4 +1,4 @@
-<!-- source: README.md sha256:2c18a3292497d6840c84323c45489303006bc862d834b459fd510e7bd4f9714a synced: 2026-12-21 -->
+<!-- source: README.md sha256:2753c44ace845f595653b3f88fd192d1593566f474ae7c751344fd4e3d7193ed synced: 2026-12-25 -->
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-poster-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-poster-narrow-light.svg">
@@ -156,7 +156,7 @@ Conveno 处于 0.x 阶段，变化很快，升级前请先阅读[更新日志](C
 <details>
 <summary><b>免费吗？</b></summary>
 
-是的。一台电脑上的所有功能都免费且开源，还可以免费关联 2 台电脑。Pro 最多可以关联 64 台电脑，每月 $9，有 14 天试用，试用需要填写银行卡。见[价格](https://conveno.dev/pricing/)。
+是的。一台电脑上的所有功能都免费且开源，还可以免费关联 2 台电脑。Pro 最多可以关联 64 台电脑，每月 $9。见[价格](https://conveno.dev/pricing/)。
 
 </details>
 

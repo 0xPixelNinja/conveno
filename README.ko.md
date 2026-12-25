@@ -1,4 +1,4 @@
-<!-- source: README.md sha256:2c18a3292497d6840c84323c45489303006bc862d834b459fd510e7bd4f9714a synced: 2026-12-21 -->
+<!-- source: README.md sha256:2753c44ace845f595653b3f88fd192d1593566f474ae7c751344fd4e3d7193ed synced: 2026-12-25 -->
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-poster-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-poster-narrow-light.svg">
@@ -156,7 +156,7 @@ Conveno는 0.x 버전이고 변화가 빠르므로, 업그레이드하기 전에
 <details>
 <summary><b>무료인가요?</b></summary>
 
-네. 컴퓨터 한 대에서 쓰는 기능은 모두 무료이며 오픈 소스이고, 컴퓨터 2대는 무료로 연결할 수 있습니다. Pro는 컴퓨터를 최대 64대까지 연결하며 월 $9이고, 카드 등록이 필요한 14일 체험이 있습니다. [요금](https://conveno.dev/pricing/)을 참고하세요.
+네. 컴퓨터 한 대에서 쓰는 기능은 모두 무료이며 오픈 소스이고, 컴퓨터 2대는 무료로 연결할 수 있습니다. Pro는 컴퓨터를 최대 64대까지 연결하며 월 $9입니다. [요금](https://conveno.dev/pricing/)을 참고하세요.
 
 </details>
 

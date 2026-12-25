@@ -1,4 +1,4 @@
-<!-- source: README.md sha256:2c18a3292497d6840c84323c45489303006bc862d834b459fd510e7bd4f9714a synced: 2026-12-21 -->
+<!-- source: README.md sha256:2753c44ace845f595653b3f88fd192d1593566f474ae7c751344fd4e3d7193ed synced: 2026-12-25 -->
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-poster-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-poster-narrow-light.svg">
@@ -156,7 +156,7 @@ Conveno ist bei 0.x und ändert sich schnell, lesen Sie also das [Changelog](CHA
 <details>
 <summary><b>Ist es kostenlos?</b></summary>
 
-Ja. Alles auf einem Computer ist kostenlos und Open Source, und Sie können 2 Computer kostenlos koppeln. Pro koppelt bis zu 64 Computer für 9 $ im Monat, mit einer 14-tägigen Testphase, für die eine Karte nötig ist. Siehe [Preise](https://conveno.dev/pricing/).
+Ja. Alles auf einem Computer ist kostenlos und Open Source, und Sie können 2 Computer kostenlos koppeln. Pro koppelt bis zu 64 Computer für 9 $ im Monat. Siehe [Preise](https://conveno.dev/pricing/).
 
 </details>
 

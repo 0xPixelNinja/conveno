@@ -35,7 +35,7 @@ import {
   waitingPeerText,
   webText,
 } from "../pair.js";
-import { canStartTrial, planText, proEnded, useAccountRefresh } from "./account.js";
+import { canGetPro, planText, proEnded, useAccountRefresh } from "./account.js";
 import type { HomeDeps } from "./deps.js";
 import { useStoreState } from "./hooks.js";
 import { confirmRemove, NumberBox, openRequestDialog } from "./link-dialog.js";
@@ -207,7 +207,7 @@ export function ComputersScreen({ store, deps, onBack }: ComputersProps) {
   const [pitchButton, setPitchButton] = useState("go");
   const [actionButton, setActionButton] = useState("");
   const [linkButton, setLinkButton] = useState("");
-  const [trialOpened, setTrialOpened] = useState(false);
+  const [billingOpened, setBillingOpened] = useState(false);
   // The last link was turned away because the plan links no more: offer the upgrade.
   const [limitHit, setLimitHit] = useState(false);
   const stopped = useRef(false);
@@ -222,7 +222,7 @@ export function ComputersScreen({ store, deps, onBack }: ComputersProps) {
   const webOn = approvers.length > 0;
   const requests = state.requests.filter((r) => ACTIVE.includes(r.state));
   const pitch = needsSignIn(state);
-  useAccountRefresh(store, limitHit && trialOpened);
+  useAccountRefresh(store, limitHit && billingOpened);
   const rowCount = machines.length + (inList ? requests.length : 0);
   const at = Math.min(focus, Math.max(0, rowCount - 1));
   const linking = phase.k === "link";
@@ -902,12 +902,8 @@ export function ComputersScreen({ store, deps, onBack }: ComputersProps) {
   const tight = spare < 1 && !note;
   const listH = Math.max(1, spare + (tight ? 1 : 0));
   const pro = /pro/i.test(state.account?.plan ?? "");
-  const trial = canStartTrial(state.account);
-  const upgradeLabel = trial
-    ? "Start 14-day trial"
-    : proEnded(state.account)
-      ? "Subscribe"
-      : "See plans";
+  const offerPro = canGetPro(state.account);
+  const upgradeLabel = offerPro ? "Get Pro" : proEnded(state.account) ? "Subscribe" : "See plans";
   const upgradeItem = limitHit && !pro ? [{ id: "upgrade", label: upgradeLabel }] : [];
   const actionItems = removed
     ? [{ id: "reset", label: "Start over on this computer" }]
@@ -924,14 +920,14 @@ export function ComputersScreen({ store, deps, onBack }: ComputersProps) {
   const upgrade = (): void => {
     void (async () => {
       try {
-        if (trial) {
-          await actions.startTrial();
-          setNote({ text: "Opened the trial page in your browser.", ok: true });
+        if (offerPro) {
+          await actions.getPro();
+          setNote({ text: "Opened the billing page in your browser.", ok: true });
         } else {
           await actions.openAccountPage();
           setNote({ text: "Opened your account page in the browser.", ok: true });
         }
-        setTrialOpened(true);
+        setBillingOpened(true);
       } catch (e) {
         setNote({ text: reasonOf(e, "That did not work."), ok: false });
       }

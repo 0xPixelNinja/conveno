@@ -79,7 +79,7 @@ function limitFail(ctx: Ctx, text: string): number {
   const account = signedInAccountApi(dataPaths(ctx.platform, ctx.dataDir).account, ctx.env);
   return fail(ctx, {
     what: text,
-    detail: ["Pro starts with a 14-day trial. Your computers stay linked."],
+    detail: ["Your computers stay linked."],
     fix: `Change your plan at ${account}/account, then link the computer again.`,
     exit: 1,
     ref: "e_link",

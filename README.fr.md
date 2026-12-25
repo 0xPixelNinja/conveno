@@ -1,4 +1,4 @@
-<!-- source: README.md sha256:2c18a3292497d6840c84323c45489303006bc862d834b459fd510e7bd4f9714a synced: 2026-12-21 -->
+<!-- source: README.md sha256:2753c44ace845f595653b3f88fd192d1593566f474ae7c751344fd4e3d7193ed synced: 2026-12-25 -->
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-poster-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-poster-narrow-light.svg">
@@ -156,7 +156,7 @@ Conveno est en 0.x et évolue vite : lisez donc le [changelog](CHANGELOG.md) ava
 <details>
 <summary><b>Est-ce gratuit ?</b></summary>
 
-Oui. Tout ce qui se passe sur un ordinateur est gratuit et open source, et vous pouvez associer 2 ordinateurs gratuitement. Pro associe jusqu'à 64 ordinateurs pour 9 $ par mois, avec un essai de 14 jours qui demande une carte. Voir les [tarifs](https://conveno.dev/pricing/).
+Oui. Tout ce qui se passe sur un ordinateur est gratuit et open source, et vous pouvez associer 2 ordinateurs gratuitement. Pro associe jusqu'à 64 ordinateurs pour 9 $ par mois. Voir les [tarifs](https://conveno.dev/pricing/).
 
 </details>
 

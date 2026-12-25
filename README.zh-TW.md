@@ -1,4 +1,4 @@
-<!-- source: README.md sha256:2c18a3292497d6840c84323c45489303006bc862d834b459fd510e7bd4f9714a synced: 2026-12-21 -->
+<!-- source: README.md sha256:2753c44ace845f595653b3f88fd192d1593566f474ae7c751344fd4e3d7193ed synced: 2026-12-25 -->
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-poster-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-poster-narrow-light.svg">
@@ -156,7 +156,7 @@ Conveno 處於 0.x 版本，變動很快，所以升級前請先閱讀[變更記
 <details>
 <summary><b>免費嗎？</b></summary>
 
-是的。單一電腦上的所有功能都免費且開放原始碼，您也可以免費連結 2 台電腦。Pro 最多可連結 64 台電腦，每月 9 美元，並提供 14 天試用，需要提供信用卡。請見[價格](https://conveno.dev/pricing/)。
+是的。單一電腦上的所有功能都免費且開放原始碼，您也可以免費連結 2 台電腦。Pro 最多可連結 64 台電腦，每月 9 美元。請見[價格](https://conveno.dev/pricing/)。
 
 </details>
 

@@ -1,4 +1,4 @@
-<!-- source: README.md sha256:2c18a3292497d6840c84323c45489303006bc862d834b459fd510e7bd4f9714a synced: 2026-12-21 -->
+<!-- source: README.md sha256:2753c44ace845f595653b3f88fd192d1593566f474ae7c751344fd4e3d7193ed synced: 2026-12-25 -->
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-poster-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-poster-narrow-light.svg">
@@ -156,7 +156,7 @@ Conveno está en la versión 0.x y cambia rápido, así que lee el [changelog](C
 <details>
 <summary><b>¿Es gratis?</b></summary>
 
-Sí. Todo lo que ocurre en una computadora es gratis y de código abierto, y puedes vincular 2 computadoras sin pagar. Pro vincula hasta 64 computadoras por $9 al mes, con una prueba de 14 días que pide una tarjeta. Consulta los [precios](https://conveno.dev/pricing/).
+Sí. Todo lo que ocurre en una computadora es gratis y de código abierto, y puedes vincular 2 computadoras sin pagar. Pro vincula hasta 64 computadoras por $9 al mes. Consulta los [precios](https://conveno.dev/pricing/).
 
 </details>
 

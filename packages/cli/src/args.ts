@@ -262,7 +262,7 @@ export const COMMANDS: CommandSpec[] = [
   {
     name: "account",
     usage: "conveno account",
-    summary: "Show your plan and trial",
+    summary: "Show your plan",
     flags: {},
     hidden: true,
   },
