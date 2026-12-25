@@ -182,26 +182,26 @@ describe("other computers", () => {
     expect(f).toContain("Signed in · Free, links 2 computers");
     expect(f).toContain("Your computers");
     expect(f).toContain("Add a computer");
-    expect(f).not.toContain("Start 14-day trial");
+    expect(f).not.toContain("Get Pro");
   });
 
-  it("turns a computer away with the plan's limit and offers the trial", async () => {
-    const startTrial = vi.fn(async () => undefined);
+  it("turns a computer away with the plan's limit and offers Pro", async () => {
+    const getPro = vi.fn(async () => undefined);
     const startLink = vi.fn(async () => {
       throw new ConvenoError(RpcErrorCode.Conflict, "limit", "device_limit");
     });
     const m = mount(
       (s) => <ComputersScreen store={s} deps={fakeDeps()} onBack={() => undefined} />,
       notLinked,
-      { startTrial, startLink, refreshAccount: vi.fn(async () => undefined) },
+      { getPro, startLink, refreshAccount: vi.fn(async () => undefined) },
     );
-    expect(m.frame()).not.toContain("Start 14-day trial");
+    expect(m.frame()).not.toContain("Get Pro");
     await m.press("l", () => expect(startLink).toHaveBeenCalled());
     await vi.waitFor(() => expect(m.frame().replace(/\s+/g, " ")).toContain(LINK_TEXT.limit));
-    expect(m.frame()).toContain("Start 14-day trial");
+    expect(m.frame()).toContain("Get Pro");
   });
 
-  it("offers Subscribe, not a second trial, once a Pro plan has ended", async () => {
+  it("offers Subscribe, not Get Pro, once a Pro plan has ended", async () => {
     const startLink = vi.fn(async () => {
       throw new ConvenoError(RpcErrorCode.Conflict, "limit", "device_limit");
     });
@@ -215,7 +215,7 @@ describe("other computers", () => {
     );
     await m.press("l", () => expect(startLink).toHaveBeenCalled());
     await vi.waitFor(() => expect(m.frame()).toContain("Subscribe"));
-    expect(m.frame()).not.toContain("14-day");
+    expect(m.frame()).not.toContain("Get Pro");
   });
 
   it("signs in from the pitch: shows the code, then reads the account again", async () => {
@@ -568,32 +568,32 @@ describe("account", () => {
       66,
       24,
     );
-    await vi.waitFor(() => expect(m.frame()).toContain("to link more."));
+    await vi.waitFor(() => expect(m.frame()).toContain("Pro links"));
     const row = m
       .frame()
       .split("\n")
-      .find((l) => l.includes("to link more."));
+      .find((l) => l.includes("Pro links"));
     expect(row).toMatch(/│ \S/);
   });
 
-  it("offers the trial when signed in without Pro, and reads the account again after", async () => {
-    const startTrial = vi.fn(async () => undefined);
+  it("offers Pro when signed in without it, and reads the account again after", async () => {
+    const getPro = vi.fn(async () => undefined);
     const refreshAccount = vi.fn(async () => undefined);
     const m = mount(
       (s) => <AccountScreen store={s} deps={fakeDeps()} onBack={() => undefined} />,
       { account: { signedIn: true, checked: true, plan: "free" } },
-      { startTrial, refreshAccount },
+      { getPro, refreshAccount },
     );
     expect(m.frame()).toContain("Plan: Free");
-    expect(m.frame()).toContain("[ Start 14-day trial ]");
+    expect(m.frame()).toContain("[ Get Pro ]");
     expect(refreshAccount).toHaveBeenCalled();
-    await m.press("\r", () => expect(startTrial).toHaveBeenCalled());
-    await vi.waitFor(() => expect(m.frame()).toContain("Opened the trial page"));
+    await m.press("\r", () => expect(getPro).toHaveBeenCalled());
+    await vi.waitFor(() => expect(m.frame()).toContain("Opened the billing page"));
     const before = refreshAccount.mock.calls.length;
     await m.press("r", () => expect(refreshAccount.mock.calls.length).toBeGreaterThan(before));
     m.store.set({ account: { signedIn: true, checked: true, plan: "pro", trialDaysLeft: 14 } });
     await vi.waitFor(() => expect(m.frame()).toContain("Plan: Pro, 14 days of trial left"));
-    expect(m.frame()).not.toContain("Start 14-day trial");
+    expect(m.frame()).not.toContain("Get Pro");
     expect(m.frame()).toContain("[ Open account page ]");
   });
 
@@ -605,7 +605,7 @@ describe("account", () => {
       { openAccountPage },
     );
     expect(m.frame()).toContain("Plan: Pro, 3 days of trial left");
-    expect(m.frame()).not.toContain("Start 14-day trial");
+    expect(m.frame()).not.toContain("Get Pro");
     await m.press("\r", () => expect(openAccountPage).toHaveBeenCalled());
   });
 
@@ -634,7 +634,7 @@ describe("account", () => {
     await m.press(ESC, () => expect(onBack).toHaveBeenCalled());
   });
 
-  it("shows a revoked login as signed out with a sign-in button and no trial offer", async () => {
+  it("shows a revoked login as signed out with a sign-in button and no Pro offer", async () => {
     const m = mount((s) => <AccountScreen store={s} deps={fakeDeps()} onBack={() => {}} />, {
       account: { signedIn: false, checked: true, expired: true },
     });
@@ -643,13 +643,13 @@ describe("account", () => {
     expect(m.frame()).not.toContain("You're signed in.");
   });
 
-  it("shows the plan as unknown, with no trial offer, before the server answered", async () => {
+  it("shows the plan as unknown, with no Pro offer, before the server answered", async () => {
     const m = mount((s) => <AccountScreen store={s} deps={fakeDeps()} onBack={() => {}} />, {
       account: { signedIn: true, checked: false },
     });
     expect(m.frame()).toContain("Plan unknown");
     expect(m.frame()).not.toContain("Free");
-    expect(m.frame()).not.toContain("Start 14-day trial");
+    expect(m.frame()).not.toContain("Get Pro");
   });
 
   it("words the plan", () => {

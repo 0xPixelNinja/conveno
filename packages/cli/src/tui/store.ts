@@ -49,8 +49,8 @@ import { answerErrorText } from "./needs.js";
 import { answerRequest, type LinkRun, startLink } from "./pair.js";
 import { applyFix, getExtras, loadCheckup, loadSetup, planFix, setHelpers } from "./setup-data.js";
 
-/** Where the 14-day trial starts: the billing page of the web app (`CONVENO_APP_URL`, else production). */
-export const billingUrl = (env: NodeJS.ProcessEnv): string => `${appUrl(env)}/billing`;
+/** Where Pro is bought: the billing page of the web app (`CONVENO_APP_URL`, else production). */
+export const billingUrl = (env: NodeJS.ProcessEnv): string => `${appUrl(env)}/billing?start=pro`;
 
 const POLL_MS = 15_000;
 const WATCH_MS = 5_000;
@@ -561,7 +561,7 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
       const base = signedInAccountApi(dataPaths(ctx.platform, ctx.dataDir).account, ctx.env);
       openInBrowser(ctx.platform, `${base}/account`);
     },
-    async startTrial() {
+    async getPro() {
       openInBrowser(ctx.platform, billingUrl(ctx.env));
     },
     async checkUpdate() {

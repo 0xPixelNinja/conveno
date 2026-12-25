@@ -357,7 +357,7 @@ One screen, laid out by breakpoint with the kit (see `kit/index.ts`), using the 
   stops and nothing gets linked. A new computer's request opens as a dialog over any screen
   (`LinkPrompt` in Home): Not me in front, keys ignored for 800 ms, esc puts it off. Signed out: a
   short prompt with "Sign in". The free plan links 2 computers: a third one is turned away, and the
-  list offers "Start 14-day trial" (or "Subscribe" after a plan ended) next to the note.
+  list offers "Get Pro" (or "Subscribe" after a plan ended) next to the note.
 - Account: signing out asks first in a yes/no dialog, "Stay signed in" the default.
 - Uninstall: a yes/no dialog ("This removes Conveno from all your AI tools and stops it. Your
   tools keep working as before.", Keep Conveno the default), then Working rows, then exits.

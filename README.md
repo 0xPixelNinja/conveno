@@ -155,7 +155,7 @@ Conveno is at 0.x and changes quickly, so read the [changelog](CHANGELOG.md) bef
 <details>
 <summary><b>Is it free?</b></summary>
 
-Yes. Everything on one computer is free and open source, and you can link 2 computers for free. Pro links up to 64 computers for $9 a month, with a 14-day trial that asks for a card. See [pricing](https://conveno.dev/pricing/).
+Yes. Everything on one computer is free and open source, and you can link 2 computers for free. Pro links up to 64 computers for $9 a month. See [pricing](https://conveno.dev/pricing/).
 
 </details>
 

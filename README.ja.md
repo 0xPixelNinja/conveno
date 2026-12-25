@@ -1,4 +1,4 @@
-<!-- source: README.md sha256:2c18a3292497d6840c84323c45489303006bc862d834b459fd510e7bd4f9714a synced: 2026-12-21 -->
+<!-- source: README.md sha256:2753c44ace845f595653b3f88fd192d1593566f474ae7c751344fd4e3d7193ed synced: 2026-12-25 -->
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-poster-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-poster-narrow-light.svg">
@@ -156,7 +156,7 @@ Conveno は 0.x で、変更が速いため、アップグレードの前に[変
 <details>
 <summary><b>無料ですか。</b></summary>
 
-はい。1 台のコンピューターで使う機能はすべて無料で、オープンソースです。2 台のコンピューターまでなら、無料でリンクできます。Pro は最大 64 台までリンクでき、月額 $9 で、カードの登録が必要な 14 日間のトライアルがあります。[料金](https://conveno.dev/pricing/)をご覧ください。
+はい。1 台のコンピューターで使う機能はすべて無料で、オープンソースです。2 台のコンピューターまでなら、無料でリンクできます。Pro は最大 64 台までリンクでき、月額 $9 です。[料金](https://conveno.dev/pricing/)をご覧ください。
 
 </details>
 

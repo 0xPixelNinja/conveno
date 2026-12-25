@@ -233,7 +233,7 @@ export function fakeStore(
     probeModelMenu: async () => ({ ok: false, message: "No probe in this test." }),
     rememberModelMenu: none,
     openAccountPage: none,
-    startTrial: none,
+    getPro: none,
     checkUpdate: async () => ({ current: "0.2.1" }),
     installUpdate: async () => ({ kind: "done" }),
     refreshAccount: none,

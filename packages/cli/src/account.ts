@@ -220,10 +220,9 @@ export async function runAccount(
     if (s.paymentFailed) rows.push(["Billing", t.paint("warn", "last payment failed")]);
     const width = Math.max(...rows.map(([k]) => k.length)) + 2;
     const lines = rows.map(([k, v]) => `${t.paint("quiet", k.padEnd(width))}${v}`);
-    // The trial takes a card up front, so a trial always has one on file.
+    // An existing trial took a card up front, so it always has one on file.
     if (s.plan === "free") {
-      const offer =
-        s.status === "canceled" ? "Subscribe again" : "Upgrade or start the 14-day trial";
+      const offer = s.status === "canceled" ? "Subscribe again" : "Get Pro";
       lines.push("", `${offer} at ${t.bold(`${server}/account`)}.`);
     } else if (s.status === "trialing" && s.cancelAtPeriodEnd) {
       lines.push("", `Pro stops when the trial ends. Turn it back on at ${server}/account.`);

@@ -268,7 +268,7 @@ describe("conveno account", () => {
     }
   });
 
-  it("says a cancelled trial stops, and does not offer a second trial", async () => {
+  it("says a cancelled trial stops, and offers to subscribe again", async () => {
     const me = {
       user: { id: "u1", name: "Ada" },
       plan: "pro",
@@ -292,7 +292,7 @@ describe("conveno account", () => {
       ];
       expect(await runAccount(ctx, [])).toBe(0);
       expect(ctx.outText()).toContain("Subscribe again at");
-      expect(ctx.outText()).not.toContain("14-day trial");
+      expect(ctx.outText()).not.toContain("Get Pro");
     } finally {
       await ctx.cleanup();
     }
@@ -317,7 +317,7 @@ describe("conveno account", () => {
       await loggedIn(ctx);
       expect(await runAccount(ctx, [])).toBe(0);
       expect(ctx.outText()).toMatch(/Plan\s+Free/);
-      expect(ctx.outText()).toContain("14-day trial");
+      expect(ctx.outText()).toContain("Get Pro at");
     } finally {
       await ctx.cleanup();
     }

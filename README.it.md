@@ -1,4 +1,4 @@
-<!-- source: README.md sha256:2c18a3292497d6840c84323c45489303006bc862d834b459fd510e7bd4f9714a synced: 2026-12-21 -->
+<!-- source: README.md sha256:2753c44ace845f595653b3f88fd192d1593566f474ae7c751344fd4e3d7193ed synced: 2026-12-25 -->
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-poster-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-poster-narrow-light.svg">
@@ -156,7 +156,7 @@ Conveno è alla 0.x e cambia in fretta, quindi leggi il [changelog](CHANGELOG.md
 <details>
 <summary><b>È gratis?</b></summary>
 
-Sì. Tutto ciò che sta su un computer è gratuito e open source, e puoi collegare 2 computer gratis. Pro ne collega fino a 64 per 9 $ al mese, con una prova di 14 giorni che richiede una carta. Vedi i [prezzi](https://conveno.dev/pricing/).
+Sì. Tutto ciò che sta su un computer è gratuito e open source, e puoi collegare 2 computer gratis. Pro ne collega fino a 64 per 9 $ al mese. Vedi i [prezzi](https://conveno.dev/pricing/).
 
 </details>
 
