@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- A helper's request is no longer approved when the helper loses the connection to Conveno while the question is open, with unanswered requests set to "allow". It asks again after reconnecting, within the same time limit, and denies if that limit passes first.
+
 ## 0.2.10-rc.1 (2026-12-25)
 
 ### Fixed

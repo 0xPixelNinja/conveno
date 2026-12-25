@@ -1,3 +1,10 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { connect } from "@conveno/client";
+import { ConvenoError } from "@conveno/core";
+import { startDaemon } from "@conveno/daemon";
+import { RpcErrorCode } from "@conveno/protocol";
 import { describe, expect, it } from "vitest";
 import { AllowListPolicy, type AskPersonDeps, AskPersonPolicy } from "./permission.js";
 
@@ -92,12 +99,12 @@ describe("AskPersonPolicy", () => {
     expect(allowed.reason).toContain("the helper went offline while waiting");
   });
 
-  it("follows the setting when the person cannot be asked", async () => {
+  it("follows the setting when the service refuses to ask", async () => {
     const mk = (unanswered: "deny" | "allow") =>
       new AskPersonPolicy(new AllowListPolicy(() => false), {
         unanswered,
         ask: async () => {
-          throw new Error("no daemon");
+          throw new ConvenoError(RpcErrorCode.LimitExceeded, "too many");
         },
       });
     const denied = await mk("deny").decide(ask("x", "execute"), signal);
@@ -151,5 +158,100 @@ describe("AskPersonPolicy", () => {
     ctl.abort();
     expect((await deciding).outcome).toEqual({ outcome: "cancelled" });
     expect(cleared).toBe(1);
+  });
+});
+
+describe("AskPersonPolicy when the connection is lost", () => {
+  const lost = () => {
+    throw new Error("The connection to the Conveno daemon was lost while sending permission.ask.");
+  };
+  const mk = (
+    replies: (() => Promise<{ answer: Answer }> | { answer: Answer })[],
+    timeoutMs: number,
+  ) => {
+    const asked: number[] = [];
+    const policy = new AskPersonPolicy(new AllowListPolicy(() => false), {
+      unanswered: "allow",
+      timeoutMs,
+      retryMs: 10,
+      ask: async (p) => {
+        asked.push(p.timeoutMs);
+        return (replies.shift() ?? lost)();
+      },
+    });
+    return { policy, asked };
+  };
+
+  it("never approves, and denies once the time limit passes", async () => {
+    const { policy, asked } = mk([], 100);
+    const d = await policy.decide(ask("x", "execute"), signal);
+    expect(d).toMatchObject({ allowed: false, why: "lost contact with Conveno while waiting" });
+    expect(asked.length).toBeGreaterThan(1);
+  });
+
+  it("asks again with the time that is left, and takes the person's answer", async () => {
+    const { policy, asked } = mk([lost, () => ({ answer: "allow_once" })], 60_000);
+    expect((await policy.decide(ask("x", "execute"), signal)).allowed).toBe(true);
+    expect(asked).toHaveLength(2);
+    expect(asked[1]).toBeLessThan(60_000);
+    expect(asked[1]).toBeGreaterThan(0);
+  });
+
+  it("keeps the setting when the service reports no answer after reconnecting", async () => {
+    const { policy } = mk([lost, () => ({ answer: "unanswered" })], 60_000);
+    expect((await policy.decide(ask("x", "execute"), signal)).allowed).toBe(true);
+  });
+
+  it("does not approve on an error that follows the lost connection", async () => {
+    const offline = () => {
+      throw new ConvenoError(RpcErrorCode.NotFound, "offline");
+    };
+    const { policy } = mk([lost, offline, () => ({ answer: "deny" })], 60_000);
+    const d = await policy.decide(ask("x", "execute"), signal);
+    expect(d).toMatchObject({ allowed: false, why: "denied by the user" });
+  });
+
+  it("stops asking when the turn is cancelled", async () => {
+    const ctl = new AbortController();
+    const { policy, asked } = mk([], 0);
+    const deciding = policy.decide(ask("x"), ctl.signal);
+    await new Promise((r) => setTimeout(r, 50));
+    ctl.abort();
+    expect((await deciding).outcome).toEqual({ outcome: "cancelled" });
+    const count = asked.length;
+    await new Promise((r) => setTimeout(r, 50));
+    expect(asked.length).toBe(count);
+  });
+
+  it("does not approve when the real service goes away mid-question", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "conveno-ask-"));
+    const socketPath =
+      process.platform === "win32"
+        ? `\\\\.\\pipe\\${dir.split(/[\\/]/).pop()}`
+        : join(dir, "d.sock");
+    const daemon = await startDaemon({ dataDir: dir, socketPath, sweepIntervalMs: 3_600_000 });
+    const client = await connect({ kind: "cli", autoStart: false, dataDir: dir, socketPath });
+    try {
+      const { session } = await client["session.register"]({
+        cli: "claude",
+        cwd: dir,
+        hostPid: process.pid,
+      });
+      const policy = new AskPersonPolicy(new AllowListPolicy(() => false), {
+        unanswered: "allow",
+        timeoutMs: 1_500,
+        retryMs: 100,
+        // The closed in-process service must not time the question out during the test.
+        ask: (p) => client["permission.ask"]({ sessionId: session.id, ...p, timeoutMs: 600_000 }),
+      });
+      const deciding = policy.decide(ask("x", "execute"), signal);
+      await new Promise((r) => setTimeout(r, 200));
+      await daemon.close();
+      expect((await deciding).allowed).toBe(false);
+    } finally {
+      await client.close().catch(() => undefined);
+      await daemon.close().catch(() => undefined);
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

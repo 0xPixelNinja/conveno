@@ -1,3 +1,4 @@
+import { ConvenoError } from "@conveno/core";
 import { clipUnits } from "@conveno/protocol";
 
 // Answers to `session/request_permission` (reference/src/acp/docs/protocol/v1/tool-calls.mdx,
@@ -202,6 +203,9 @@ export const ASK_TIMEOUT_MS = 1_800_000;
 const waitText = (ms: number): string =>
   ms >= 60_000 && ms % 60_000 === 0 ? `${ms / 60_000} min` : `${Math.round(ms / 1000)} s`;
 
+type Reply =
+  Awaited<ReturnType<AskPersonDeps["ask"]>> | { answer: "unreachable" } | { answer: "lost" };
+
 export interface AskPersonDeps {
   /** Ask the person (the daemon's `permission.ask`). Resolves when they answer or the time is up. */
   ask(p: {
@@ -215,6 +219,8 @@ export interface AskPersonDeps {
   /** What happens when nobody answers. */
   unanswered: "deny" | "allow";
   timeoutMs?: number;
+  /** The pause before asking again after a lost connection. */
+  retryMs?: number;
   /** Show or clear "waiting for permission" while the person is asked. */
   waiting?(title: string | null): void | Promise<void>;
   /** The turn was cancelled while the person was asked: take the request off their screen. */
@@ -225,7 +231,7 @@ export interface AskPersonDeps {
 /**
  * What the inner policy denies goes to the person through the daemon, which shows it on Conveno's
  * screen. The answer decides; with
- * no answer in time, `unanswered` does. "Always" is remembered for this policy's lifetime, per kind and exact
+ * no answer in time, `unanswered` does. A lost connection never allows. "Always" is remembered for this policy's lifetime, per kind and exact
  * title. The agent only ever gets allow-once or reject-once (see `answer`).
  */
 export class AskPersonPolicy implements PermissionPolicy {
@@ -247,20 +253,18 @@ export class AskPersonPolicy implements PermissionPolicy {
     const { deps } = this;
     const timeoutMs = deps.timeoutMs ?? ASK_TIMEOUT_MS;
     await deps.waiting?.(ask.title ?? what);
-    let reply: Awaited<ReturnType<AskPersonDeps["ask"]>> | { answer: "unreachable" } | null;
+    let reply: Reply | null;
     try {
       reply = await Promise.race([
-        deps
-          .ask({
+        this.askPerson(
+          {
             ...(ask.title !== undefined ? { title: clipUnits(ask.title, 500) } : {}),
             ...(ask.kind !== undefined ? { kind: clipUnits(ask.kind, 100) } : {}),
             timeoutMs,
             unanswered: deps.unanswered,
-          })
-          .catch((e: unknown) => {
-            deps.log?.(`could not ask the person: ${e instanceof Error ? e.message : String(e)}`);
-            return { answer: "unreachable" as const };
-          }),
+          },
+          signal,
+        ),
         new Promise<null>((r) => {
           if (signal.aborted) r(null);
           else signal.addEventListener("abort", () => r(null), { once: true });
@@ -281,6 +285,8 @@ export class AskPersonPolicy implements PermissionPolicy {
         return this.allow(ask, what, `allowed ${what}: the user said always`);
       case "deny":
         return this.deny(ask, what, "denied by the user");
+      case "lost":
+        return this.deny(ask, what, "lost contact with Conveno while waiting");
       case "unanswered":
       case "worker_offline":
       case "unreachable": {
@@ -293,6 +299,35 @@ export class AskPersonPolicy implements PermissionPolicy {
         return deps.unanswered === "allow"
           ? this.allow(ask, what, `allowed ${what}: ${why}`)
           : this.deny(ask, what, why);
+      }
+    }
+  }
+
+  /** Asks until the service answers. After a lost connection, asks again for the time left. */
+  private async askPerson(
+    p: Parameters<AskPersonDeps["ask"]>[0],
+    signal: AbortSignal,
+  ): Promise<Reply> {
+    const { deps } = this;
+    const deadline = p.timeoutMs > 0 ? Date.now() + p.timeoutMs : Number.POSITIVE_INFINITY;
+    let lost = false;
+    let left = p.timeoutMs;
+    for (;;) {
+      try {
+        return await deps.ask({ ...p, timeoutMs: left });
+      } catch (e) {
+        deps.log?.(`could not ask the person: ${e instanceof Error ? e.message : String(e)}`);
+        // An error the service sent back, not a lost connection.
+        if (!lost && e instanceof ConvenoError) return { answer: "unreachable" };
+        lost = true;
+      }
+      await new Promise((r) =>
+        setTimeout(r, Math.max(0, Math.min(deps.retryMs ?? 1_000, deadline - Date.now()))),
+      );
+      if (signal.aborted) return { answer: "lost" };
+      if (p.timeoutMs > 0) {
+        left = deadline - Date.now();
+        if (left <= 0) return { answer: "lost" };
       }
     }
   }
