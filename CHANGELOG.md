@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.9 (2026-12-25)
+
+### Changed
+
+- Pro no longer has a free trial. The app's "Start 14-day trial" button is now "Get Pro", and it opens the billing page, which goes straight to Checkout after you sign in. A subscription that is already in a trial still shows its days left.
+- The README's pricing answer says the same in every language.
+
 ## 0.2.8 (2026-12-21)
 
 The stable release of the 0.2.8 test builds (rc.1 to rc.11, below). In short:
