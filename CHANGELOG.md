@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- OpenCode: a session you use only through OpenCode's web page is now listed and can be messaged. Before, it showed up only after it had called a Conveno tool, and could drop off the list seconds later.
+
 ## 0.2.9 (2026-12-25)
 
 ### Changed

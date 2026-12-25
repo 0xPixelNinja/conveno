@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
+import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import {
   type Adapter,
@@ -8,16 +9,19 @@ import {
   type ConvenoClient,
   type DeliveryCapabilities,
   type Detection,
+  dataDir,
   endTurnContinuation,
   type HookContext,
   type HookOutput,
   hostAlive,
+  openCodeWindowOpen,
   ownSession,
   parseCliVersion,
   startTurnContext,
   type TurnEndNote,
   type TurnReport,
   waitForWork,
+  webUse,
 } from "@conveno/core";
 import {
   applyEdits,
@@ -439,6 +443,25 @@ const LISTEN_REGISTER_POLL_MS = 3_000;
 /** First wait before a listener that lost the daemon tries again; doubles up to a minute. */
 const LISTEN_RECONNECT_MS = 5_000;
 
+const webNotes = () => webUse(dataDir(process.platform, process.env, homedir()));
+
+/**
+ * The person sent a prompt. With no terminal window in the folder it came from OpenCode's web page
+ * or another client: the note keeps the folder's session listed (see `webUse`).
+ */
+async function noteWebUse(hostPid: unknown, directory: unknown): Promise<void> {
+  if (typeof hostPid !== "number" || typeof directory !== "string" || directory === "") return;
+  const open = await openCodeWindowOpen(directory).catch(() => undefined);
+  if (open === false) await webNotes().mark(hostPid, directory);
+}
+
+/** The first prompt after a restart can come before the folder's MCP server started the daemon. */
+async function hookWithoutDaemon(event: string, input: unknown): Promise<void> {
+  if (event !== "Start" || typeof input !== "object" || input === null) return;
+  const { hostPid, directory } = input as { hostPid?: unknown; directory?: unknown };
+  await noteWebUse(hostPid, directory);
+}
+
 /**
  * Run by the plugin, never by OpenCode itself. Each prints the prompt to send as plain text, which
  * the plugin sends to the session with `ctx.session.prompt`. The terminal plugin (`tui.js`) runs
@@ -523,6 +546,7 @@ async function hook(event: string, input: unknown, ctx: HookContext): Promise<Ho
     return EMPTY;
   }
   if (event === "Start") {
+    await noteWebUse(ctx.hostPid, ctx.cwd);
     // The turn the person started also gets what waits for a next turn (held notices), which OpenCode has no prompt hook to add: the plugin sends it as a
     // steered prompt.
     const started: string[] = [];
@@ -549,6 +573,9 @@ async function hook(event: string, input: unknown, ctx: HookContext): Promise<Ho
   if (ctx.client) ctx = { ...ctx, client: recordIds(ctx.client, ids) };
   let text: string | null = null;
   const report = turnReport(input);
+  if ((event === "Idle" || event === "Stopped") && ctx.hostPid !== undefined && ctx.cwd) {
+    await webNotes().touch(ctx.hostPid, ctx.cwd);
+  }
   if (event === "Idle") text = await endTurnContinuation(ctx, report ? { report } : {});
   else if (event === "Stopped") {
     await endTurnContinuation(ctx, { allowContinue: false, ...(report ? { report } : {}) });
@@ -803,6 +830,7 @@ export const opencodeAdapter: Adapter = {
   doctorNotes,
   uninstallPlan,
   hook,
+  hookWithoutDaemon,
   turnEnd,
   listenEvents: ["Listen", "Rearm", "Ask"],
   delivery,

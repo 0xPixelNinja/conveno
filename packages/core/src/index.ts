@@ -39,4 +39,5 @@ export * from "./turn-spool.js";
 export * from "./usage.js";
 export * from "./wake-host.js";
 export * from "./waker.js";
+export * from "./web-use.js";
 export * from "./win-spawn.js";
