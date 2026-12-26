@@ -37,7 +37,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@agentclientprotocol/sdk": "2.15.0",
+    "@agentclientprotocol/sdk": "2.16.0",
     "@conveno/client": "workspace:*",
     "@conveno/core": "workspace:*",
     "@conveno/protocol": "workspace:*",
