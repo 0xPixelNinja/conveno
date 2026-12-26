@@ -1,4 +1,4 @@
-<!-- source: README.md sha256:fd2e8b31aa4831a20050b226ad5fc20c9d8585efd15ec446665b106c85349e24 synced: 2026-12-26 -->
+<!-- source: README.md sha256:e8d0b07835860a164785ef82a62dc3362a099f027ac7787e67a597dcbb44998f synced: 2026-12-26 -->
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-poster-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-poster-narrow-light.svg">
@@ -188,7 +188,7 @@ Non. Conveno compte les tours qu'une session effectue sans personne entre les de
 <details>
 <summary><b>Est-ce que cela consomme plus de tokens ?</b></summary>
 
-Un peu. Dans la version 0.2.10-rc.2, les descriptions des outils et les instructions de Conveno ajoutent environ 2 400 tokens à une session Claude Code ou Codex, et le texte autour d'un message environ 75. C'est une estimation : les caractères envoyés par Conveno, divisés par quatre. Une session qui attend un message ne consomme rien. Quand un message arrive, elle le lit et travaille comme pour n'importe quel autre tour, avec votre plan. La limite de boucle ci-dessus empêche les sessions qui ne cessent de s'écrire de continuer indéfiniment.
+Un peu. Dans la version 0.2.10, les descriptions des outils et les instructions de Conveno ajoutent environ 2 400 tokens à une session Claude Code ou Codex, et le texte autour d'un message environ 75. C'est une estimation : les caractères envoyés par Conveno, divisés par quatre. Une session qui attend un message ne consomme rien. Quand un message arrive, elle le lit et travaille comme pour n'importe quel autre tour, avec votre plan. La limite de boucle ci-dessus empêche les sessions qui ne cessent de s'écrire de continuer indéfiniment.
 
 </details>
 

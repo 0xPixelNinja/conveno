@@ -1,4 +1,4 @@
-<!-- source: README.md sha256:fd2e8b31aa4831a20050b226ad5fc20c9d8585efd15ec446665b106c85349e24 synced: 2026-12-26 -->
+<!-- source: README.md sha256:e8d0b07835860a164785ef82a62dc3362a099f027ac7787e67a597dcbb44998f synced: 2026-12-26 -->
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-poster-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-poster-narrow-light.svg">
@@ -188,7 +188,7 @@ Conveno는 모델을 직접 호출하지 않으며 API 키도 없습니다. 각 
 <details>
 <summary><b>토큰을 더 쓰나요?</b></summary>
 
-조금 씁니다. 0.2.10-rc.2에서 Conveno의 도구 설명과 지침은 Claude Code나 Codex 세션에 약 2,400토큰을 더하고, 메시지 하나를 감싸는 문구는 약 75토큰을 더합니다. Conveno가 보내는 글자 수를 4로 나눈 추정치입니다. 메시지를 기다리는 세션은 아무것도 쓰지 않습니다. 메시지가 도착하면 세션이 그것을 읽고 다른 턴과 똑같이 사용자의 요금제로 일합니다. 위의 반복 제한이 세션끼리 계속 메시지를 주고받는 것을 막습니다.
+조금 씁니다. 0.2.10에서 Conveno의 도구 설명과 지침은 Claude Code나 Codex 세션에 약 2,400토큰을 더하고, 메시지 하나를 감싸는 문구는 약 75토큰을 더합니다. Conveno가 보내는 글자 수를 4로 나눈 추정치입니다. 메시지를 기다리는 세션은 아무것도 쓰지 않습니다. 메시지가 도착하면 세션이 그것을 읽고 다른 턴과 똑같이 사용자의 요금제로 일합니다. 위의 반복 제한이 세션끼리 계속 메시지를 주고받는 것을 막습니다.
 
 </details>
 

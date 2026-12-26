@@ -1,4 +1,4 @@
-<!-- source: README.md sha256:fd2e8b31aa4831a20050b226ad5fc20c9d8585efd15ec446665b106c85349e24 synced: 2026-12-26 -->
+<!-- source: README.md sha256:e8d0b07835860a164785ef82a62dc3362a099f027ac7787e67a597dcbb44998f synced: 2026-12-26 -->
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-poster-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-poster-narrow-light.svg">
@@ -188,7 +188,7 @@ Conveno 自身はモデルを呼び出さず、API キーも持ちません。�
 <details>
 <summary><b>トークンを余計に使いますか。</b></summary>
 
-少し使います。0.2.10-rc.2 では、Conveno のツールの説明と指示が Claude Code または Codex のセッションに約 2,400 トークンを加え、1 件のメッセージを囲む文が約 75 トークンを加えます。これは、Conveno が送る文字数を 4 で割った推定値です。メッセージを待っているセッションは何も使いません。メッセージが届くと、セッションはそれを読み、ほかのターンと同じように、あなたのプランで作業します。上のループ制限があるので、セッション同士がメッセージを送り合い続けることはありません。
+少し使います。0.2.10 では、Conveno のツールの説明と指示が Claude Code または Codex のセッションに約 2,400 トークンを加え、1 件のメッセージを囲む文が約 75 トークンを加えます。これは、Conveno が送る文字数を 4 で割った推定値です。メッセージを待っているセッションは何も使いません。メッセージが届くと、セッションはそれを読み、ほかのターンと同じように、あなたのプランで作業します。上のループ制限があるので、セッション同士がメッセージを送り合い続けることはありません。
 
 </details>
 

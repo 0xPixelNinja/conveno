@@ -1,4 +1,4 @@
-<!-- source: README.md sha256:fd2e8b31aa4831a20050b226ad5fc20c9d8585efd15ec446665b106c85349e24 synced: 2026-12-26 -->
+<!-- source: README.md sha256:e8d0b07835860a164785ef82a62dc3362a099f027ac7787e67a597dcbb44998f synced: 2026-12-26 -->
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-poster-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-poster-narrow-light.svg">
@@ -188,7 +188,7 @@ No. Conveno cuenta los turnos que una sesión da sin ninguna persona de por medi
 <details>
 <summary><b>¿Gasta más tokens?</b></summary>
 
-Un poco. En 0.2.10-rc.2, las descripciones de las herramientas y las instrucciones de Conveno añaden unos 2400 tokens a una sesión de Claude Code o Codex, y el texto que rodea un mensaje añade unos 75. Es una estimación: los caracteres que envía Conveno, divididos entre cuatro. Una sesión que espera un mensaje no gasta nada. Cuando llega uno, lo lee y trabaja como en cualquier otro turno, con tu plan. El límite de bucle de arriba evita que unas sesiones que no paran de escribirse sigan sin parar.
+Un poco. En 0.2.10, las descripciones de las herramientas y las instrucciones de Conveno añaden unos 2400 tokens a una sesión de Claude Code o Codex, y el texto que rodea un mensaje añade unos 75. Es una estimación: los caracteres que envía Conveno, divididos entre cuatro. Una sesión que espera un mensaje no gasta nada. Cuando llega uno, lo lee y trabaja como en cualquier otro turno, con tu plan. El límite de bucle de arriba evita que unas sesiones que no paran de escribirse sigan sin parar.
 
 </details>
 

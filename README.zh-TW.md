@@ -1,4 +1,4 @@
-<!-- source: README.md sha256:fd2e8b31aa4831a20050b226ad5fc20c9d8585efd15ec446665b106c85349e24 synced: 2026-12-26 -->
+<!-- source: README.md sha256:e8d0b07835860a164785ef82a62dc3362a099f027ac7787e67a597dcbb44998f synced: 2026-12-26 -->
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-poster-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-poster-narrow-light.svg">
@@ -188,7 +188,7 @@ Conveno 本身不呼叫模型，也沒有 API 金鑰。每個工作階段都在�
 <details>
 <summary><b>這會用掉更多 token 嗎？</b></summary>
 
-會多一點。在 0.2.10-rc.2 中，Conveno 的工具描述和說明會給一個 Claude Code 或 Codex 工作階段增加約 2,400 個 token，每則訊息外圍的文字約 75 個。這是估算值：Conveno 傳送的字元數除以四。等待訊息的工作階段不會用掉任何東西。訊息送達時，它會讀取並像任何其他回合一樣工作，使用您的方案。上面提到的迴圈上限會阻止不斷互相傳訊息的工作階段無止盡地運作下去。
+會多一點。在 0.2.10 中，Conveno 的工具描述和說明會給一個 Claude Code 或 Codex 工作階段增加約 2,400 個 token，每則訊息外圍的文字約 75 個。這是估算值：Conveno 傳送的字元數除以四。等待訊息的工作階段不會用掉任何東西。訊息送達時，它會讀取並像任何其他回合一樣工作，使用您的方案。上面提到的迴圈上限會阻止不斷互相傳訊息的工作階段無止盡地運作下去。
 
 </details>
 
