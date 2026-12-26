@@ -1,4 +1,4 @@
-<!-- source: README.md sha256:fd2e8b31aa4831a20050b226ad5fc20c9d8585efd15ec446665b106c85349e24 synced: 2026-12-26 -->
+<!-- source: README.md sha256:e8d0b07835860a164785ef82a62dc3362a099f027ac7787e67a597dcbb44998f synced: 2026-12-26 -->
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-poster-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-poster-narrow-light.svg">
@@ -188,7 +188,7 @@ Nein. Conveno zählt die Turns, die eine Sitzung ohne eine Person dazwischen aus
 <details>
 <summary><b>Verbraucht das mehr Tokens?</b></summary>
 
-Ein wenig. In 0.2.10-rc.2 fügen die Tool-Beschreibungen und Anweisungen von Conveno einer Sitzung von Claude Code oder Codex etwa 2.400 Tokens hinzu, und der Text um eine Nachricht herum etwa 75. Das ist eine Schätzung: die Zeichen, die Conveno sendet, geteilt durch vier. Eine Sitzung, die auf eine Nachricht wartet, verbraucht nichts. Kommt eine Nachricht an, liest die Sitzung sie und arbeitet wie in jedem anderen Turn, mit Ihrem Plan. Das Schleifenlimit oben verhindert, dass Sitzungen, die einander ständig schreiben, endlos weiterlaufen.
+Ein wenig. In 0.2.10 fügen die Tool-Beschreibungen und Anweisungen von Conveno einer Sitzung von Claude Code oder Codex etwa 2.400 Tokens hinzu, und der Text um eine Nachricht herum etwa 75. Das ist eine Schätzung: die Zeichen, die Conveno sendet, geteilt durch vier. Eine Sitzung, die auf eine Nachricht wartet, verbraucht nichts. Kommt eine Nachricht an, liest die Sitzung sie und arbeitet wie in jedem anderen Turn, mit Ihrem Plan. Das Schleifenlimit oben verhindert, dass Sitzungen, die einander ständig schreiben, endlos weiterlaufen.
 
 </details>
 

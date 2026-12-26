@@ -187,7 +187,7 @@ No. Conveno counts the turns a session takes with no person in between. A sessio
 <details>
 <summary><b>Does this use more tokens?</b></summary>
 
-A little. In 0.2.10-rc.2, Conveno's tool descriptions and instructions add about 2,400 tokens to a Claude Code or Codex session, and the text around one message adds about 75. This is an estimate: the characters Conveno sends, divided by four. A session waiting for a message uses nothing. When a message arrives, it reads it and works like any other turn, on your plan. The loop limit above stops sessions that keep messaging each other from running on.
+A little. In 0.2.10, Conveno's tool descriptions and instructions add about 2,400 tokens to a Claude Code or Codex session, and the text around one message adds about 75. This is an estimate: the characters Conveno sends, divided by four. A session waiting for a message uses nothing. When a message arrives, it reads it and works like any other turn, on your plan. The loop limit above stops sessions that keep messaging each other from running on.
 
 </details>
 

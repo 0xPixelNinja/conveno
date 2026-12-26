@@ -1,4 +1,4 @@
-<!-- source: README.md sha256:fd2e8b31aa4831a20050b226ad5fc20c9d8585efd15ec446665b106c85349e24 synced: 2026-12-26 -->
+<!-- source: README.md sha256:e8d0b07835860a164785ef82a62dc3362a099f027ac7787e67a597dcbb44998f synced: 2026-12-26 -->
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-poster-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-poster-narrow-light.svg">
@@ -188,7 +188,7 @@ Tidak. Conveno menghitung giliran yang dijalankan sebuah sesi tanpa campur tanga
 <details>
 <summary><b>Apakah ini memakai lebih banyak token?</b></summary>
 
-Sedikit. Di 0.2.10-rc.2, deskripsi tool dan instruksi Conveno menambah sekitar 2.400 token ke sesi Claude Code atau Codex, dan teks di sekitar satu pesan menambah sekitar 75. Ini perkiraan: jumlah karakter yang dikirim Conveno dibagi empat. Sesi yang menunggu pesan tidak memakai apa pun. Saat pesan tiba, sesi membacanya dan bekerja seperti giliran lainnya, dengan paket Anda. Batas perulangan di atas menghentikan sesi yang terus saling berkirim pesan agar tidak berjalan tanpa henti.
+Sedikit. Di 0.2.10, deskripsi tool dan instruksi Conveno menambah sekitar 2.400 token ke sesi Claude Code atau Codex, dan teks di sekitar satu pesan menambah sekitar 75. Ini perkiraan: jumlah karakter yang dikirim Conveno dibagi empat. Sesi yang menunggu pesan tidak memakai apa pun. Saat pesan tiba, sesi membacanya dan bekerja seperti giliran lainnya, dengan paket Anda. Batas perulangan di atas menghentikan sesi yang terus saling berkirim pesan agar tidak berjalan tanpa henti.
 
 </details>
 

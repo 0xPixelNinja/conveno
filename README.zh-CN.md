@@ -1,4 +1,4 @@
-<!-- source: README.md sha256:fd2e8b31aa4831a20050b226ad5fc20c9d8585efd15ec446665b106c85349e24 synced: 2026-12-26 -->
+<!-- source: README.md sha256:e8d0b07835860a164785ef82a62dc3362a099f027ac7787e67a597dcbb44998f synced: 2026-12-26 -->
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-poster-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-poster-narrow-light.svg">
@@ -188,7 +188,7 @@ Conveno 自己不调用任何模型，也没有 API 密钥。每个会话都在�
 <details>
 <summary><b>这会消耗更多 token 吗？</b></summary>
 
-会多一点。在 0.2.10-rc.2 中，Conveno 的工具描述和说明会给一个 Claude Code 或 Codex 会话增加约 2,400 个 token，每条消息外围的文字约 75 个。这是估算值：Conveno 发送的字符数除以四。等待消息的会话不消耗任何东西。消息到达后，它会读取消息并像其他任何一轮一样工作，计入你的套餐。上面说的循环上限会防止会话之间一直互相发消息下去。
+会多一点。在 0.2.10 中，Conveno 的工具描述和说明会给一个 Claude Code 或 Codex 会话增加约 2,400 个 token，每条消息外围的文字约 75 个。这是估算值：Conveno 发送的字符数除以四。等待消息的会话不消耗任何东西。消息到达后，它会读取消息并像其他任何一轮一样工作，计入你的套餐。上面说的循环上限会防止会话之间一直互相发消息下去。
 
 </details>
 
