@@ -49,6 +49,14 @@ export function dataPaths(platform: string, dir: string) {
      * brings Conveno back.
      */
     stopped: p.join(dir, "stopped"),
+    /**
+     * There while an update replaces Conveno's files, with the updater's pid and start time:
+     * nothing but the updater starts the daemon. Read it only through `isUpdating` (updating.ts),
+     * which drops it once the updater has died. An MCP server from 0.2.10-rc.1 or older does not
+     * know it and may start its own version during the install; the updater then stops that one
+     * and starts the new one.
+     */
+    updating: p.join(dir, "updating"),
     backups: p.join(dir, "backups"),
     /** The CLI writes its error logs here, and the daemon writes `daemon.log`. */
     logs: p.join(dir, "logs"),

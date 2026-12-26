@@ -1,7 +1,7 @@
 // The AI tools the user chose. Saved in the settings by the setup, and nowhere else.
 import { existsSync } from "node:fs";
 import { isAbsolute } from "node:path";
-import { dataPaths, readSettings, writeSettings } from "@conveno/core";
+import { dataPaths, isUpdating, readSettings, writeSettings } from "@conveno/core";
 import type { CliKind } from "@conveno/protocol";
 import { adapterEnv, type Ctx } from "./ctx.js";
 
@@ -19,6 +19,12 @@ export function settingsFile(ctx: Ctx): string | undefined {
 export function isUninstalled(ctx: Ctx): boolean {
   const path = dataPaths(ctx.platform, ctx.dataDir).uninstalled;
   return isAbsolute(path) && existsSync(path);
+}
+
+/** Is an update replacing Conveno's files right now? */
+export function updateRunning(ctx: Ctx): boolean {
+  const path = dataPaths(ctx.platform, ctx.dataDir).updating;
+  return isAbsolute(path) && isUpdating(path);
 }
 
 /** What doctor and status say while Conveno is held stopped. */

@@ -177,9 +177,9 @@ export interface AppState {
 
 /** What `installUpdate` came to. */
 export type UpdateOutcome =
-  /** `note`: the install worked, and this went wrong after it. */
-  | { kind: "done"; note?: string }
-  | { kind: "failed"; reason: string; command: string }
+  | { kind: "done" }
+  /** `still`: the version that is installed. `command` is empty when there is nothing to run. */
+  | { kind: "failed"; reason: string; command: string; still?: string }
   /** Conveno cannot tell how it was installed: the person runs `command`. */
   | { kind: "manual"; command: string };
 

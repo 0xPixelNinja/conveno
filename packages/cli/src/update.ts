@@ -1,10 +1,21 @@
 // "Is there a newer Conveno, and how do I install it": the once-a-day check of npm, the install
 // method, and the update command. No UI here. The check is one plain GET of the public package
 // page, with no headers that identify anyone, and it never throws.
-import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { basename, dirname, join } from "node:path";
 import { type Env, readSettings } from "@conveno/core";
-import { type InstallDeps, type InstallStep, runSteps } from "./installers.js";
+import { capture, type InstallDeps, type InstallStep, runSteps } from "./installers.js";
 import { PACKAGE_NAME, VERSION } from "./version.js";
 
 export const registryUrl = (tag: "latest" | "next"): string =>
@@ -75,17 +86,27 @@ export function updateCheckOff(d: Pick<CheckDeps, "env" | "settingsFile">): bool
   return d.settingsFile !== undefined && readSettings(d.settingsFile).updateCheck === false;
 }
 
+type Channel = "latest" | "next";
+
 interface Cache {
   checkedAt: number;
   latest: string;
+  /** What was asked. An answer for other channels is no answer: it may be a test build. */
+  channels: Channel[];
 }
 
-function readCache(file: string | undefined): Cache | undefined {
+function readCache(file: string | undefined, channels: Channel[]): Cache | undefined {
   if (!file) return undefined;
   try {
     const v = JSON.parse(readFileSync(file, "utf8")) as Partial<Cache>;
-    if (typeof v.checkedAt === "number" && typeof v.latest === "string" && parse(v.latest)) {
-      return { checkedAt: v.checkedAt, latest: v.latest };
+    if (
+      typeof v.checkedAt === "number" &&
+      typeof v.latest === "string" &&
+      parse(v.latest) &&
+      Array.isArray(v.channels) &&
+      v.channels.join() === channels.join()
+    ) {
+      return { checkedAt: v.checkedAt, latest: v.latest, channels };
     }
   } catch {
     // No cache yet, or one we cannot read.
@@ -105,9 +126,14 @@ export async function latestVersion(
   try {
     if (!opts.force && updateCheckOff(d)) return undefined;
     const file = d.settingsFile ? join(dirname(d.settingsFile), CACHE_FILE) : undefined;
-    const cached = readCache(file);
+    // A test build (a version with a dash) also follows the test channel, so it is offered the
+    // next test build or the release, whichever is newer.
+    const channels: Channel[] = (d.current ?? VERSION).includes("-")
+      ? ["latest", "next"]
+      : ["latest"];
+    const cached = readCache(file, channels);
     if (!opts.force && cached && d.now() - cached.checkedAt < CHECK_EVERY_MS) return cached.latest;
-    const ask = async (tag: "latest" | "next"): Promise<string | undefined> => {
+    const ask = async (tag: Channel): Promise<string | undefined> => {
       const res = await (d.fetch ?? fetch)(registryUrl(tag), {
         headers: { accept: "application/json" },
         signal: AbortSignal.timeout(CHECK_TIMEOUT_MS),
@@ -116,12 +142,8 @@ export async function latestVersion(
       const body = (await res.json()) as { version?: unknown };
       return typeof body.version === "string" && parse(body.version) ? body.version : undefined;
     };
-    // A test build (a version with a dash) also follows the test channel, so it is offered the
-    // next test build or the release, whichever is newer.
-    const found = [
-      await ask("latest"),
-      ...((d.current ?? VERSION).includes("-") ? [await ask("next")] : []),
-    ];
+    const found: (string | undefined)[] = [];
+    for (const c of channels) found.push(await ask(c));
     const latest = found
       .filter((v): v is string => v !== undefined)
       .reduce<string | undefined>((a, v) => (a === undefined || isNewer(v, a) ? v : a), undefined);
@@ -129,7 +151,8 @@ export async function latestVersion(
     if (file) {
       try {
         mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
-        writeFileSync(file, `${JSON.stringify({ checkedAt: d.now(), latest })}\n`, { mode: 0o600 });
+        const cache: Cache = { checkedAt: d.now(), latest, channels };
+        writeFileSync(file, `${JSON.stringify(cache)}\n`, { mode: 0o600 });
       } catch {
         // A cache that cannot be written only means another request tomorrow.
       }
@@ -202,18 +225,110 @@ function installedVersion(dir: string): string | undefined {
   }
 }
 
+/**
+ * Where the global copy is now. pnpm keeps every version in a folder of its own, so it is asked;
+ * for the others it stays where this one is.
+ */
+async function globalCopy(installer: Installer, dir: string, deps: InstallDeps): Promise<string> {
+  if (installer !== "pnpm") return dir;
+  const out = await capture(
+    pnpmCommand(deps.platform),
+    ["list", "-g", "--json", "--depth", "0"],
+    deps,
+  );
+  try {
+    // Warnings can come before or after the JSON.
+    const text = /^\[\s*$[\s\S]*?^\]\s*$/m.exec(out ?? "")?.[0] ?? "[]";
+    for (const project of JSON.parse(text) as { dependencies?: Record<string, unknown> }[]) {
+      const found = project.dependencies?.[PACKAGE_NAME] as { path?: unknown } | undefined;
+      if (typeof found?.path === "string") return found.path;
+    }
+  } catch {
+    // Not the answer we know: look where this copy is.
+  }
+  return dir;
+}
+
+const pnpmCommand = (platform: string): string => (platform === "win32" ? "pnpm.cmd" : "pnpm");
+
+/** The folders the install changes. */
+async function globalFolders(
+  installer: Installer,
+  dir: string,
+  deps: InstallDeps,
+): Promise<string[]> {
+  if (installer !== "pnpm") return [dirname(dirname(dir)), dirname(dir), dir];
+  const root = (await capture(pnpmCommand(deps.platform), ["root", "-g"], deps))
+    ?.split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .at(-1);
+  return root ? [root] : [];
+}
+
+/** Can this user add files to `dir`? A folder that is not there yet is the install's to make. */
+export function canWrite(dir: string): boolean {
+  try {
+    // Made and removed at once: the permission bits do not say this on Windows.
+    rmdirSync(mkdtempSync(join(dir, ".conveno-")));
+    return true;
+  } catch (e) {
+    return !["EACCES", "EPERM", "EROFS"].includes((e as NodeJS.ErrnoException).code ?? "");
+  }
+}
+
+/**
+ * npm moves the old copy and its commands aside (`.cli-<hash>`, `.conveno-<hash>`) while it
+ * downloads. Cut off then, it leaves them there: put `version` back, with no network needed.
+ */
+function putBackMovedAside(dir: string, version: string): void {
+  try {
+    const scope = dirname(dir);
+    const aside = readdirSync(scope)
+      .filter((n) => n.startsWith(`.${basename(dir)}-`))
+      .map((n) => join(scope, n))
+      .find((d) => installedVersion(d) === version);
+    if (!aside) return;
+    rmSync(dir, { recursive: true, force: true });
+    renameSync(aside, dir);
+    const above = dirname(dirname(scope));
+    const bin = basename(above) === "lib" ? join(dirname(above), "bin") : above;
+    for (const name of readdirSync(bin)) {
+      const command = /^\.(conveno(?:\.cmd|\.ps1)?)-[^.]+$/.exec(name)?.[1];
+      if (!command) continue;
+      rmSync(join(bin, command), { force: true });
+      renameSync(join(bin, name), join(bin, command));
+    }
+  } catch {
+    // The install of `version` that comes next says what is wrong.
+  }
+}
+
 export type UpdateOutcome =
-  | { kind: "done"; note?: string }
-  | { kind: "failed"; reason: string; command: string }
+  | { kind: "done" }
+  | {
+      kind: "failed";
+      reason: string;
+      /** What to run by hand. Empty when there is nothing to run. */
+      command: string;
+      /** The version that is installed and left in place. Unset when it could not be put back. */
+      still?: string;
+    }
   | { kind: "manual"; command: string };
 
 export interface UpdateRun {
   /** The real path of this Conveno's script. */
   scriptPath: string | undefined;
   version: string;
+  /** The version to go back to when the files on disk do not say. */
+  current: string;
   install: InstallDeps;
   /** How the person tries again, shown when files are in use: "press u" or "run conveno update". */
   retry: string;
+  /** The person had stopped Conveno before the update: a failed one leaves it stopped. */
+  wasStopped: boolean;
+  /** Stops the install. What is on disk is started all the same. */
+  signal?: AbortSignal;
   onLine(line: string): void;
   /**
    * Stop Conveno's background service, as `conveno daemon stop` does, and keep it stopped until
@@ -223,50 +338,117 @@ export interface UpdateRun {
   stopService(): Promise<void>;
   /** Start the background service from this daemon script, and say which version it reports. */
   startService(daemonEntry: string): Promise<string | undefined>;
+  /** Default: `canWrite`. For tests. */
+  canWrite?(dir: string): boolean;
 }
 
 /** Windows would not let the install remove a file another process has open. */
 const FILES_IN_USE = /\bE(?:PERM|BUSY)\b/;
 
+const START = "conveno daemon start";
+
 /**
- * Install the announced Conveno with the package manager that installed this one, check the
- * installed files are that version, and start the background service from them.
+ * Install the announced Conveno with the package manager that installed this one, and check that
+ * its background service runs. Anything less ends as a failure, with the service started again from
+ * the copy on disk, or from the version before when the new one does not run.
  */
 export async function runUpdate(r: UpdateRun): Promise<UpdateOutcome> {
   const installer = detectInstaller(r.scriptPath);
   const dir = r.scriptPath === undefined ? undefined : packageDir(r.scriptPath);
   if (!installer || !dir) return { kind: "manual", command: manualCommand(r.version) };
-  const step = updateStep(installer, r.install.platform, r.version);
-  // Best effort: if it does not stop, the install says so below.
-  await r.stopService().catch(() => undefined);
-  const res = await runSteps([step], r.install, r.onLine);
-  if (!res.ok) {
-    // The open AI tools' Conveno processes still hold files. Conveno leaves those tools alone.
-    const reason =
-      r.install.platform === "win32" && FILES_IN_USE.test(res.log)
-        ? `Some files are in use. Close your AI tools, then ${r.retry} again.`
-        : res.reason;
-    return { kind: "failed", reason, command: step.display };
-  }
-  const installed = installedVersion(dir);
-  if (installed !== r.version) {
+  const stepTo = (version: string) => updateStep(installer, r.install.platform, version);
+  const step = stepTo(r.version);
+
+  /** The copy on disk, when it is whole. */
+  const onDisk = async (): Promise<{ version: string; entry: string } | undefined> => {
+    const at = await globalCopy(installer, dir, r.install);
+    const version = installedVersion(at);
+    if (version === undefined) return undefined;
+    const entry = join(realpathSync(at), "dist", "daemon.js");
+    return existsSync(entry) ? { version, entry } : undefined;
+  };
+  /** Start that copy, twice if needed: an old AI window can have started its own version first. */
+  const start = async (copy: { version: string; entry: string }): Promise<boolean> => {
+    const once = () => r.startService(copy.entry).catch(() => undefined);
+    if ((await once()) === copy.version) return true;
+    await r.stopService().catch(() => undefined);
+    return (await once()) === copy.version;
+  };
+
+  const before = await onDisk();
+  // The files can be newer than the app that is open.
+  const previous = before && before.version !== r.version ? before.version : r.current;
+
+  const locked = (await globalFolders(installer, dir, r.install)).find(
+    (d) => !(r.canWrite ?? canWrite)(d),
+  );
+  if (locked !== undefined) {
     return {
       kind: "failed",
-      reason: `${installer} installed ${installed ?? "no readable version"}, not ${r.version}.`,
+      reason: `Conveno cannot write to ${locked}. Nothing was changed.`,
       command: step.display,
+      still: previous,
     };
   }
-  const entry = join(realpathSync(dir), "dist", "daemon.js");
-  const start = () => r.startService(entry).catch(() => undefined);
-  if ((await start()) === r.version) return { kind: "done" };
-  await r.stopService().catch(() => undefined);
-  const running = await start();
-  if (running === r.version) return { kind: "done" };
-  return {
-    kind: "done",
-    note:
-      running === undefined
-        ? "The background service did not start again. Open Conveno again to start it."
-        : `The background service is still ${running}. Run conveno daemon stop, then open Conveno again.`,
+
+  /** Put `previous` back and start it. */
+  const goBack = async (why: string, then: string): Promise<UpdateOutcome> => {
+    await r.stopService().catch(() => undefined);
+    const back = stepTo(previous);
+    const command = back.display;
+    // npm has this version in its cache. Without a network it would keep asking for 10 minutes.
+    const args = back.args.flatMap((a) =>
+      a === "--prefer-online" ? ["--prefer-offline", "--fetch-retries=1"] : [a],
+    );
+    const res = await runSteps([{ ...back, args }], r.install, r.onLine);
+    const copy = await onDisk();
+    if (!res.ok || copy?.version !== previous) {
+      return { kind: "failed", reason: `${why} Putting ${previous} back failed too.`, command };
+    }
+    return settle(why, then, copy);
   };
+  /** Report the failure, with `copy` running again unless the person had stopped Conveno. */
+  const settle = async (
+    reason: string,
+    command: string,
+    copy: { version: string; entry: string },
+  ): Promise<UpdateOutcome> => {
+    const still = copy.version;
+    if (r.wasStopped || (await start(copy))) return { kind: "failed", reason, command, still };
+    return {
+      kind: "failed",
+      reason: `${reason} The background service did not start again.`,
+      command: START,
+      still,
+    };
+  };
+  const giveUp = async (reason: string, command = step.display): Promise<UpdateOutcome> => {
+    let copy = await onDisk();
+    if (!copy && installer === "npm") {
+      putBackMovedAside(dir, previous);
+      copy = await onDisk();
+    }
+    return copy ? settle(reason, command, copy) : goBack(reason, command);
+  };
+
+  // Best effort: if it does not stop, the install says so below.
+  await r.stopService().catch(() => undefined);
+  const res = await runSteps([step], r.install, r.onLine, r.signal);
+  if (!res.ok) {
+    if (r.signal?.aborted) return giveUp("The update was stopped before it finished.", "");
+    // The open AI tools' Conveno processes still hold files. Conveno leaves those tools alone.
+    return giveUp(
+      r.install.platform === "win32" && FILES_IN_USE.test(res.log)
+        ? `Some files are in use. Close your AI tools, then ${r.retry} again.`
+        : res.reason,
+    );
+  }
+  const copy = await onDisk();
+  if (copy?.version !== r.version) {
+    return giveUp(
+      `${installer} installed ${copy?.version ?? "no readable version"}, not ${r.version}.`,
+    );
+  }
+  if (await start(copy)) return { kind: "done" };
+  return goBack(`${r.version} was installed, but its background service did not start.`, "");
 }

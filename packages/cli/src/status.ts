@@ -1,4 +1,5 @@
 import type { Theme } from "@conveno/brand";
+import { UPDATING } from "@conveno/core";
 import type { IpcResult, Session } from "@conveno/protocol";
 import { COMMANDS, parseFlags } from "./args.js";
 import { type Ctx, connectOpts } from "./ctx.js";
@@ -7,7 +8,7 @@ import { daemonProblem } from "./daemonError.js";
 import { cmd, columns, plural, tilde, warnBlock } from "./fmt.js";
 import { workerAccessLine } from "./helper-access.js";
 import { startedByLabel } from "./started-by.js";
-import { HELD_STOPPED, isUninstalled, NOT_SET_UP } from "./tools.js";
+import { HELD_STOPPED, isUninstalled, NOT_SET_UP, updateRunning } from "./tools.js";
 
 function stateCell(theme: Theme, s: Session): { glyph: string; word: string } {
   // Missed its heartbeats: nothing changed for it, it is just not answering right now.
@@ -96,8 +97,9 @@ export async function runStatus(ctx: Ctx, argv: string[] = []): Promise<number> 
   const parsed = spec ? parseFlags(ctx, spec, argv) : undefined;
   if (typeof parsed === "number") return parsed;
   const json = parsed?.values.json === true;
-  if (isUninstalled(ctx)) {
-    const message = `${t.status("info")} ${NOT_SET_UP.replace("conveno", cmd(t, "conveno"))}\n`;
+  const updating = updateRunning(ctx);
+  if (updating || isUninstalled(ctx)) {
+    const message = `${t.status("info")} ${updating ? UPDATING : NOT_SET_UP.replace("conveno", cmd(t, "conveno"))}\n`;
     if (json) {
       ctx.err(message);
       return 1;

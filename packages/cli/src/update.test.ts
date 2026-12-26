@@ -1,10 +1,22 @@
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import type { SpawnPlan } from "@conveno/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { InstallDeps, ProcHandle } from "./installers.js";
 import {
   type CheckDeps,
+  canWrite,
   detectInstaller,
   isNewer,
   latestVersion,
@@ -12,6 +24,7 @@ import {
   packageDir,
   registryUrl,
   runUpdate,
+  type UpdateRun,
   updateCheckOff,
   updateStep,
 } from "./update.js";
@@ -65,6 +78,29 @@ describe("the daily check", () => {
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(await latestVersion(deps({ fetch, now: () => 1_000_000 + 90_000_000 }))).toBe("0.2.2");
     expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("a stable build never sees the test build an rc build cached", async () => {
+    const fetch = vi.fn(async (url: string) => {
+      const version = url.endsWith("/next") ? "0.2.6-rc.17" : "0.2.5";
+      return new Response(JSON.stringify({ version }));
+    });
+    const rc = deps({ fetch: fetch as never, current: "0.2.6-rc.16" });
+    const stable = deps({ fetch: fetch as never, current: "0.2.5" });
+    expect(await latestVersion(rc)).toBe("0.2.6-rc.17");
+    expect(await latestVersion(stable)).toBe("0.2.5");
+    expect(await latestVersion(rc)).toBe("0.2.6-rc.17");
+    // Not even when npm does not answer.
+    const down = vi.fn(async () => ({ ok: false }));
+    expect(await latestVersion({ ...stable, fetch: down as never })).toBeUndefined();
+  });
+
+  it("asks again when the cache is from before it named the channels", async () => {
+    const old = { checkedAt: 1_000_000, latest: "0.2.6-rc.1" };
+    writeFileSync(join(dir, "update-check.json"), JSON.stringify(old));
+    const fetch = reply("0.2.5");
+    expect(await latestVersion(deps({ fetch }))).toBe("0.2.5");
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
 
   it("an rc build is offered the newer of the next rc and the release", async () => {
@@ -194,145 +230,340 @@ const for_ = (lines: string[], cb: (c: string) => void): void => {
   for (const l of lines) cb(`${l}\n`);
 };
 
+describe("canWrite", () => {
+  it("leaves nothing behind, and lets the install make a folder that is missing", () => {
+    expect(canWrite(dir)).toBe(true);
+    expect(readdirSync(dir)).toEqual([]);
+    expect(canWrite(join(dir, "missing"))).toBe(true);
+  });
+  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+    "says no for a folder of someone else",
+    () => {
+      chmodSync(dir, 0o500);
+      expect(canWrite(dir)).toBe(false);
+      chmodSync(dir, 0o700);
+    },
+  );
+});
+
 describe("runUpdate", () => {
+  const NEW = "0.2.7";
+  const OLD = "0.2.6";
   const pkg = () => join(dir, "lib", "node_modules", "@conveno", "cli");
-  const scriptPath = () => join(pkg(), "dist", "bin.js");
-  /** The package manager's install: it leaves this version's files in the global folder. */
-  const installs = (version: string) => () => {
-    mkdirSync(pkg(), { recursive: true });
-    writeFileSync(join(pkg(), "package.json"), JSON.stringify({ version }));
+  const put = (version: string, at = pkg()) => {
+    mkdirSync(join(at, "dist"), { recursive: true });
+    writeFileSync(join(at, "package.json"), JSON.stringify({ version }));
+    writeFileSync(join(at, "dist", "daemon.js"), "");
   };
-  const base = {
-    version: "0.2.7",
-    retry: "press u",
-    onLine: () => undefined,
-    stopService: async () => undefined,
-  };
+  const wanted = (plan: SpawnPlan) => /@conveno\/cli@([^"\s]+)/.exec(plan.args.join(" "))?.[1];
+
+  /** A run where the package manager really puts files down, and a service that runs them. */
+  function world(
+    over: Partial<UpdateRun> & {
+      /** What the install of a version does. Default: it puts that version down and exits 0. */
+      onInstall?: (version: string) => { code: number; lines?: string[] } | undefined;
+      /** Which version answers after a start. Default: the one on disk. */
+      answers?: (version: string | undefined) => string | undefined;
+      platform?: string;
+    } = {},
+  ) {
+    put(OLD);
+    const { onInstall, answers, platform, ...rest } = over;
+    const log: string[] = [];
+    const install: InstallDeps = {
+      ...proc(0),
+      ...(platform ? { platform } : {}),
+      spawn: (plan, env) => {
+        const version = wanted(plan) as string;
+        log.push(`install ${version}`);
+        const said = onInstall?.(version);
+        if (!said) put(version);
+        return proc(said?.code ?? 0, said?.lines).spawn(plan, env);
+      },
+    };
+    const run: UpdateRun = {
+      scriptPath: join(pkg(), "dist", "bin.js"),
+      version: NEW,
+      current: OLD,
+      install,
+      retry: "press u",
+      wasStopped: false,
+      onLine: () => undefined,
+      stopService: async () => void log.push("stop"),
+      startService: async (entry) => {
+        const file = join(dirname(dirname(entry)), "package.json");
+        const version = JSON.parse(readFileSync(file, "utf8")).version as string;
+        log.push(`start ${version}`);
+        return answers ? answers(version) : version;
+      },
+      ...rest,
+    };
+    return { run, log };
+  }
+  const NPM = "npm install -g --prefer-online @conveno/cli@0.2.7";
 
   it("stops the service, installs the exact version, and starts the service from the new files", async () => {
-    const order: string[] = [];
-    const install = proc(0, ["added 1 package"], () => {
-      order.push("install");
-      installs("0.2.7")();
-    });
     const seen: string[] = [];
-    const out = await runUpdate({
-      ...base,
-      scriptPath: scriptPath(),
-      install,
-      onLine: (l) => seen.push(l),
-      stopService: async () => void order.push("stop"),
-      startService: async (entry) => {
-        order.push(`start ${entry}`);
-        return "0.2.7";
-      },
-    });
-    expect(out).toEqual({ kind: "done" });
-    expect(order).toEqual(["stop", "install", `start ${join(pkg(), "dist", "daemon.js")}`]);
+    const { run, log } = world({ onLine: (l) => seen.push(l) });
+    run.install.spawn = ((spawn) => (plan, env) => {
+      spawn(plan, env);
+      return proc(0, ["added 1 package"]).spawn(plan, env);
+    })(run.install.spawn);
+    expect(await runUpdate(run)).toEqual({ kind: "done" });
+    expect(log).toEqual(["stop", `install ${NEW}`, `start ${NEW}`]);
     expect(seen).toEqual(["added 1 package"]);
   });
 
-  it("fails when the files installed are not the version it announced", async () => {
-    const startService = vi.fn(async () => "0.2.7");
-    const out = await runUpdate({
-      ...base,
-      scriptPath: scriptPath(),
-      install: proc(0, [], installs("0.2.6")),
-      startService,
+  it("starts the copy on disk again after a failed install, and says why it failed", async () => {
+    const { run, log } = world({
+      onInstall: () => ({ code: 1, lines: ["npm ERR! EACCES permission denied"] }),
     });
-    expect(out).toEqual({
+    expect(await runUpdate(run)).toEqual({
       kind: "failed",
-      reason: "npm installed 0.2.6, not 0.2.7.",
-      command: "npm install -g --prefer-online @conveno/cli@0.2.7",
+      reason: expect.stringContaining("permissions"),
+      command: NPM,
+      still: OLD,
     });
-    expect(startService).not.toHaveBeenCalled();
+    expect(log).toEqual(["stop", `install ${NEW}`, `start ${OLD}`]);
   });
 
-  it("restarts a service still on the old version once, then says so", async () => {
-    const stopService = vi.fn(async () => undefined);
-    const again = vi.fn().mockResolvedValueOnce("0.2.6").mockResolvedValueOnce("0.2.7");
-    expect(
-      await runUpdate({
-        ...base,
-        scriptPath: scriptPath(),
-        install: proc(0, [], installs("0.2.7")),
-        stopService,
-        startService: again,
-      }),
-    ).toEqual({ kind: "done" });
-    expect(stopService).toHaveBeenCalledTimes(2);
-    const out = await runUpdate({
-      ...base,
-      scriptPath: scriptPath(),
-      install: proc(0, [], installs("0.2.7")),
-      startService: async () => "0.2.6",
+  it("leaves Conveno stopped after a failed install when the person had stopped it", async () => {
+    const { run, log } = world({ onInstall: () => ({ code: 1 }), wasStopped: true });
+    expect(await runUpdate(run)).toMatchObject({ kind: "failed", still: OLD });
+    expect(log).toEqual(["stop", `install ${NEW}`]);
+  });
+
+  it("fails when the files installed are not the version it announced", async () => {
+    const { run, log } = world({ onInstall: () => ({ code: 0 }) });
+    expect(await runUpdate(run)).toEqual({
+      kind: "failed",
+      reason: "npm installed 0.2.6, not 0.2.7.",
+      command: NPM,
+      still: OLD,
     });
-    expect(out).toEqual({
-      kind: "done",
-      note: "The background service is still 0.2.6. Run conveno daemon stop, then open Conveno again.",
+    expect(log.at(-1)).toBe(`start ${OLD}`);
+  });
+
+  it("puts the old version back when a failed install left half a copy", async () => {
+    const { run, log } = world({
+      onInstall: (v) => {
+        if (v !== NEW) return undefined;
+        rmSync(join(pkg(), "dist"), { recursive: true });
+        return { code: 1 };
+      },
     });
+    expect(await runUpdate(run)).toMatchObject({ kind: "failed", command: NPM, still: OLD });
+    expect(log.slice(-2)).toEqual([`install ${OLD}`, `start ${OLD}`]);
+  });
+
+  it("puts back the copy npm had moved aside, without the network", async () => {
+    const bin = join(dir, "bin");
+    mkdirSync(bin);
+    writeFileSync(join(bin, "conveno"), "old");
+    const { run, log } = world({
+      onInstall: () => {
+        renameSync(pkg(), join(dirname(pkg()), ".cli-AbC1"));
+        renameSync(join(bin, "conveno"), join(bin, ".conveno-XyZ2"));
+        mkdirSync(join(pkg(), "node_modules"), { recursive: true });
+        return { code: 1 };
+      },
+    });
+    expect(await runUpdate(run)).toMatchObject({ kind: "failed", still: OLD });
+    expect(log).toEqual(["stop", `install ${NEW}`, `start ${OLD}`]);
+    expect(readdirSync(bin)).toEqual(["conveno"]);
+    expect(readdirSync(dirname(pkg()))).toEqual(["cli"]);
+  });
+
+  it("starts a second time when an old AI window had started its own version", async () => {
+    let calls = 0;
+    const { run, log } = world({ answers: (v) => (++calls === 1 ? OLD : v) });
+    expect(await runUpdate(run)).toEqual({ kind: "done" });
+    expect(log).toEqual(["stop", `install ${NEW}`, `start ${NEW}`, "stop", `start ${NEW}`]);
+  });
+
+  it("goes back to the version before when the new service does not start", async () => {
+    const { run, log } = world({ answers: (v) => (v === NEW ? undefined : v) });
+    expect(await runUpdate(run)).toEqual({
+      kind: "failed",
+      reason: "0.2.7 was installed, but its background service did not start.",
+      command: "",
+      still: OLD,
+    });
+    expect(log.slice(-4)).toEqual([`start ${NEW}`, "stop", `install ${OLD}`, `start ${OLD}`]);
+  });
+
+  it("says so, with the command, when going back fails too", async () => {
+    const { run } = world({
+      answers: () => undefined,
+      onInstall: (v) => (v === OLD ? { code: 1 } : undefined),
+    });
+    expect(await runUpdate(run)).toEqual({
+      kind: "failed",
+      reason:
+        "0.2.7 was installed, but its background service did not start. Putting 0.2.6 back failed too.",
+      command: "npm install -g --prefer-online @conveno/cli@0.2.6",
+    });
+  });
+
+  it("says how to start the service when the old one does not start either", async () => {
+    const { run } = world({ answers: () => undefined });
+    expect(await runUpdate(run)).toMatchObject({
+      kind: "failed",
+      reason: expect.stringMatching(/The background service did not start again\.$/),
+      command: "conveno daemon start",
+      still: OLD,
+    });
+  });
+
+  it("stops the package manager when told to, and starts what is on disk", async () => {
+    const stop = new AbortController();
+    const { run, log } = world({ signal: stop.signal });
+    let close: (code: number | null) => void = () => undefined;
+    run.install.spawn = () => ({
+      onData: () => undefined,
+      onError: () => undefined,
+      onClose: (cb) => {
+        close = cb;
+        setTimeout(() => stop.abort(), 5);
+      },
+      kill: () => undefined,
+      stop: () => {
+        log.push("ended");
+        close(null);
+      },
+    });
+    expect(await runUpdate(run)).toMatchObject({
+      kind: "failed",
+      reason: "The update was stopped before it finished.",
+      still: OLD,
+    });
+    expect(log).toEqual(["stop", "ended", `start ${OLD}`]);
+  });
+
+  it("touches nothing when it cannot write to the global folder", async () => {
+    const locked = join(dir, "lib", "node_modules");
+    const { run, log } = world({ canWrite: (d) => d !== locked });
+    expect(await runUpdate(run)).toEqual({
+      kind: "failed",
+      reason: `Conveno cannot write to ${locked}. Nothing was changed.`,
+      command: NPM,
+      still: OLD,
+    });
+    expect(log).toEqual([]);
+  });
+
+  describe("with pnpm, which keeps each version in its own folder", () => {
+    const home = () => join(dir, "pnpm", "global", "v11");
+    const copy = (v: string) => join(home(), `id-${v}`, "node_modules", "@conveno", "cli");
+    function pnpm(over: Partial<UpdateRun> = {}) {
+      let now = OLD;
+      put(OLD, copy(OLD));
+      const entries: string[] = [];
+      const install: InstallDeps = {
+        ...proc(0),
+        spawn: (plan, env) => {
+          const args = plan.args.join(" ");
+          if (args.includes("root")) return proc(0, [home()]).spawn(plan, env);
+          if (args.includes("list")) {
+            const deps = { "@conveno/cli": { version: now, path: copy(now) } };
+            const json = JSON.stringify([{ path: home(), dependencies: deps }], null, 2);
+            return proc(0, ["[WARN] something", json]).spawn(plan, env);
+          }
+          now = wanted(plan) as string;
+          put(now, copy(now));
+          return proc(0).spawn(plan, env);
+        },
+      };
+      const { run } = world({
+        scriptPath: join(copy(OLD), "dist", "bin.js"),
+        install,
+        startService: async (entry) => {
+          entries.push(entry);
+          return entry.includes(`id-${NEW}`) ? NEW : OLD;
+        },
+        ...over,
+      });
+      return { run, entries };
+    }
+
+    it("finds the new copy and starts the service from it", async () => {
+      const { run, entries } = pnpm();
+      expect(await runUpdate(run)).toEqual({ kind: "done" });
+      expect(entries).toEqual([join(copy(NEW), "dist", "daemon.js")]);
+    });
+
+    it("checks pnpm's own global folder before it stops anything", async () => {
+      const seen: string[] = [];
+      const { run, entries } = pnpm({
+        canWrite: (d) => {
+          seen.push(d);
+          return false;
+        },
+      });
+      expect(await runUpdate(run)).toMatchObject({ kind: "failed", still: OLD });
+      expect(seen).toEqual([home()]);
+      expect(entries).toEqual([]);
+    });
+  });
+
+  it.each(["yarn", "bun"])("works with %s, which keeps one folder", async (who) => {
+    const at = join(
+      dir,
+      who === "bun" ? ".bun/install" : "yarn",
+      "global/node_modules/@conveno/cli",
+    );
+    put(OLD, at);
+    const entries: string[] = [];
+    const { run } = world({
+      scriptPath: join(at, "dist", "bin.js"),
+      install: {
+        ...proc(0),
+        spawn: (plan, env) => {
+          put(NEW, at);
+          return proc(0).spawn(plan, env);
+        },
+      },
+      startService: async (entry) => {
+        entries.push(entry);
+        return NEW;
+      },
+    });
+    expect(await runUpdate(run)).toEqual({ kind: "done" });
+    expect(entries).toEqual([join(at, "dist", "daemon.js")]);
   });
 
   describe("when files stay in use", () => {
-    const winPath = "C:/Users/u/AppData/Roaming/npm/node_modules/@conveno/cli/dist/bin.js";
-    it.each(["EPERM", "EBUSY"])("on Windows (%s) says to close the AI tools", async (code) => {
-      const install = proc(1, [`npm error code ${code}`, "npm error syscall rmdir"]);
-      const out = await runUpdate({
-        ...base,
-        scriptPath: winPath,
-        install: { ...install, platform: "win32" },
-        startService: async () => "0.2.7",
+    const busy = (code: string, over: Partial<UpdateRun> = {}, platform = "win32") => {
+      const { run } = world({
+        platform,
+        onInstall: () => ({ code: 1, lines: [`npm error code ${code}`] }),
+        ...over,
       });
-      expect(out).toEqual({
+      return runUpdate(run);
+    };
+    it.each(["EPERM", "EBUSY"])("on Windows (%s) says to close the AI tools", async (code) => {
+      expect(await busy(code)).toMatchObject({
         kind: "failed",
         reason: "Some files are in use. Close your AI tools, then press u again.",
-        command: "npm install -g --prefer-online @conveno/cli@0.2.7",
+        command: NPM,
       });
     });
     it("names the command when the person ran it", async () => {
-      const out = await runUpdate({
-        ...base,
-        retry: "run conveno update",
-        scriptPath: winPath,
-        install: { ...proc(1, ["npm error code EPERM"]), platform: "win32" },
-        startService: async () => "0.2.7",
+      expect(await busy("EPERM", { retry: "run conveno update" })).toMatchObject({
+        reason: expect.stringMatching(/run conveno update again\.$/),
       });
-      expect(out).toMatchObject({ reason: expect.stringMatching(/run conveno update again\.$/) });
     });
     it("is not claimed on other systems, where EPERM is a permissions problem", async () => {
-      const out = await runUpdate({
-        ...base,
-        scriptPath: scriptPath(),
-        install: proc(1, ["npm error code EPERM"]),
-        startService: async () => "0.2.7",
+      expect(await busy("EPERM", {}, "linux")).toMatchObject({
+        kind: "failed",
+        reason: expect.not.stringContaining("in use"),
       });
-      expect(out).toMatchObject({ kind: "failed", reason: expect.not.stringContaining("in use") });
     });
-  });
-
-  it("says why it failed and what to run", async () => {
-    const out = await runUpdate({
-      ...base,
-      scriptPath: scriptPath(),
-      install: proc(1, ["npm ERR! EACCES permission denied"]),
-      startService: async () => "0.2.7",
-    });
-    expect(out.kind).toBe("failed");
-    if (out.kind === "failed") {
-      expect(out.reason).toContain("permissions");
-      expect(out.command).toBe("npm install -g --prefer-online @conveno/cli@0.2.7");
-    }
   });
 
   it("shows the command when it cannot tell how it was installed", async () => {
-    const spawn = vi.fn();
-    const out = await runUpdate({
-      ...base,
-      scriptPath: "/work/conveno/packages/cli/dist/bin.js",
-      install: { ...proc(0), spawn },
-      startService: async () => "0.2.7",
-    });
-    expect(out).toEqual({ kind: "manual", command: manualCommand("0.2.7") });
-    expect(spawn).not.toHaveBeenCalled();
+    const { run, log } = world({ scriptPath: "/work/conveno/packages/cli/dist/bin.js" });
+    expect(await runUpdate(run)).toEqual({ kind: "manual", command: manualCommand(NEW) });
+    expect(log).toEqual([]);
   });
 });

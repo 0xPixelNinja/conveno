@@ -11,9 +11,11 @@ import {
   daemonProof,
   dataDir,
   dataPaths,
+  isUpdating,
   newAuthNonce,
   proofsMatch,
   systemRuntimeDir,
+  UPDATING,
   usageMode,
 } from "@conveno/core";
 import {
@@ -57,6 +59,8 @@ export interface ConnectOptions {
    * nobody asked for, such as the app trying again by itself.
    */
   keepStopped?: boolean;
+  /** For the updater itself: start the daemon although the `updating` marker is there. */
+  duringUpdate?: boolean;
   /**
    * For tests: where the login service (systemd, launchd) is looked for and how it is run. Auto-start
    * only uses the login service for the default data dir and socket, whatever this says.
@@ -166,6 +170,7 @@ const isMissingDaemon = (e: unknown) => errCode(e) === "ENOENT" || errCode(e) ==
  * - `uninstalled`: `conveno uninstall` stopped the daemon, and this connect may not start it.
  * - `stopped`: the person stopped Conveno (`conveno daemon stop`, Stop in the app); only Start,
  *   Restart or the next login brings it back.
+ * - `updating`: an update is replacing Conveno's files; it starts the daemon when it is done.
  */
 export type ClientErrorKind =
   | "no_daemon"
@@ -178,7 +183,8 @@ export type ClientErrorKind =
   | "start_exited"
   | "connection"
   | "uninstalled"
-  | "stopped";
+  | "stopped"
+  | "updating";
 
 /** An error whose message is already written for the user. Never remapped. */
 export class ClientError extends Error {
@@ -711,9 +717,10 @@ class Link {
     try {
       this.conn = await this.dial(this.dispatch, true);
     } catch (e) {
-      // An MCP server must start while Conveno is stopped: it answers every call with the stopped
-      // message, and connects once Conveno has been started.
-      if (!(e instanceof ClientError && e.kind === "stopped" && this.keepOpenWhenStopped)) throw e;
+      // An MCP server must start while Conveno is stopped or updating: it answers every call with
+      // that message, and connects once Conveno has been started.
+      const waits = e instanceof ClientError && (e.kind === "stopped" || e.kind === "updating");
+      if (!waits || !this.keepOpenWhenStopped) throw e;
       this.conn = {
         isClosed: true,
         call: () => Promise.reject(new ConnectionLost("Conveno is stopped.", false)),
@@ -841,6 +848,9 @@ export async function connect(opts: ConnectOptions): Promise<ConvenoClient> {
         return await attempt();
       } catch (e) {
         if (!isMissingDaemon(e)) throw e;
+        if (opts.duringUpdate !== true && isUpdating(dataPaths(platform, dir).updating)) {
+          throw new ClientError(UPDATING, { cause: e, kind: "updating" });
+        }
         // After `conveno daemon stop` (or Stop in the app) nothing starts the daemon again but an
         // explicit start, which removes this hold first. Not even a command the person types.
         const held = await stat(dataPaths(platform, dir).stopped).then(

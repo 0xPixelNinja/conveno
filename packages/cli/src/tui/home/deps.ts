@@ -10,11 +10,13 @@ import {
   logoutAccount,
   pollDeviceCode,
   requestDeviceCode,
+  UPDATING,
 } from "@conveno/core";
 import { openInBrowser } from "../../account.js";
 import type { Ctx } from "../../ctx.js";
 import { runDaemon, stopAndHold } from "../../daemon.js";
 import { loginStartEnabled } from "../../login-start.js";
+import { updateRunning } from "../../tools.js";
 import { runUninstall } from "../../uninstall.js";
 
 export interface SignInCode {
@@ -76,6 +78,7 @@ export function createHomeDeps(ctx: Ctx): HomeDeps {
       await logoutAccount(tokenFile(), io());
     },
     async stopService() {
+      if (updateRunning(ctx)) throw new Error(UPDATING);
       const code = await stopAndHold(silent(ctx).ctx);
       if (code !== 0) throw new Error("Conveno wouldn't stop. Close your AI tools and try again.");
     },

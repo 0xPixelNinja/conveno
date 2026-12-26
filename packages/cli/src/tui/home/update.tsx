@@ -12,24 +12,29 @@ export interface UpdateScreenProps {
   actions: Pick<AppActions, "checkUpdate" | "installUpdate">;
   /** What home knows: a newer version, or nothing. */
   update: AppState["update"];
+  /** While this says true, the app must not quit. */
+  onWorking(working: boolean): void;
   onBack(): void;
 }
+
+export const CANNOT_STOP = "Updating. This can't be stopped half way.";
 
 type Phase =
   | { at: "checking" }
   | { at: "current"; version: string }
   | { at: "offline" }
   | { at: "working"; latest: string }
-  | { at: "done"; latest: string; note?: string }
-  | { at: "failed"; latest: string; reason: string; command: string }
+  | { at: "done"; latest: string }
+  | { at: "failed"; latest: string; reason: string; command: string; still?: string }
   | { at: "manual"; latest: string; command: string };
 
-export function UpdateScreen({ actions, update, onBack }: UpdateScreenProps) {
+export function UpdateScreen({ actions, update, onWorking, onBack }: UpdateScreenProps) {
   const k = useKit();
   const room = useRoom();
   const live = useRef(true);
   const started = useRef(false);
   const [line, setLine] = useState("");
+  const [refused, setRefused] = useState(false);
   const [phase, setPhase] = useState<Phase>(
     update?.installed
       ? { at: "done", latest: update.latest }
@@ -46,19 +51,25 @@ export function UpdateScreen({ actions, update, onBack }: UpdateScreenProps) {
 
   const install = (latest: string): void => {
     setLine("");
+    setRefused(false);
     setPhase({ at: "working", latest });
+    onWorking(true);
     actions
       .installUpdate(latest, (l) => {
         if (live.current) setLine(l);
       })
+      .finally(() => onWorking(false))
       .then(
         (out) => {
           if (!live.current) return;
           if (out.kind === "done") {
-            setPhase({ at: "done", latest, ...(out.note ? { note: out.note } : {}) });
+            setPhase({ at: "done", latest });
           } else if (out.kind === "manual")
             setPhase({ at: "manual", latest, command: out.command });
-          else setPhase({ at: "failed", latest, reason: out.reason, command: out.command });
+          else {
+            const { reason, command, still } = out;
+            setPhase({ at: "failed", latest, reason, command, ...(still ? { still } : {}) });
+          }
         },
         (e: unknown) => {
           if (live.current) {
@@ -90,8 +101,11 @@ export function UpdateScreen({ actions, update, onBack }: UpdateScreenProps) {
   }, []);
 
   const busy = phase.at === "working";
-  useKeys((_input, key) => {
-    if (busy) return;
+  useKeys((input, key) => {
+    if (busy) {
+      if (input === "q" || (key.ctrl && input === "c")) setRefused(true);
+      return;
+    }
     if (key.escape || key.return) {
       if (key.return && phase.at === "failed") install(phase.latest);
       else onBack();
@@ -113,7 +127,7 @@ export function UpdateScreen({ actions, update, onBack }: UpdateScreenProps) {
     return (
       <Box flexDirection="column" width={w}>
         <Spinner label={`Updating Conveno to ${phase.latest}…`} />
-        <Quiet>This can take a minute.</Quiet>
+        <Quiet>{refused ? CANNOT_STOP : "This can take a minute."}</Quiet>
         {line ? (
           <Text wrap="truncate" {...k.quiet}>
             {cutCells(line, w, k.ascii)}
@@ -126,11 +140,6 @@ export function UpdateScreen({ actions, update, onBack }: UpdateScreenProps) {
     return (
       <Box flexDirection="column" width={w}>
         <Lede>{`Conveno ${phase.latest} is installed.`}</Lede>
-        {phase.note ? (
-          <Text wrap="wrap" {...tint(k.c.error)}>
-            {phase.note}
-          </Text>
-        ) : null}
         <Quiet>Close Conveno and open it again to use it. Your AI tools keep running.</Quiet>
         <Keys keys={[{ k: "enter", label: "ok", run: onBack }]} width={w} />
       </Box>
@@ -174,6 +183,9 @@ export function UpdateScreen({ actions, update, onBack }: UpdateScreenProps) {
       <Text wrap="wrap" {...tint(k.c.error)}>
         {wrapWords(phase.reason, w)}
       </Text>
+      {phase.still && phase.still !== phase.latest ? (
+        <Quiet>{`You're still on ${phase.still}.`}</Quiet>
+      ) : null}
       {phase.command ? (
         <>
           <Quiet>You can also run this in a terminal:</Quiet>

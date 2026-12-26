@@ -23,6 +23,7 @@ import {
   SpawnError,
   signedInAccountApi,
   spawnSession,
+  UPDATING,
   writeModelMenu,
   writeSettings,
 } from "@conveno/core";
@@ -140,6 +141,9 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
       throw new Error(
         "Conveno's background service is stopped. Run conveno setup to start it again.",
       );
+    }
+    if (state.connection === "daemon-down" && state.connectionDetail === UPDATING) {
+      throw new Error(UPDATING);
     }
     if (!client || state.connection === "daemon-down") {
       throw new Error(
@@ -584,6 +588,8 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
             offEvent = undefined;
             await old?.close().catch(() => undefined);
           },
+          // The service runs again, so the app can now end the way the signal asked.
+          onSignal: (s) => process.kill(process.pid, s),
         });
         const u = state.update;
         if (out.kind === "done" && u) set({ update: { ...u, installed: true } });

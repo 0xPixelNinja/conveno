@@ -33,11 +33,12 @@ function mount(
     actions?: Partial<AppActions>;
   } = {},
 ) {
+  const onQuit = vi.fn();
   const store = fakeStore({ sessions: fleet(5), ...opts.state }, opts.actions);
   const r = renderAt(
     <Kit colour={false}>
       <DialogProvider>
-        <Home store={store} deps={deps} onSetup={() => undefined} onQuit={() => undefined} />
+        <Home store={store} deps={deps} onSetup={() => undefined} onQuit={onQuit} />
       </DialogProvider>
     </Kit>,
     opts.columns ?? 100,
@@ -46,7 +47,14 @@ function mount(
   mounted.push(r);
   const frame = (): string => r.lastFrame() ?? "";
   const lines = (): string[] => frame().split("\n");
-  return { r, store, frame, lines, press: (k: string, c: () => void) => pressUntil(r.stdin, k, c) };
+  return {
+    r,
+    store,
+    onQuit,
+    frame,
+    lines,
+    press: (k: string, c: () => void) => pressUntil(r.stdin, k, c),
+  };
 }
 
 const OUT = { current: "0.2.1", latest: "0.2.2" };
@@ -105,10 +113,32 @@ describe("the update action", () => {
     await m.press("\r", () => expect(m.frame()).not.toContain("Update Conveno"));
   });
 
-  it("says so when the background service is not on the new version", async () => {
-    const { m } = await run({ kind: "done", note: "The background service is still 0.2.1." });
-    await vi.waitFor(() => expect(m.frame()).toContain("Conveno 0.2.2 is installed."));
-    expect(m.frame()).toContain("still 0.2.1");
+  it("says which version is still there after a failure", async () => {
+    const { m } = await run({
+      kind: "failed",
+      reason: "0.2.2 was installed, but its background service did not start.",
+      command: "",
+      still: "0.2.1",
+    });
+    await vi.waitFor(() => expect(m.frame()).toContain("You're still on 0.2.1."));
+    expect(m.frame()).not.toContain("is installed.");
+    expect(m.frame()).not.toContain("run this in a terminal");
+  });
+
+  it("cannot be quit while it works, and says so; afterwards it can", async () => {
+    for (const key of ["q", "\x03"]) {
+      let release: (o: UpdateOutcome) => void = () => undefined;
+      const installUpdate = () => new Promise<UpdateOutcome>((res) => (release = res));
+      const m = mount({ state: { update: OUT }, actions: { installUpdate } });
+      await m.press("u", () => expect(m.frame()).toContain("Updating Conveno to 0.2.2"));
+      await m.press(key, () =>
+        expect(m.frame()).toContain("Updating. This can't be stopped half way."),
+      );
+      expect(m.onQuit).not.toHaveBeenCalled();
+      release({ kind: "done" });
+      await vi.waitFor(() => expect(m.frame()).toContain("is installed."));
+      await m.press("\x03", () => expect(m.onQuit).toHaveBeenCalled());
+    }
   });
 
   it("shows progress while it works", async () => {

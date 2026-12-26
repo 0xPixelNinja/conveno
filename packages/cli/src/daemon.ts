@@ -1,10 +1,11 @@
 import { access, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { isAbsolute } from "node:path";
-import { dataPaths } from "@conveno/core";
+import { dataPaths, UPDATING } from "@conveno/core";
 import { type Ctx, connectOpts } from "./ctx.js";
 import { daemonProblem } from "./daemonError.js";
 import { closest, cmd, fail, plainError, warnBlock } from "./fmt.js";
 import { enableLoginStart, startViaServiceManager } from "./login-start.js";
+import { updateRunning } from "./tools.js";
 import { VERSION } from "./version.js";
 
 async function lockPid(ctx: Ctx): Promise<number | null> {
@@ -25,7 +26,7 @@ export const isHeldStopped = (ctx: Ctx): Promise<boolean> =>
   );
 
 /** Nothing starts the daemon again until the person starts it (see `stopped` in core's paths). */
-async function holdStopped(ctx: Ctx): Promise<void> {
+export async function holdStopped(ctx: Ctx): Promise<void> {
   // A test that fakes another platform has paths that are not real here: write nothing.
   const file = dataPaths(ctx.platform, ctx.dataDir).stopped;
   if (!isAbsolute(file)) return;
@@ -36,6 +37,10 @@ async function holdStopped(ctx: Ctx): Promise<void> {
     // Not writable: the stop itself still goes ahead.
   }
 }
+
+/** Refuse a command that would get in the way of a running update. */
+export const failUpdating = (ctx: Ctx): number =>
+  fail(ctx, { what: UPDATING, exit: 1, ref: "e_updating" });
 
 /** Let clients start the daemon again. Done by every explicit start. */
 export const releaseStopped = (ctx: Ctx): Promise<void> =>
@@ -231,6 +236,7 @@ export async function stopDaemonIfRunning(ctx: Ctx, onStopping?: () => void): Pr
  * take the daemon back to its own version.
  */
 export async function replaceStaleDaemon(ctx: Ctx): Promise<string | null> {
+  if (updateRunning(ctx)) return null;
   let running: string | undefined;
   try {
     const c = await ctx.connect(connectOpts(ctx, false));
@@ -285,6 +291,9 @@ async function startDaemon(ctx: Ctx, done: (pid: number | null) => string): Prom
 export async function runDaemon(ctx: Ctx, argv: string[]): Promise<number> {
   const t = ctx.theme;
   const sub = argv[0];
+  if (updateRunning(ctx) && (sub === "start" || sub === "stop" || sub === "restart")) {
+    return failUpdating(ctx);
+  }
   if (sub === "start") {
     await releaseStopped(ctx);
     const restarted = await replaceStaleDaemon(ctx);
@@ -311,7 +320,9 @@ export async function runDaemon(ctx: Ctx, argv: string[]): Promise<number> {
       return 0;
     } catch (e) {
       const problem = daemonProblem(t, e);
-      if (await isHeldStopped(ctx)) {
+      if (updateRunning(ctx)) {
+        ctx.out(`${t.status("info")} ${UPDATING}\n`);
+      } else if (await isHeldStopped(ctx)) {
         ctx.out(
           `${t.glyph("offline")} daemon stopped. Run ${cmd(t, "conveno daemon start")}, or start it from the Conveno app.\n`,
         );

@@ -24,6 +24,7 @@ describe("daemonProblem: every fix matches its why", () => {
   const cases: [ClientErrorKind, RegExp][] = [
     ["socket_path_too_long", /XDG_RUNTIME_DIR.*shorter directory/],
     ["no_daemon", /conveno daemon start/],
+    ["updating", /Wait for the update/],
     ["permission", /who owns the socket/],
     ["not_daemon", /Stop the process that owns the socket/],
     ["token_empty", /conveno daemon stop.*conveno daemon start/],
