@@ -414,6 +414,17 @@ describe("runUpdate", () => {
       expect(log.slice(-2)).toEqual([`install ${OLD}`, `start ${OLD}`]);
     });
 
+    it("keeps the new version when only npm's cleaning up was cut off", async () => {
+      const { run, log, bin } = start(() => {
+        writeFileSync(join(dir, "bin", "conveno"), "new");
+        rmSync(join(aside(), "dist"), { recursive: true });
+      });
+      expect(await runUpdate(run)).toEqual({ kind: "done" });
+      expect(log).toEqual(["stop", `install ${NEW}`, `start ${NEW}`]);
+      expect(readdirSync(bin)).toEqual(["conveno"]);
+      expect(readdirSync(dirname(pkg()))).toEqual(["cli"]);
+    });
+
     it("clears what an earlier cut off update left aside before it installs", async () => {
       const { run } = world({
         onInstall: () => {

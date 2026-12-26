@@ -311,10 +311,27 @@ const asideOf = (dir: string): string[] =>
     .filter((n) => n.startsWith(`.${basename(dir)}-`))
     .map((n) => join(dirname(dir), n));
 
-/** Copies an earlier install left aside. npm uses the same name again and would mix the two. */
+const binOf = (dir: string): string => {
+  const above = dirname(dirname(dirname(dir)));
+  return basename(above) === "lib" ? join(dirname(above), "bin") : above;
+};
+
+/** npm adds the command last, once every file is in place. */
+const hasCommand = (dir: string, platform: string): boolean =>
+  existsSync(join(binOf(dir), platform === "win32" ? "conveno.cmd" : "conveno"));
+
+/** The commands npm moved aside, and what they were called. */
+const commandsAside = (dir: string): { path: string; command: string }[] =>
+  readdirSync(binOf(dir)).flatMap((n) => {
+    const name = /^\.(conveno(?:\.cmd|\.ps1)?)-[^.]+$/.exec(n)?.[1];
+    return name ? [{ path: join(binOf(dir), n), command: join(binOf(dir), name) }] : [];
+  });
+
+/** What an install left aside. npm uses the same names again and would mix old and new. */
 function clearAside(dir: string): void {
   try {
     for (const d of asideOf(dir)) rmSync(d, { recursive: true, force: true });
+    for (const c of commandsAside(dir)) rmSync(c.path, { force: true });
   } catch {
     // Still in use: a mixed copy has another number of files, and is not put back.
   }
@@ -341,13 +358,9 @@ async function putBackMovedAside(dir: string, was: Found): Promise<void> {
       }
       await move(aside, dir);
     }
-    const above = dirname(dirname(dirname(dir)));
-    const bin = basename(above) === "lib" ? join(dirname(above), "bin") : above;
-    for (const name of readdirSync(bin)) {
-      const command = /^\.(conveno(?:\.cmd|\.ps1)?)-[^.]+$/.exec(name)?.[1];
-      if (!command) continue;
-      rmSync(join(bin, command), { force: true });
-      await move(join(bin, name), join(bin, command));
+    for (const { path, command } of commandsAside(dir)) {
+      rmSync(command, { force: true });
+      await move(path, command);
     }
     // Last: it takes seconds, and a closed Windows terminal leaves only a few.
     if (half) rmSync(half, { recursive: true, force: true });
@@ -476,10 +489,21 @@ export async function runUpdate(r: UpdateRun): Promise<UpdateOutcome> {
     };
   };
   /**
-   * Only the copy from before is trusted. A cut off install can leave the new one with its first
-   * files in place and thousands missing.
+   * A cut off install can leave the new copy with its first files in place and thousands missing.
+   * So only the copy from before is trusted, or a new npm copy that has its command.
    */
   const giveUp = async (reason: string, command = step.display): Promise<UpdateOutcome> => {
+    const fresh = await onDisk();
+    if (
+      installer === "npm" &&
+      was?.version !== r.version &&
+      fresh?.version === r.version &&
+      hasCommand(dir, r.install.platform) &&
+      (await start(fresh))
+    ) {
+      clearAside(dir);
+      return { kind: "done" };
+    }
     if (was && installer === "npm") await putBackMovedAside(dir, was);
     const at = await globalCopy(installer, dir, r.install);
     const found = lookAt(at);

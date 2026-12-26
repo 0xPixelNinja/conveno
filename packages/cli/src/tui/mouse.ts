@@ -370,7 +370,11 @@ export class FilteredStdin extends Readable {
   }
 
   setRawMode(on: boolean): this {
+    // Reading while raw mode ends starts a line read on Windows, and leaving the app's screen
+    // during one crashes the console.
+    if (!on) this.real.pause();
     this.real.setRawMode?.(on);
+    if (on && !this.shut) this.real.resume();
     this.raw = on;
     this.isRaw = on;
     this.report(on && this.hub.enabled);
