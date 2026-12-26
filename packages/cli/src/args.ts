@@ -172,8 +172,8 @@ export const COMMANDS: CommandSpec[] = [
     notes: [
       "--model and --effort pick the model and effort by the CLI's own names. A name the CLI does not offer",
       "leaves its default. In a window they become the CLI's launch flags; OpenCode has no effort flag.",
-      "--access sets what a background helper may do without asking: read (look only), edit (also",
-      "change files and fetch pages) or full (everything). Without it, your setting applies; full unless changed.",
+      "--access sets what a background helper may do without asking: read (look and fetch pages), edit (also",
+      "change files) or full (everything). Without it, your setting applies; full unless changed.",
       "By default the helper runs in the background and stays alive. Each message sent to",
       "it becomes its next prompt: right away when it is idle, else when its turn ends.",
       "--window opens the real CLI in a new terminal instead, so you can watch it and take over.",
