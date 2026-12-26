@@ -85,6 +85,13 @@ describe("uptimeText", () => {
 });
 
 describe("the background service screen", () => {
+  it("says a stop is kept when it asks", async () => {
+    const m = mount();
+    await flush();
+    await m.press("s", () => expect(m.frame()).toContain("Stop Conveno?"));
+    expect(m.frame().replace(/\s+/g, " ")).toContain("until you start it or log in again.");
+  });
+
   it("shows it running, with version, uptime and login start", async () => {
     const m = mount();
     await flush();
@@ -172,5 +179,44 @@ describe("the background service screen", () => {
     const m = mount();
     await flush();
     await m.press(ESC, () => expect(m.onBack).toHaveBeenCalled());
+  });
+});
+
+describe("the screen opened to restart", () => {
+  const open = (state: Partial<AppState>) => {
+    const restartService = vi.fn(async () => undefined);
+    const store = fakeStore(state, {}, () => NOW);
+    const r = render(
+      <Kit>
+        <DialogProvider>
+          <ServiceScreen
+            store={store}
+            deps={{
+              restartService,
+              stopService: async () => undefined,
+              startService: async () => undefined,
+              loginStart: async () => true,
+            }}
+            onBack={() => undefined}
+            restart
+          />
+        </DialogProvider>
+      </Kit>,
+    );
+    mounted.push(r);
+    return { r, restartService };
+  };
+
+  it("restarts once and says so", async () => {
+    const m = open(running);
+    await vi.waitFor(() => expect(m.r.lastFrame()).toContain("Conveno restarted."));
+    expect(m.restartService).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves a stopped Conveno stopped, and offers Start", async () => {
+    const m = open({ connection: "stopped", service: { heldStopped: true } });
+    await flush(5);
+    expect(m.r.lastFrame()).toContain("Conveno is stopped.");
+    expect(m.restartService).not.toHaveBeenCalled();
   });
 });

@@ -290,7 +290,7 @@ describe("store: the daemon goes away", () => {
     });
     await vi.waitFor(() => expect(store.getState().connection).toBe("stopped"));
     expect(store.getState().service?.heldStopped).toBe(true);
-    await expect(store.actions.send("x", "y")).rejects.toThrow(/Background service/);
+    await expect(store.actions.send("x", "y")).rejects.toThrow(/Stop or start Conveno/);
     held = false;
     await vi.waitFor(() => expect(store.getState().connection).toBe("ready"));
     expect(store.getState().service?.heldStopped).toBeUndefined();
@@ -532,7 +532,7 @@ describe("store: the background service", () => {
     await new Promise((r) => setTimeout(r, 150));
     expect(opens).toBe(1);
     expect(store.getState().connection).toBe("stopped");
-    await expect(store.actions.send("x", "hi")).rejects.toThrow(/Background service/);
+    await expect(store.actions.send("x", "hi")).rejects.toThrow(/Stop or start Conveno/);
 
     await store.actions.resumeService();
     expect(opens).toBe(2);

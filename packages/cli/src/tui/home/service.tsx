@@ -1,5 +1,5 @@
 /**
- * "Background service": whether Conveno's background part runs, its version, how long it has run
+ * "Stop or start Conveno" (and "Restart Conveno"): whether Conveno's background part runs, its version, how long it has run
  * and whether it starts at login, with Restart, Stop and Start. A stop here is kept: the app does
  * not start the service again until the person does.
  */
@@ -17,6 +17,10 @@ export interface ServiceProps {
   store: Store;
   deps: Pick<HomeDeps, "stopService" | "startService" | "restartService" | "loginStart">;
   onBack(): void;
+  /** Restart as soon as the screen opens, unless Conveno is stopped. */
+  restart?: boolean;
+  /** A restart, stop or start is under way, or has ended. */
+  onBusy?(busy: boolean): void;
 }
 
 type Act = "restart" | "stop" | "start";
@@ -52,11 +56,14 @@ function uptimeOf(startedAt: string | undefined, now: number): string {
   return Number.isNaN(at) ? "unknown" : uptimeText(now - at);
 }
 
-export function ServiceScreen({ store, deps, onBack }: ServiceProps) {
+export function ServiceScreen({ store, deps, onBack, restart, onBusy }: ServiceProps) {
   const k = useKit();
   const room = useRoom();
   const state = useStoreState(store);
-  const [phase, setPhase] = useState<Phase>({ at: "view" });
+  const [auto] = useState(() => !!restart && runningOf(store.getState().connection) !== "no");
+  const [phase, setPhase] = useState<Phase>(
+    auto ? { at: "working", act: "restart" } : { at: "view" },
+  );
   const [login, setLogin] = useState<boolean | undefined>();
   const [, tick] = useState(0);
   const live = useRef(true);
@@ -115,6 +122,18 @@ export function ServiceScreen({ store, deps, onBack }: ServiceProps) {
     })();
   };
 
+  const started = useRef(false);
+  useEffect(() => {
+    if (!auto || started.current) return;
+    started.current = true;
+    run("restart");
+  });
+
+  const busy = phase.at === "working";
+  useEffect(() => {
+    onBusy?.(busy);
+  }, [busy, onBusy]);
+
   useKeys((input, key) => {
     if (phase.at === "working") return;
     if (phase.at === "confirm") {
@@ -149,7 +168,7 @@ export function ServiceScreen({ store, deps, onBack }: ServiceProps) {
         <Lede>Stop Conveno?</Lede>
         <Quiet>
           Your AI tools can't reach each other until Conveno starts again. Your tools themselves
-          keep running.
+          keep running. It stays stopped until you start it or log in again.
         </Quiet>
         <Keys
           keys={[

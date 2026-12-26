@@ -77,6 +77,8 @@ interface DialogOptions {
    * also keeps the status line above it (a toast) readable.
    */
   keepRows?: 1 | 2;
+  /** The dialog's first row, instead of the one its size picks: a long list in a short window. */
+  top?: number;
 }
 
 interface Entry extends DialogOptions {
@@ -162,6 +164,7 @@ export function dialogBox(
   rows: number,
   size: DialogSize = "medium",
   keepRows: 1 | 2 = 1,
+  at?: number,
 ): { top: number; left: number; width: number; maxHeight: number; full: boolean } {
   const full = !atLeast(breakpointOf(columns), "medium");
   if (full) return { top: 0, left: 0, width: columns, maxHeight: rows, full };
@@ -172,7 +175,7 @@ export function dialogBox(
   const width = span - wanted <= 8 ? span : wanted;
   // A large dialog holds a screen's worth (Your tools, Other computers): it starts higher, so a
   // 24-row window has room for its whole list.
-  const top = Math.max(1, Math.floor(rows / (size === "large" ? 8 : 4)));
+  const top = at ?? Math.max(1, Math.floor(rows / (size === "large" ? 8 : 4)));
   return {
     top,
     left: Math.floor((columns - width) / 2),
@@ -322,7 +325,7 @@ function DialogLayer({
   // A click outside the panel closes it; a click inside that nothing else takes does nothing.
   useClick(backdrop, onOutside, { isActive: active });
   useClick(panel, () => undefined, { isActive: active });
-  const place = dialogBox(columns, rows, entry.size, entry.keepRows);
+  const place = dialogBox(columns, rows, entry.size, entry.keepRows, entry.top);
   const label =
     entry.label ??
     (entry.dismissable === false ? undefined : entry.back ? "esc back" : "esc close");
@@ -397,7 +400,11 @@ export function DialogSelect({
   const [index, setIndex, getIndex] = useLiveState(0);
   const narrow = (text: string): ChoiceItem[] => {
     const t = text.trim().toLowerCase();
-    return t ? items.filter((i) => `${i.label} ${i.hint ?? ""}`.toLowerCase().includes(t)) : items;
+    return t
+      ? items.filter((i) =>
+          `${i.label} ${i.hint ?? ""} ${i.keywords ?? ""}`.toLowerCase().includes(t),
+        )
+      : items;
   };
   const shown = narrow(query);
   const at = Math.min(index, Math.max(0, shown.length - 1));

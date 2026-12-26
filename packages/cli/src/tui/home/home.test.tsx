@@ -630,6 +630,16 @@ describe("home: keys", () => {
   });
 });
 
+describe("home: the key bar with a session", () => {
+  it("keeps q quit at 80 columns and drops r rename first", async () => {
+    const m = mount({ columns: 80, rows: 24, state: team(6) });
+    await flush();
+    const bar = m.lines().at(-1) ?? "";
+    expect(bar).toContain("q quit");
+    expect(bar).not.toContain("r rename");
+  });
+});
+
 describe("home: the activity log", () => {
   it("opens on a, scrolls with the wheel and closes on esc, with or without the Activity box", async () => {
     const many = Array.from({ length: 40 }, (_, i) => ({
@@ -777,7 +787,8 @@ describe("home: the menu", () => {
       ["your tools", "╭─ Your tools"],
       ["other computers", "╭─ Other computers"],
       ["account", "╭─ Account"],
-      ["background service", "╭─ Background service"],
+      ["stop or start", "╭─ Stop or start Conveno"],
+      ["restart", "╭─ Restart Conveno"],
       ["uninstall", "╭─ Uninstall Conveno"],
     ]) {
       await m.press("/", () => expect(m.frame()).toContain("What would you like"));
@@ -917,7 +928,7 @@ describe("home: the menu groups", () => {
     expect(f).not.toContain("This session");
     expect(f).not.toContain("Send a message");
     for (const l of empty) expect(f).toContain(l);
-    expect(f).not.toContain("Update Conveno");
+    expect(f).toContain("Update Conveno");
   });
 
   it("shows This session for a normal session, with Remove but not Stop", async () => {
@@ -928,7 +939,6 @@ describe("home: the menu groups", () => {
     expect(f).not.toContain("Put in charge");
     expect(f).toContain("Remove this session");
     expect(f).not.toContain("Stop this helper");
-    expect(f).not.toContain("Update Conveno");
   });
 
   it("shows Stop only for a helper on this computer", async () => {
@@ -944,7 +954,7 @@ describe("home: the menu groups", () => {
     expect(m.frame()).toContain("Remove this session");
   });
 
-  it("shows the groups in order, with Update Conveno when one is known", async () => {
+  it("shows the groups and the Conveno rows in order", async () => {
     const m = mount({
       rows: 40,
       state: { ...team(2), update: { current: "0.2.1", latest: "0.2.2" } },
@@ -955,7 +965,15 @@ describe("home: the menu groups", () => {
     const at = ["This session", "Team", "Settings", "Conveno  "].map((h) => f.indexOf(h));
     expect(at.every((n) => n >= 0)).toBe(true);
     expect([...at].sort((a, b) => a - b)).toEqual(at);
-    expect(f.indexOf("Update Conveno")).toBeLessThan(f.indexOf("Uninstall Conveno"));
+    const own = [
+      "Restart Conveno",
+      "Stop or start Conveno",
+      "Update Conveno",
+      "Uninstall Conveno",
+      "Quit (Conveno keeps running)",
+    ].map((l) => f.indexOf(l));
+    expect(own.every((n) => n >= 0)).toBe(true);
+    expect([...own].sort((a, b) => a - b)).toEqual(own);
     expect(f).not.toContain("Helper access");
     expect(f).not.toContain("Set up tools");
   });
@@ -990,6 +1008,65 @@ describe("home: the menu groups", () => {
     expect(m.frame()).toContain("Nothing matches.");
   });
 
+  it("finds the service rows by words it does not show", async () => {
+    for (const [word, rows] of [
+      ["restart", ["Restart Conveno", "Stop or start Conveno"]],
+      ["daemon", ["Restart Conveno", "Stop or start Conveno"]],
+      ["service", ["Restart Conveno", "Stop or start Conveno"]],
+      ["background", ["Restart Conveno", "Stop or start Conveno"]],
+      ["version", ["Stop or start Conveno", "Update Conveno"]],
+    ] as const) {
+      const m = mount({ rows: 40, state: team(2) });
+      await flush();
+      await m.press("/", () => expect(m.frame()).toContain("What would you like"));
+      await type(m, word);
+      for (const r of rows) expect(m.frame()).toContain(r);
+      expect(m.frame()).not.toContain("Uninstall Conveno");
+      expect(m.frame()).not.toContain("daemon background");
+      m.r.unmount();
+    }
+  });
+
+  it("restarts from the menu and shows the result", async () => {
+    const restartService = vi.fn(async () => undefined);
+    const m = mount({
+      state: team(2),
+      actions: { pauseService: async () => undefined, resumeService: async () => undefined },
+      deps: fakeDeps({ restartService }),
+    });
+    await flush();
+    await m.press("/", () => expect(m.frame()).toContain("What would you like"));
+    await type(m, "restart");
+    await m.press("\r", () => expect(m.frame()).toContain("Conveno restarted."));
+    expect(restartService).toHaveBeenCalledTimes(1);
+    await m.press(ESC, () => expect(m.frame()).not.toContain("Conveno restarted."));
+    expect(m.frame()).toContain("What would you like");
+  });
+
+  it("says nothing about the service when quit during an uninstall or a restart", async () => {
+    for (const [query, keys] of [
+      ["restart", ["\r"]],
+      ["uninstall", ["\r", "y"]],
+    ] as const) {
+      const never = () => new Promise<void>(() => undefined);
+      const m = mount({
+        state: team(2),
+        actions: { pauseService: async () => undefined },
+        deps: fakeDeps({ restartService: never, stopService: never }),
+      });
+      await flush();
+      await m.press("/", () => expect(m.frame()).toContain("What would you like"));
+      await type(m, query);
+      for (const k of keys) {
+        m.r.stdin.write(k);
+        await flush(5);
+      }
+      await vi.waitFor(() => expect(m.frame()).toMatch(/Restarting|Removing/));
+      await m.press("\x03", () => expect(m.onQuit).toHaveBeenCalledWith(""));
+      m.r.unmount();
+    }
+  });
+
   it("keeps every shortcut on its row", async () => {
     const m = mount({
       rows: 40,
@@ -1007,11 +1084,11 @@ describe("home: the menu groups", () => {
       "Show all the activity": "a",
       "Your tools": "c",
       "Update Conveno": "u",
-      Quit: "q",
+      "Quit (Conveno keeps running)": "q",
     };
     for (const [label, key] of Object.entries(hints)) {
       expect(f.split("\n").find((l) => l.includes(label))).toMatch(
-        new RegExp(`${label}\\s+${key}\\b`),
+        new RegExp(`${label.replace(/[()]/g, "\\$&")}\\s+${key}\\b`),
       );
     }
   });
@@ -1065,8 +1142,11 @@ describe("home: the menu groups", () => {
         "Show all the activity",
         "Helper settings",
         "Other computers",
+        "Restart Conveno",
+        "Stop or start Conveno",
+        "Update Conveno",
         "Uninstall Conveno",
-        "Quit",
+        "Quit (Conveno keeps running)",
       ]) {
         expect(f, `${columns}x${rows} ${l}`).toContain(l);
       }

@@ -701,17 +701,17 @@ const cases: Case[] = [
     id: "service-running",
     state: { ...team(5), service: { version: "0.2.1", startedAt: "2026-11-27T09:12:00.000Z" } },
     now: Date.parse("2026-11-29T15:30:00.000Z"),
-    keys: menu("background service"),
+    keys: menu("stop or start"),
   },
   {
     id: "service-confirm",
     state: { ...team(5), service: { version: "0.2.1" } },
-    keys: [...menu("background service"), "s"],
+    keys: [...menu("stop or start"), "s"],
   },
   {
     id: "service-stopped",
     state: { ...team(5), connection: "stopped", service: { heldStopped: true } },
-    keys: menu("background service"),
+    keys: menu("stop or start"),
   },
   {
     id: "service-failed",
@@ -721,7 +721,7 @@ const cases: Case[] = [
         throw new Error(`Conveno wouldn't stop. Close your AI tools and try again. ${WINPATH}`);
       },
     }),
-    keys: [...menu("background service"), "s", "y", "WAIT"],
+    keys: [...menu("stop or start"), "s", "y", "WAIT"],
     must: [WINPATH],
   },
   {

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Changed
+
+- The app's menu has "Restart Conveno", "Stop or start Conveno" (was "Background service"), "Update Conveno" (now always there) and "Quit (Conveno keeps running)". Searching the menu for daemon, service, background, restart or version finds them.
+- After the app closes, one line says whether Conveno is still running or stopped, and the command to change that.
+- At 80 columns "q quit" stays in the key bar.
+- The stop question says Conveno stays stopped until you start it or log in again.
+- After an update the app says to close it and open it again, not to "restart Conveno".
+
 ### Fixed
 
 - A helper's request is no longer approved when the helper loses the connection to Conveno while the question is open, with unanswered requests set to "allow". It asks again after reconnecting, within the same time limit, and denies if that limit passes first.
