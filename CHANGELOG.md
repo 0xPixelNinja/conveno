@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.10 (2026-12-26)
+
+The stable release of the 0.2.10 test builds (rc.1 to rc.3, below). In short:
+
+- OpenCode: a session you use through OpenCode's web page is listed and can be messaged once you send a prompt there.
+- The app's menu has Restart Conveno, Stop or start Conveno and Update Conveno. After you quit, one line says whether Conveno is still running and how to change that.
+- An update you stop, or one that fails, no longer leaves Conveno stopped or half installed. The version you had is put back.
+- Windows: quitting the app no longer crashes the console.
+- A helper's request is no longer approved when the helper loses its connection while the question is open.
+- Updates work with pnpm 12.
+- The README and SECURITY.md say plainly what helpers may do, which ways into each tool its maker does not document, and what has not been tested.
+
 ## 0.2.10-rc.3 (2026-12-26)
 
 ### Fixed
