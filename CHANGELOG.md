@@ -13,6 +13,13 @@
 ### Fixed
 
 - A helper's request is no longer approved when the helper loses the connection to Conveno while the question is open, with unanswered requests set to "allow". It asks again after reconnecting, within the same time limit, and denies if that limit passes first.
+- Stopping an update half way (Ctrl+C, a closed terminal) no longer leaves Conveno stopped and "not set up". `conveno update` ends the install, starts the version that is installed, and exits with an error. In the app, `q` and Ctrl+C wait until the update is done.
+- A failed update starts Conveno again, unless you had stopped it before.
+- If a new version's background service does not start, the update puts the version you had back and says so, instead of saying "Updated".
+- Updates with pnpm 12 no longer report a failure after a good install, and the background service starts from the new copy.
+- While Conveno updates, AI tools and commands say "Conveno is updating. Try again in a minute." and do not start it. `conveno status` says it too. AI tools opened before you installed this version may still start their own copy during an update; the update then replaces it.
+- An update checks that it can write to the global install folder before it stops anything.
+- A stable version is no longer offered a test version that a test build had found.
 
 ## 0.2.10-rc.1 (2026-12-25)
 

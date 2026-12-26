@@ -16,11 +16,11 @@ import {
 } from "./apply.js";
 import { COMMANDS, parseFlags } from "./args.js";
 import type { Ctx } from "./ctx.js";
-import { stopDaemonIfRunning } from "./daemon.js";
+import { failUpdating, stopDaemonIfRunning } from "./daemon.js";
 import { cmd, columns, fail, plainError, plural, seconds, tilde } from "./fmt.js";
 import { collectPlans, confirmAndApply, detectAll, reportFailures, staleFailure } from "./init.js";
 import { disableLoginStart } from "./login-start.js";
-import { settingsFile } from "./tools.js";
+import { settingsFile, updateRunning } from "./tools.js";
 
 const NOTE: Record<EntryAction, string> = {
   restore: "restored byte for byte",
@@ -57,6 +57,7 @@ function clearChoice(ctx: Ctx): void {
  * would start it again within seconds, so a marker tells automatic clients not to.
  */
 async function stopDaemonOnUninstall(ctx: Ctx, track: Track): Promise<number> {
+  if (updateRunning(ctx)) return failUpdating(ctx);
   // Once the person has said yes and before anything goes: read the id now, send at the end.
   track.send = ctx.usage?.begin();
   try {

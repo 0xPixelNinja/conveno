@@ -7,6 +7,7 @@ import {
   type DeliveryCapabilities,
   type Detection,
   type DoctorWarning,
+  UPDATING,
   versionLabel,
 } from "@conveno/core";
 import { acpDoctorLines } from "./acp-doctor.js";
@@ -17,7 +18,7 @@ import { daemonProblem } from "./daemonError.js";
 import { cmd, columns, errorBlock, fail, plainError, plural, warnBlock } from "./fmt.js";
 import { workerAccessLine } from "./helper-access.js";
 import { cliListExample, parseCliList } from "./init.js";
-import { chosenTools, HELD_STOPPED, isUninstalled, NOT_SET_UP } from "./tools.js";
+import { chosenTools, HELD_STOPPED, isUninstalled, NOT_SET_UP, updateRunning } from "./tools.js";
 import { VERSION } from "./version.js";
 import { flagged, loadRules, versionBlock } from "./versions.js";
 
@@ -193,6 +194,10 @@ export async function runDoctor(ctx: Ctx, argv: string[] = []): Promise<number> 
     }
     adapters = picked;
     if (typeof parsed.values.cli === "string") chosen = new Set(picked.map((a) => a.cli));
+  }
+  if (updateRunning(ctx)) {
+    ctx.out(`${t.status("info")} ${UPDATING}\n`);
+    return 0;
   }
   if (isUninstalled(ctx)) {
     ctx.out(`${t.status("info")} ${NOT_SET_UP.replace("conveno", cmd(t, "conveno"))}\n`);

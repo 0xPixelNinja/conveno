@@ -100,6 +100,8 @@ export interface ProcHandle {
   onClose(cb: (code: number | null) => void): void;
   onError(cb: (e: { code?: string; message: string }) => void): void;
   kill(): void;
+  /** Ask it to end, so it can clean up after itself. Default: `kill`. */
+  stop?(): void;
 }
 
 export interface InstallDeps {
@@ -135,6 +137,17 @@ export function realInstallDeps(): InstallDeps {
         ...(plan.windowsVerbatimArguments ? { windowsVerbatimArguments: true } : {}),
       });
       return {
+        ...(platform === "win32"
+          ? {}
+          : {
+              stop: () => {
+                try {
+                  if (child.pid) process.kill(-child.pid, "SIGTERM");
+                } catch {
+                  // It ended by itself.
+                }
+              },
+            }),
         onData: (cb) => {
           child.stdout?.setEncoding("utf8").on("data", cb);
           child.stderr?.setEncoding("utf8").on("data", cb);
@@ -166,6 +179,8 @@ export function realInstallDeps(): InstallDeps {
 // biome-ignore lint/suspicious/noControlCharactersInRegex: strips terminal colour codes
 const ANSI = /\u001b\[[0-9;?]*[A-Za-z]/g;
 const LOG_MAX_LINES = 200;
+/** How long an installer that was asked to end may clean up. npm can wait for a slow download. */
+const STOP_GRACE_MS = 3_000;
 
 interface RunOutcome {
   code: number | null;
@@ -178,6 +193,7 @@ function runOne(
   step: InstallStep,
   deps: InstallDeps,
   onProgress: (line: string) => void,
+  signal?: AbortSignal,
 ): Promise<RunOutcome> {
   const plan = planSpawn(step.file, step.args, {
     platform: deps.platform,
@@ -199,10 +215,21 @@ function runOne(
       proc?.kill();
       finish({ code: null, timedOut: true });
     }, deps.timeoutMs ?? INSTALL_TIMEOUT_MS);
+    let grace: ReturnType<typeof setTimeout> | undefined;
+    const stop = () => {
+      if (!proc) return;
+      (proc.stop ?? proc.kill)();
+      grace = setTimeout(() => {
+        proc?.kill();
+        finish({ code: null, timedOut: false });
+      }, STOP_GRACE_MS);
+    };
     function finish(o: Omit<RunOutcome, "lines">): void {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      clearTimeout(grace);
+      signal?.removeEventListener("abort", stop);
       if (pending) emit(pending);
       resolve({ ...o, lines });
     }
@@ -219,6 +246,7 @@ function runOne(
     });
     proc.onError((e) => finish({ code: null, timedOut: false, spawnError: e }));
     proc.onClose((code) => finish({ code, timedOut: false }));
+    signal?.addEventListener("abort", stop, { once: true });
   });
 }
 
@@ -243,11 +271,12 @@ function friendlyReason(log: string, code: number | null): string {
   return `The installer failed (exit code ${code}).`;
 }
 
-/** Run install or update steps one after another. Stops at the first failure. */
+/** Run install or update steps one after another. Stops at the first failure, or on `signal`. */
 export async function runSteps(
   steps: InstallStep[],
   deps: InstallDeps,
   onProgress: (line: string) => void,
+  signal?: AbortSignal,
 ): Promise<InstallResult> {
   const all: string[] = [];
   const fail = (reason: string): InstallResult => ({
@@ -256,7 +285,8 @@ export async function runSteps(
     log: all.slice(-LOG_MAX_LINES).join("\n"),
   });
   for (const step of steps) {
-    const out = await runOne(step, deps, onProgress);
+    if (signal?.aborted) return fail("The install was stopped.");
+    const out = await runOne(step, deps, onProgress, signal);
     all.push(...out.lines);
     if (out.timedOut) {
       return fail("The install took longer than 10 minutes, so Conveno stopped it.");
@@ -296,9 +326,13 @@ export async function runInstall(
 
 // ---- find after install -------------------------------------------------------------------
 
-/** Run `npm prefix -g` and return its first output line. Undefined on any failure. */
-function npmPrefix(deps: InstallDeps): Promise<string | undefined> {
-  const plan = planSpawn(isWin(deps.platform) ? "npm.cmd" : "npm", ["prefix", "-g"], {
+/** What a command prints, stdout and stderr together. Undefined when it fails or takes 15 s. */
+export function capture(
+  file: string,
+  args: string[],
+  deps: InstallDeps,
+): Promise<string | undefined> {
+  const plan = planSpawn(file, args, {
     platform: deps.platform,
     env: deps.env,
     isFile: deps.isFile,
@@ -327,11 +361,15 @@ function npmPrefix(deps: InstallDeps): Promise<string | undefined> {
       out += c;
     });
     proc.onError(() => end(undefined));
-    proc.onClose((code) =>
-      end(code === 0 ? out.split(/\r?\n/)[0]?.trim() || undefined : undefined),
-    );
+    proc.onClose((code) => end(code === 0 ? out : undefined));
   });
 }
+
+/** The first line of `npm prefix -g`. Undefined on any failure. */
+const npmPrefix = async (deps: InstallDeps): Promise<string | undefined> =>
+  (await capture(isWin(deps.platform) ? "npm.cmd" : "npm", ["prefix", "-g"], deps))
+    ?.split(/\r?\n/)[0]
+    ?.trim() || undefined;
 
 /** Folders each install route is known to use, beyond what PATH already has. */
 async function extraDirs(cli: InstallCli, deps: InstallDeps): Promise<string[]> {

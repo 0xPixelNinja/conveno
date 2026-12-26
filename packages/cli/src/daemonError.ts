@@ -65,6 +65,8 @@ export function daemonProblem(t: Theme, e: unknown): DaemonProblem {
       };
     case "connection":
       return { why, fix: `Run ${status}, then try again.`, notRunning: false };
+    case "updating":
+      return { why, fix: "Wait for the update to finish, then try again.", notRunning: false };
     case "stopped":
       return {
         why,

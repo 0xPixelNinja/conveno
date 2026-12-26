@@ -96,6 +96,8 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
   const [toast, setToast] = useState<{ text: string; tone: ToastTone; n: number } | undefined>();
   const [flash, setFlash] = useState<Flash | undefined>();
   const toasts = useRef(0);
+  /** An update is replacing the files: quitting now would cut it off half way. */
+  const updating = useRef(false);
 
   const say = (text: string, tone: ToastTone = "ok"): void => {
     toasts.current += 1;
@@ -339,13 +341,23 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
   };
 
   const startUpdate = (back = false): boolean => {
-    dialog.push(<UpdateScreen actions={actions} update={state.update} onBack={goBack} />, {
-      title: "Update Conveno",
-      size: "medium",
-      dismissable: false,
-      label: "esc back",
-      back,
-    });
+    dialog.push(
+      <UpdateScreen
+        actions={actions}
+        update={state.update}
+        onWorking={(on) => {
+          updating.current = on;
+        }}
+        onBack={goBack}
+      />,
+      {
+        title: "Update Conveno",
+        size: "medium",
+        dismissable: false,
+        label: "esc back",
+        back,
+      },
+    );
     return true;
   };
 
@@ -674,7 +686,7 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
 
   useInput((input, key) => {
     // A prompt with text in it clears that first.
-    if (key.ctrl && input === "c" && !dialog.drafting()) quit();
+    if (key.ctrl && input === "c" && !dialog.drafting() && !updating.current) quit();
   });
 
   useKeys((input, key) => {

@@ -336,7 +336,9 @@ One screen, laid out by breakpoint with the kit (see `kit/index.ts`), using the 
   shows the status line notice and the `u` key. `u` installs exactly the announced version
   with the package manager that installed Conveno (npm, pnpm, yarn or bun, read from where the
   script lives), with progress. It keeps the background service stopped during the install, then
-  starts it from the new files and checks that it runs that version. The result is plain: "Conveno
+  starts it from the new files and checks that it runs that version; if it does not, it puts the
+  version before back. A failed update starts the service again, unless the person had stopped it.
+  `q` and `ctrl+c` do not quit while it works: "Updating. This can't be stopped half way." The result is plain: "Conveno
   0.2.2 is installed. Close Conveno and open it again to use it." When the install method is unknown (npx, a project folder), the dialog
   shows the one command to run. Without a known update, `u` asks npm right then, even when the daily
   check is off.

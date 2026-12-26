@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { ConvenoError } from "@conveno/core";
+import { ConvenoError, UPDATING_MAX_MS, writeUpdating } from "@conveno/core";
 import { type EventPayload, newSessionId, RpcErrorCode } from "@conveno/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ClientError, connect } from "./index.js";
@@ -279,6 +279,45 @@ describe("connect", () => {
     expect((err as ClientError).kind).toBe("uninstalled");
     expect((err as Error).message).toContain("conveno setup");
     expect(existsSync(marker)).toBe(true);
+  });
+
+  it("starts nothing while an update runs, and says so to every kind", async () => {
+    const dir = await tempDataDir();
+    const marker = join(dir, "updating");
+    const started = join(dir, "started");
+    const entry = join(dir, "d.mjs");
+    await writeFile(
+      entry,
+      `import { writeFileSync } from "node:fs"; writeFileSync(${JSON.stringify(started)}, "");`,
+    );
+    const at = { dataDir: dir, socketPath: tempSocketPath(dir), daemonEntry: entry };
+    writeUpdating(marker);
+    for (const o of [
+      { kind: "adapter" },
+      { kind: "cli" },
+      { kind: "cli", autoStart: false },
+    ] as const) {
+      const err = await connect({ ...at, ...o, startTimeoutMs: 200 }).catch((e: unknown) => e);
+      expect((err as ClientError).kind).toBe("updating");
+      expect((err as Error).message).toBe("Conveno is updating. Try again in a minute.");
+    }
+    // An MCP server stays open and answers its calls with the same words.
+    const mcp = await connect({ ...at, kind: "mcp", startTimeoutMs: 200 });
+    closers.push(() => mcp.close());
+    await expect(mcp["session.list"]({})).rejects.toThrow("Conveno is updating.");
+    expect(existsSync(started)).toBe(false);
+    expect(existsSync(marker)).toBe(true);
+
+    // The updater itself may start it, and so may anyone once the updater has died.
+    await connect({ ...at, kind: "cli", duringUpdate: true, startTimeoutMs: 2_000 }).catch(
+      () => undefined,
+    );
+    expect(existsSync(started)).toBe(true);
+    await rm(started);
+    writeUpdating(marker, Date.now() - UPDATING_MAX_MS - 1_000);
+    await connect({ ...at, kind: "adapter", startTimeoutMs: 2_000 }).catch(() => undefined);
+    expect(existsSync(started)).toBe(true);
+    expect(existsSync(marker)).toBe(false);
   });
 
   it("does not start the daemon while Conveno is held stopped, for any kind", async () => {

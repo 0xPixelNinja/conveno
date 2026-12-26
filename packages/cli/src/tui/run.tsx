@@ -4,7 +4,7 @@ import { ClientError } from "@conveno/client";
 import { render } from "ink";
 import type { Ctx } from "../ctx.js";
 import { connectOpts } from "../ctx.js";
-import { replaceStaleDaemon } from "../daemon.js";
+import { failUpdating, replaceStaleDaemon } from "../daemon.js";
 import { daemonProblem } from "../daemonError.js";
 import { cmd, fail } from "../fmt.js";
 import { App } from "./App.js";
@@ -61,6 +61,7 @@ export async function runTui(ctx: Ctx, opts: { start?: "setup" } = {}): Promise<
     first = await ctx.connect(connectOpts(ctx, true));
   } catch (e) {
     // Held stopped: the app still opens, says so, and offers Start in its menu.
+    if (e instanceof ClientError && e.kind === "updating") return failUpdating(ctx);
     if (!(e instanceof ClientError && e.kind === "stopped")) {
       const problem = daemonProblem(ctx.theme, e);
       return fail(ctx, {
