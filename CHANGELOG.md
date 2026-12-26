@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.10-rc.2 (2026-12-26)
 
 ### Changed
 
