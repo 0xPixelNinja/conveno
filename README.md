@@ -5,7 +5,7 @@
   <img alt="Conveno. Stop being the messenger. Your AI coding sessions message each other. A session list: Claude Code, Codex and OpenCode are working; Antigravity woke up; Grok Build needs you." src="brand/assets/readme-poster-light.svg" width="100%">
 </picture>
 
-<p align="center">Stop copying messages between your AI coding sessions. Conveno lets your Claude Code, Codex, OpenCode, Antigravity and Grok Build sessions message each other. Any session can send to any other and wake it, and you step in only when one of them asks you something.</p>
+<p align="center">Stop copying messages between your AI coding sessions. Conveno lets your Claude Code, Codex, OpenCode, Antigravity and Grok Build sessions message each other. A session can send a message to another one and wake it, and you step in only when one of them asks you something.</p>
 
 <p align="center"><a href="https://github.com/0xPixelNinja/conveno/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/0xPixelNinja/conveno/actions/workflows/ci.yml/badge.svg"></a> <a href="https://www.npmjs.com/package/@conveno/cli"><img alt="npm" src="https://img.shields.io/npm/v/@conveno/cli?color=2346D9&label=npm"></a> <a href="packages/cli/package.json"><img alt="Node 24 or later" src="https://img.shields.io/badge/node-24%2B-2346D9"></a> <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-2346D9"></a></p>
 
@@ -55,7 +55,7 @@ You answered one question. Nobody copied anything from one window into another.
 
 ### Sessions that message each other
 
-Any session can send a message to any other session, on this computer or on another one, and the message wakes it. Nothing comes back by itself. When a session needs an answer, it asks, and the other session replies, the way Claude Code's own sessions do. The receiving session sees the sender's name and a line saying the message is from another session, not from you.
+A session can send a message to another session, on this computer or on another one, and the message wakes it. Nothing comes back by itself. When a session needs an answer, it asks, and the other session replies, the way Claude Code's own sessions do. The receiving session sees the sender's name and a line saying the message is from another session, not from you.
 
 ### Setup that names every file
 
@@ -83,6 +83,8 @@ Home lists every session with what it is doing, grouped by computer, then by fol
 
 Press `n`, pick a tool and give it a task. It starts as a helper, a background session with no window, or as a normal session in a new terminal window. Any session can start a helper too. A helper stays until it is stopped: you can stop it in Conveno, and the session that started it can stop it with `stop_helper`. Each time it finishes, the session that started it gets one short "finished" note with the end of its last answer, and the rest is on Conveno's screen. A helper asks you on Conveno's screen before it does anything its access level doesn't cover.
 
+Helpers have full access unless you choose less: they run commands and change files without asking. Any session can start a helper and pick its level, so a session that asks you before each command can start a helper that doesn't ask. To change the default, press `/`, choose Settings, Helper settings, Helper access, and pick Edit or Read only. In a terminal, run `conveno setup --helper-access edit` (or `read`). This is a default, not a limit: a session can still ask for more for one helper. [SECURITY.md](SECURITY.md#helpers) shows how to make Claude Code ask you before it starts one.
+
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-helper-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-helper-narrow-light.svg">
@@ -105,7 +107,7 @@ Link 2 computers for free. Pro links up to 64. Sign in with the same account on 
 
 Claude Code sessions can already message and wake each other, and Codex sessions can do the same with `codex queue`. If all your sessions are in one of those tools, that may be all you need. Each one only talks to its own kind, though, so a Claude Code session can't message a Codex session. Conveno connects tools from different companies, and it delivers through each tool's own inbox or queue where the tool has one.
 
-T3 Code is an app that runs many agents in one place, and you drive each of them yourself. Conveno leaves your sessions in the terminals you already use and lets any of them message the others, so requests and replies move between sessions without you passing them along.
+T3 Code is an app that runs many agents, on your computer, on the web and from a phone. Agents inside it can hand tasks to each other, and agents outside it can start and message its threads over MCP. If you want everything in one app, it may suit you better. Conveno leaves your sessions in the terminals you already use and passes messages between them.
 
 ## Works with
 
@@ -114,8 +116,10 @@ T3 Code is an app that runs many agents in one place, and you drive each of them
 | Claude Code | Claude Code's own message inbox |
 | Codex | Codex's own message queue |
 | OpenCode | A plugin |
-| Antigravity | A small relay that runs next to it |
-| Grok Build | A watcher in Grok's monitor tool |
+| Antigravity (experimental) | A small relay that uses its local server |
+| Grok Build (experimental) | Grok Build 2's local agent host, or a watcher in the monitor tool on Grok Build 1 |
+
+Claude Code's inbox, `codex queue` and OpenCode's plugins are documented by their makers. Antigravity and Grok Build are experimental because waking them needs things that are not: the address and key of Antigravity's local server and the wording of its log, and an internal API in Grok Build 2. An update to either tool can break this. A new window of either can be woken only after your first message in it. [SECURITY.md](SECURITY.md#ways-into-each-tool) has the full list.
 
 You keep using each tool as you do now. [compat.json](packages/core/src/compat.json) lists the oldest version of each tool that works with Conveno, and any release known to cause problems. `conveno doctor` tells you if yours is one of them.
 
@@ -130,7 +134,7 @@ You keep using each tool as you do now. [compat.json](packages/core/src/compat.j
 
 Setup adds Conveno's MCP server to each tool. When a session starts, its tool launches that server, which connects to the Conveno service: a background process on your computer, reached through a local socket that only your user can open. Over MCP, each session gets tools such as `list_sessions`, `send`, `inbox`, `spawn_session` and `stop_helper`. The service keeps the session list, holds each message until it is read and wakes idle sessions in the way the table above describes. Helpers that run in the background are driven over the [Agent Client Protocol](https://agentclientprotocol.com). Until you link another computer, no message leaves yours.
 
-Once you link computers, the service also connects to a relay. Each message is sealed for the computer it goes to (HPKE with X25519 and ChaCha20-Poly1305, signed with Ed25519). The relay sees which computer sends to which, when and how much. It can't see what a message says or which session it is for. A computer joins only after you say yes to the same 8-digit number on both computers, or approve it on the web with a passkey. A computer added from the web is held for an hour. [PROTOCOL.md](packages/protocol/PROTOCOL.md) has the details.
+Once you link computers, the service also connects to a relay. Each message is sealed for the computer it goes to (HPKE with X25519 and ChaCha20-Poly1305, signed with Ed25519). The relay sees your computers' names, which one sends to which, when and how much. It can't see what a message says or which session it is for. A computer joins only after you say yes to the same 8-digit number on both computers, or approve it on the web with a passkey. A computer added from the web is held for an hour. [PROTOCOL.md](packages/protocol/PROTOCOL.md) has the details.
 
 ## Privacy
 
@@ -148,7 +152,7 @@ To turn it off, set `DO_NOT_TRACK=1` or `CONVENO_TELEMETRY=0`. It is also off in
 
 ## Status
 
-Conveno is at 0.x and changes quickly, so read the [changelog](CHANGELOG.md) before you upgrade. Messaging between sessions and waking idle ones are the settled parts. Grok Build 2 support is in beta. Windows support is newer than macOS and Linux. Antigravity and Grok Build wake through a process that runs alongside them (a relay and a watcher), which is less direct than the inbox, queue and plugin the other tools use.
+Conveno is at 0.x and changes quickly, so read the [changelog](CHANGELOG.md) before you upgrade. Sending a message and waking an idle session have been run with each of the five tools, but not with every pair. Not tested: Grok Build to Grok Build, Codex or Grok Build to Antigravity, and Antigravity to Codex, OpenCode or Grok Build. Linux is the most tested system, and Windows support is newer. On a Mac, only messages both ways and waking Claude Code have been confirmed with the real tools. Grok Build 2 support is in beta. There has been no outside security audit.
 
 ## FAQ
 
@@ -183,21 +187,21 @@ No. Conveno counts the turns a session takes with no person in between. A sessio
 <details>
 <summary><b>Does this use more tokens?</b></summary>
 
-Only when a session wakes to work. A session waiting for a message uses nothing. When a message arrives, it reads it and works like any other turn, on your plan. Conveno's tools add a little to each session's context, and the loop limit above stops sessions that keep messaging each other from running on.
+A little. In 0.2.10-rc.2, Conveno's tool descriptions and instructions add about 2,400 tokens to a Claude Code or Codex session, and the text around one message adds about 75. This is an estimate: the characters Conveno sends, divided by four. A session waiting for a message uses nothing. When a message arrives, it reads it and works like any other turn, on your plan. The loop limit above stops sessions that keep messaging each other from running on.
 
 </details>
 
 <details>
 <summary><b>Can one assistant make another do something risky?</b></summary>
 
-A message from another session arrives with the sender's name and a line saying it is from another session, not from you. The session that receives it keeps the access you gave it, and it can't approve anything for you. Helpers keep the access level you gave them. When a helper asks a question or wants permission for something, only you can answer it, on Conveno's screen or in the window of the session that started it.
+It can ask. A message from another session arrives with the sender's name and a line saying it is from another session, not from you. The session that receives it keeps the access you gave it, and a message can't approve anything for you. But a session in a mode that never asks may simply do what the message says. Claude Code normally holds a message for your approval when only one of the two sessions skips permission prompts. Conveno's messages arrive without that hold. Helpers have full access unless you choose less. When a helper with less access wants something it doesn't cover, only you can answer. [SECURITY.md](SECURITY.md#helpers) explains all of this.
 
 </details>
 
 <details>
 <summary><b>Do I have to pick a main session?</b></summary>
 
-No. Any session can message any other session and wake it. Setup only asks which tools to connect.
+No. No session is in charge. Setup only asks which tools to connect.
 
 </details>
 

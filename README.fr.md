@@ -1,4 +1,4 @@
-<!-- source: README.md sha256:2753c44ace845f595653b3f88fd192d1593566f474ae7c751344fd4e3d7193ed synced: 2026-12-25 -->
+<!-- source: README.md sha256:fd2e8b31aa4831a20050b226ad5fc20c9d8585efd15ec446665b106c85349e24 synced: 2026-12-26 -->
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-poster-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-poster-narrow-light.svg">
@@ -6,7 +6,7 @@
   <img alt="Conveno. Arrêtez de faire le messager. Vos sessions de programmation avec l'IA s'écrivent entre elles. Une liste de sessions : Claude Code, Codex et OpenCode travaillent ; Antigravity s'est réveillé ; Grok Build a besoin de vous." src="brand/assets/readme-poster-light.svg" width="100%">
 </picture>
 
-<p align="center">Arrêtez de copier des messages entre vos sessions de programmation avec l'IA. Conveno permet à vos sessions Claude Code, Codex, OpenCode, Antigravity et Grok Build de s'envoyer des messages. N'importe quelle session peut écrire à n'importe quelle autre et la réveiller, et vous n'intervenez que lorsque l'une d'elles vous pose une question.</p>
+<p align="center">Arrêtez de copier des messages entre vos sessions de programmation avec l'IA. Conveno permet à vos sessions Claude Code, Codex, OpenCode, Antigravity et Grok Build de s'envoyer des messages. Une session peut écrire à une autre et la réveiller, et vous n'intervenez que lorsque l'une d'elles vous pose une question.</p>
 
 <p align="center"><a href="https://github.com/0xPixelNinja/conveno/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/0xPixelNinja/conveno/actions/workflows/ci.yml/badge.svg"></a> <a href="https://www.npmjs.com/package/@conveno/cli"><img alt="npm" src="https://img.shields.io/npm/v/@conveno/cli?color=2346D9&label=npm"></a> <a href="packages/cli/package.json"><img alt="Node 24 ou plus récent" src="https://img.shields.io/badge/node-24%2B-2346D9"></a> <a href="LICENSE"><img alt="Licence : Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-2346D9"></a></p>
 
@@ -56,7 +56,7 @@ Vous avez répondu à une seule question. Personne n'a rien copié d'une fenêtr
 
 ### Des sessions qui s'envoient des messages
 
-N'importe quelle session peut envoyer un message à n'importe quelle autre session, sur cet ordinateur ou sur un autre, et le message la réveille. Rien ne revient tout seul. Quand une session a besoin d'une réponse, elle la demande, et l'autre session répond, comme le font les sessions de Claude Code entre elles. La session qui reçoit voit le nom de l'expéditeur et une ligne indiquant que le message vient d'une autre session, pas de vous.
+Une session peut envoyer un message à une autre session, sur cet ordinateur ou sur un autre, et le message la réveille. Rien ne revient tout seul. Quand une session a besoin d'une réponse, elle la demande, et l'autre session répond, comme le font les sessions de Claude Code entre elles. La session qui reçoit voit le nom de l'expéditeur et une ligne indiquant que le message vient d'une autre session, pas de vous.
 
 ### Une configuration qui nomme chaque fichier
 
@@ -84,6 +84,8 @@ L'accueil liste chaque session avec ce qu'elle fait, regroupée par ordinateur, 
 
 Appuyez sur `n`, choisissez un outil et donnez-lui une tâche. Il démarre comme assistant, une session en arrière-plan sans fenêtre, ou comme session normale dans une nouvelle fenêtre de terminal. N'importe quelle session peut aussi lancer un assistant. Un assistant reste jusqu'à ce qu'on l'arrête : vous pouvez l'arrêter dans Conveno, et la session qui l'a lancé peut l'arrêter avec `stop_helper`. Chaque fois qu'il termine, la session qui l'a lancé reçoit une courte note « terminé » avec la fin de sa dernière réponse, et le reste figure à l'écran de Conveno. Avant de faire quoi que ce soit que son niveau d'accès ne couvre pas, un assistant vous demande l'autorisation à l'écran de Conveno.
 
+Les assistants ont un accès complet si vous ne choisissez pas moins : ils exécutent des commandes et modifient des fichiers sans demander. N'importe quelle session peut lancer un assistant et choisir son niveau. Une session qui vous demande avant chaque commande peut donc lancer un assistant qui ne demande rien. Pour changer la valeur par défaut, appuyez sur `/`, choisissez Settings, Helper settings, Helper access, puis Edit ou Read only. Dans un terminal, exécutez `conveno setup --helper-access edit` (ou `read`). C'est une valeur par défaut, pas une limite : une session peut toujours demander plus pour un assistant. [SECURITY.md](SECURITY.md#helpers) montre comment faire en sorte que Claude Code vous demande avant d'en lancer un.
+
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-helper-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-helper-narrow-light.svg">
@@ -106,7 +108,7 @@ Associez 2 ordinateurs gratuitement. Pro en associe jusqu'à 64. Connectez-vous 
 
 Les sessions de Claude Code peuvent déjà s'écrire et se réveiller, et celles de Codex peuvent faire de même avec `codex queue`. Si toutes vos sessions sont dans l'un de ces outils, cela peut suffire. Chacun ne parle toutefois qu'à ses semblables : une session Claude Code ne peut pas écrire à une session Codex. Conveno relie des outils de sociétés différentes, et il livre par la boîte de réception ou la file propre à chaque outil quand celui-ci en a une.
 
-T3 Code est une application qui fait tourner de nombreux agents au même endroit, et vous pilotez chacun vous-même. Conveno laisse vos sessions dans les terminaux que vous utilisez déjà et permet à chacune d'écrire aux autres, si bien que demandes et réponses circulent entre les sessions sans que vous ayez à les transmettre.
+T3 Code est une application qui fait tourner de nombreux agents, sur votre ordinateur, sur le web et depuis un téléphone. Les agents qui s'y trouvent peuvent se confier des tâches, et des agents extérieurs peuvent lancer ses fils et leur écrire via MCP. Si vous voulez tout dans une seule application, elle vous conviendra peut-être mieux. Conveno laisse vos sessions dans les terminaux que vous utilisez déjà et transmet les messages entre elles.
 
 ## Fonctionne avec
 
@@ -115,8 +117,10 @@ T3 Code est une application qui fait tourner de nombreux agents au même endroit
 | Claude Code | La boîte de réception de messages propre à Claude Code |
 | Codex | La file de messages propre à Codex |
 | OpenCode | Un plugin |
-| Antigravity | Un petit relais qui s'exécute à côté |
-| Grok Build | Un watcher dans l'outil de monitoring de Grok |
+| Antigravity (expérimental) | Un petit relais qui utilise son serveur local |
+| Grok Build (expérimental) | L'hôte d'agents local de Grok Build 2, ou un watcher dans l'outil de monitoring de Grok Build 1 |
+
+La boîte de réception de Claude Code, `codex queue` et les plugins d'OpenCode sont documentés par leurs éditeurs. Antigravity et Grok Build sont expérimentaux, car les réveiller demande des éléments qui ne le sont pas : l'adresse et la clé du serveur local d'Antigravity et le texte de son journal, et une API interne dans Grok Build 2. Une mise à jour de l'un ou l'autre peut casser cela. Une nouvelle fenêtre de l'un d'eux ne peut être réveillée qu'après votre premier message dans cette fenêtre. La liste complète est dans [SECURITY.md](SECURITY.md#ways-into-each-tool).
 
 Vous continuez à utiliser chaque outil comme aujourd'hui. [compat.json](packages/core/src/compat.json) liste la plus ancienne version de chaque outil qui fonctionne avec Conveno, ainsi que toute version connue pour poser problème. `conveno doctor` vous dit si la vôtre en fait partie.
 
@@ -131,7 +135,7 @@ Vous continuez à utiliser chaque outil comme aujourd'hui. [compat.json](package
 
 La configuration ajoute le serveur MCP de Conveno à chaque outil. Au démarrage d'une session, son outil lance ce serveur, qui se connecte au service Conveno : un processus en arrière-plan sur votre ordinateur, joint par un socket local que seul votre utilisateur peut ouvrir. Via MCP, chaque session obtient des outils comme `list_sessions`, `send`, `inbox`, `spawn_session` et `stop_helper`. Le service tient la liste des sessions, garde chaque message jusqu'à sa lecture et réveille les sessions inactives de la manière que décrit le tableau ci-dessus. Les assistants qui tournent en arrière-plan sont pilotés via l'[Agent Client Protocol](https://agentclientprotocol.com). Tant que vous n'associez pas un autre ordinateur, aucun message ne quitte le vôtre.
 
-Une fois les ordinateurs associés, le service se connecte aussi à un relais. Chaque message est scellé pour l'ordinateur auquel il est destiné (HPKE avec X25519 et ChaCha20-Poly1305, signé avec Ed25519). Le relais voit quel ordinateur écrit à quel autre, quand et en quelle quantité. Il ne peut pas voir ce que dit un message ni à quelle session il est destiné. Un ordinateur n'est admis qu'après que vous avez répondu oui au même nombre à 8 chiffres sur les deux ordinateurs, ou que vous l'avez approuvé sur le web avec une passkey. Un ordinateur ajouté depuis le web est mis en attente pendant une heure. [PROTOCOL.md](packages/protocol/PROTOCOL.md) donne les détails.
+Une fois les ordinateurs associés, le service se connecte aussi à un relais. Chaque message est scellé pour l'ordinateur auquel il est destiné (HPKE avec X25519 et ChaCha20-Poly1305, signé avec Ed25519). Le relais voit les noms de vos ordinateurs, quel ordinateur écrit à quel autre, quand et en quelle quantité. Il ne peut pas voir ce que dit un message ni à quelle session il est destiné. Un ordinateur n'est admis qu'après que vous avez répondu oui au même nombre à 8 chiffres sur les deux ordinateurs, ou que vous l'avez approuvé sur le web avec une passkey. Un ordinateur ajouté depuis le web est mis en attente pendant une heure. [PROTOCOL.md](packages/protocol/PROTOCOL.md) donne les détails.
 
 ## Confidentialité
 
@@ -149,7 +153,7 @@ Pour le désactiver, définissez `DO_NOT_TRACK=1` ou `CONVENO_TELEMETRY=0`. Il e
 
 ## État du projet
 
-Conveno est en 0.x et évolue vite : lisez donc le [changelog](CHANGELOG.md) avant de mettre à jour. L'envoi de messages entre sessions et le réveil des sessions inactives sont les parties stabilisées. La prise en charge de Grok Build 2 est en bêta. La prise en charge de Windows est plus récente que celle de macOS et de Linux. Antigravity et Grok Build se réveillent par un processus qui s'exécute à côté d'eux (un relais et un watcher), ce qui est moins direct que la boîte de réception, la file et le plugin qu'utilisent les autres outils.
+Conveno est en 0.x et évolue vite : lisez donc le [changelog](CHANGELOG.md) avant de mettre à jour. L'envoi d'un message et le réveil d'une session inactive ont été exécutés avec chacun des cinq outils, mais pas avec toutes les paires. Non testé : de Grok Build à Grok Build, de Codex ou Grok Build à Antigravity, et d'Antigravity à Codex, OpenCode ou Grok Build. Linux est le système le plus testé, et la prise en charge de Windows est plus récente. Sur un Mac, seuls les messages dans les deux sens et le réveil de Claude Code ont été confirmés avec les vrais outils. La prise en charge de Grok Build 2 est en bêta. Il n'y a pas eu d'audit de sécurité externe.
 
 ## FAQ
 
@@ -184,21 +188,21 @@ Non. Conveno compte les tours qu'une session effectue sans personne entre les de
 <details>
 <summary><b>Est-ce que cela consomme plus de tokens ?</b></summary>
 
-Seulement quand une session se réveille pour travailler. Une session qui attend un message ne consomme rien. Quand un message arrive, elle le lit et travaille comme pour n'importe quel autre tour, avec votre plan. Les outils de Conveno ajoutent un peu au contexte de chaque session, et la limite de boucle ci-dessus empêche les sessions qui ne cessent de s'écrire de continuer indéfiniment.
+Un peu. Dans la version 0.2.10-rc.2, les descriptions des outils et les instructions de Conveno ajoutent environ 2 400 tokens à une session Claude Code ou Codex, et le texte autour d'un message environ 75. C'est une estimation : les caractères envoyés par Conveno, divisés par quatre. Une session qui attend un message ne consomme rien. Quand un message arrive, elle le lit et travaille comme pour n'importe quel autre tour, avec votre plan. La limite de boucle ci-dessus empêche les sessions qui ne cessent de s'écrire de continuer indéfiniment.
 
 </details>
 
 <details>
 <summary><b>Un assistant peut-il en pousser un autre à faire quelque chose de risqué ?</b></summary>
 
-Un message d'une autre session arrive avec le nom de l'expéditeur et une ligne indiquant qu'il vient d'une autre session, pas de vous. La session qui le reçoit garde l'accès que vous lui avez donné et ne peut rien approuver à votre place. Les assistants gardent le niveau d'accès que vous leur avez donné. Quand un assistant pose une question ou demande la permission de faire quelque chose, vous seul pouvez répondre, à l'écran de Conveno ou dans la fenêtre de la session qui l'a lancé.
+Il peut le demander. Un message d'une autre session arrive avec le nom de l'expéditeur et une ligne indiquant qu'il vient d'une autre session, pas de vous. La session qui le reçoit garde l'accès que vous lui avez donné, et un message ne peut rien approuver à votre place. Mais une session dans un mode qui ne demande jamais peut simplement faire ce que dit le message. Normalement, Claude Code retient un message jusqu'à votre accord quand une seule des deux sessions ignore les demandes de permission. Les messages de Conveno arrivent sans cette retenue. Les assistants ont un accès complet si vous ne choisissez pas moins. Quand un assistant avec moins d'accès veut faire quelque chose que son niveau ne couvre pas, vous seul pouvez répondre. [SECURITY.md](SECURITY.md#helpers) explique tout cela.
 
 </details>
 
 <details>
 <summary><b>Dois-je choisir une session principale ?</b></summary>
 
-Non. N'importe quelle session peut écrire à n'importe quelle autre et la réveiller. La configuration demande seulement quels outils connecter.
+Non. Aucune session ne commande. La configuration demande seulement quels outils connecter.
 
 </details>
 

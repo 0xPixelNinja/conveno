@@ -29,8 +29,10 @@ In scope:
 
 - **Cryptography.** Device keys, linking, sealed envelopes, signatures and the device list
   (`packages/crypto`).
-- **The relay.** Anything that lets the relay, or someone who reaches it, read, forge, replay or reorder
-  message content, or learn more than account ids, device ids, timestamps and message sizes.
+- **The relay.** Anything that lets the relay, or someone who reaches it, read, forge, replay or redirect
+  a message, or learn more than the metadata listed under
+  [What holds against a malicious relay](#what-holds-against-a-malicious-relay-or-account-service).
+  A relay can always drop, delay or reorder messages.
 - **Credential handling.** Any path where Conveno reads, stores, logs or forwards a provider login
   token or credential file.
 - **Prompt injection between agents.** Ways a message from one session can be made to act as an
@@ -70,8 +72,43 @@ screen or a helper's window. How much a session may run on its own is your choic
 
 A background helper's calls outside its access preset go to the person, on Conveno's screen or in a
 question box in the window of the session that started the helper. No session can answer them, not
-even the one that started the helper. With no answer in time, the call is denied unless
-`workerUnanswered` is `"allow"`.
+even the one that started the helper. With no answer in time (30 minutes unless you
+change it), the call is denied unless `workerUnanswered` is `"allow"`.
+
+## Helpers
+
+**Helpers have full access by default.** A helper is a background session of one of your tools. With
+the default access, `full` ("Everything" in the app), it runs commands and changes files without
+asking anyone.
+
+**Any session can start a helper and choose its access.** The `spawn_session` tool takes an `access`
+of `read`, `edit` or `full`. Setup also lets Claude Code, Codex, Antigravity and Grok Build call
+Conveno's own tools without asking you. So a session that must ask you before each command can start a
+helper that does not ask, and you see no prompt when it does. The same holds for a session that was
+talked into it by hostile text.
+
+What limits a helper: at most 8 run at once, helpers can start helpers only 3 levels deep, a session can
+start one only in your home folder or in a folder where a session is already open, and every helper
+shows on Conveno's screen, where you can stop it.
+
+To give helpers less by default:
+
+- In the app, press `/` and choose Settings, then Helper settings, then Helper access. Pick **Edit**
+  (change files, ask before commands) or **Read only** (look, no changes).
+- In a terminal, run `conveno setup --helper-access edit` or `conveno setup --helper-access read`.
+
+This is the default for helpers started without a level. It is not a limit: a session can still pass
+`access: "full"` for one helper. It also does not apply to a helper opened in a window, which starts in
+the tool's own permission mode.
+
+To make Claude Code ask you before it starts any helper, add this to `~/.claude/settings.json`. Claude
+Code checks `ask` rules before the `allow` rule that setup wrote:
+
+```json
+{ "permissions": { "ask": ["mcp__conveno__spawn_session"] } }
+```
+
+Use `deny` instead of `ask` to block it.
 
 ## Claude Code's inbox
 
@@ -82,6 +119,38 @@ it is never stored, logged or sent anywhere else. On macOS and Linux the server 
 socket and its folder belong to you and that nobody else can write to the folder, again before every
 message; on Windows it uses only a local pipe. Conveno never reads another session's key and never
 claims a permission mode it does not have.
+
+**Conveno's messages skip one of Claude Code's checks.** Between two Claude Code sessions, Claude Code by
+default holds a message for your approval when only one of the two skips permission prompts
+([Control inbound messages](https://code.claude.com/docs/en/cross-session-messaging#control-inbound-messages)).
+It does not do this for a message that comes from the session's own child process. Conveno's MCP server is
+a child of the session that receives the message, so its messages are delivered without that hold,
+whatever mode the sender is in. Conveno does not compare the two modes itself. A message from a session
+that asks you for each command can therefore reach one that asks for nothing, and start a turn there.
+
+**The setting `crossSessionInbound`.** With `"hold"` or `"refuse"` in Claude Code's settings, Claude Code
+holds or drops what arrives in its inbox, and Conveno does not post there. This does not keep Conveno's
+messages out: Conveno then delivers them, and wakes the session, through the hooks that setup added. To
+stop Conveno's messages in Claude Code, disconnect it: open Your tools in the app, choose set up again,
+and leave Claude Code unticked.
+
+## Ways into each tool
+
+Conveno runs only the vendors' own tools, under your sign-in. Not every way it reaches them is
+documented by the vendor. What is not documented can change without notice. No vendor has approved
+Conveno.
+
+| Tool | Documented by the vendor | Not documented |
+|---|---|---|
+| Claude Code | MCP, hooks, the inbox socket and its key | |
+| Codex | MCP, hooks, `codex queue`, the app server | The app server method that adds to the queue, behind Codex's switch for experimental methods. Without it, Conveno uses `codex queue` |
+| OpenCode | MCP, plugins, sending a prompt to a session | A plugin hook that OpenCode names experimental |
+| Antigravity (experimental) | MCP, hooks, plugin rules, `agentapi send-message` for sidecars | Calling `agentapi` from outside a sidecar, with the address and key of the window's local server; finding that address in Antigravity's log or server file; reading the wording of its log to see prompts and stopped turns |
+| Grok Build (experimental) | MCP, hooks, rules, the monitor tool | On Grok Build 2, the local agent host that starts a turn, and the files that name its socket. This is Grok's internal API |
+
+The key of Antigravity's local server gives control of that window. Conveno keeps it in memory, sends it
+only to that server on this computer, and never writes it to a file or a log. It is not your Google
+sign-in.
 
 ## What the account service stores
 
@@ -169,8 +238,8 @@ an envelope, which they do when either connects or its sessions change.
 If no device the owner trusts is left in the list, the owner picks Reset all computers on the account
 page. It needs a recent GitHub sign-in in the browser; a passkey sign-in or a device's CLI login
 cannot do it. The account service ends every other login of the account, bound to a device or not,
-and every pending `conveno login` code, lets the owner delete passkeys in the same step, and adds
-one to the account's relay epoch. Every access token carries the epoch it was issued under (claim
+and every pending `conveno login` code, and adds one to the account's relay epoch. Passkeys stay: the
+owner deletes any they did not add on the Security page. Every access token carries the epoch it was issued under (claim
 `rep`).
 
 The relay then forgets the device list, the queues and the key bindings, disconnects every device,
@@ -217,6 +286,7 @@ the device already received; there is no forward secrecy for a device's long-ter
 
 ### Known limits
 
+- There has been no outside audit of Conveno, its relay or its use of cryptography.
 - Metadata is minimised, not hidden. The relay sees device names and the list structure.
 - No post-compromise security beyond revocation.
 - Revocation and split-view detection rely on the relay as described above; a relay that refuses

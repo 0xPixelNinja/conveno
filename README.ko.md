@@ -1,4 +1,4 @@
-<!-- source: README.md sha256:2753c44ace845f595653b3f88fd192d1593566f474ae7c751344fd4e3d7193ed synced: 2026-12-25 -->
+<!-- source: README.md sha256:fd2e8b31aa4831a20050b226ad5fc20c9d8585efd15ec446665b106c85349e24 synced: 2026-12-26 -->
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-poster-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-poster-narrow-light.svg">
@@ -6,7 +6,7 @@
   <img alt="Conveno. 더 이상 전달자 노릇을 하지 않아도 됩니다. AI 코딩 세션끼리 서로 메시지를 주고받습니다. 세션 목록: Claude Code, Codex, OpenCode는 작업 중이고, Antigravity는 깨어났고, Grok Build는 사용자가 필요합니다." src="brand/assets/readme-poster-light.svg" width="100%">
 </picture>
 
-<p align="center">AI 코딩 세션 사이에서 메시지를 복사해 나르지 않아도 됩니다. Conveno를 쓰면 Claude Code, Codex, OpenCode, Antigravity, Grok Build 세션이 서로 메시지를 보낼 수 있습니다. 어느 세션이든 다른 모든 세션에 메시지를 보내 깨울 수 있고, 사용자는 세션이 물어볼 때만 나서면 됩니다.</p>
+<p align="center">AI 코딩 세션 사이에서 메시지를 복사해 나르지 않아도 됩니다. Conveno를 쓰면 Claude Code, Codex, OpenCode, Antigravity, Grok Build 세션이 서로 메시지를 보낼 수 있습니다. 세션은 다른 세션에 메시지를 보내 깨울 수 있고, 사용자는 세션이 물어볼 때만 나서면 됩니다.</p>
 
 <p align="center"><a href="https://github.com/0xPixelNinja/conveno/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/0xPixelNinja/conveno/actions/workflows/ci.yml/badge.svg"></a> <a href="https://www.npmjs.com/package/@conveno/cli"><img alt="npm" src="https://img.shields.io/npm/v/@conveno/cli?color=2346D9&label=npm"></a> <a href="packages/cli/package.json"><img alt="Node 24 이상" src="https://img.shields.io/badge/node-24%2B-2346D9"></a> <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-2346D9"></a></p>
 
@@ -56,7 +56,7 @@ Claude Code에게 점심 전까지 실패하는 인증 테스트를 고치고 �
 
 ### 서로 메시지를 보내는 세션
 
-어느 세션이든 이 컴퓨터나 다른 컴퓨터의 다른 세션에 메시지를 보낼 수 있고, 메시지는 받는 세션을 깨웁니다. 답장이 저절로 돌아오지는 않습니다. 답이 필요한 세션이 물어보면, 상대 세션이 답장합니다. Claude Code의 자체 세션들이 일하는 방식과 같습니다. 메시지를 받은 세션에는 보낸 세션의 이름과, 사용자가 아니라 다른 세션에서 온 메시지라는 한 줄이 보입니다.
+세션은 이 컴퓨터나 다른 컴퓨터의 다른 세션에 메시지를 보낼 수 있고, 메시지는 받는 세션을 깨웁니다. 답장이 저절로 돌아오지는 않습니다. 답이 필요한 세션이 물어보면, 상대 세션이 답장합니다. Claude Code의 자체 세션들이 일하는 방식과 같습니다. 메시지를 받은 세션에는 보낸 세션의 이름과, 사용자가 아니라 다른 세션에서 온 메시지라는 한 줄이 보입니다.
 
 ### 바꾸는 파일을 모두 알려 주는 설정
 
@@ -84,6 +84,8 @@ Claude Code에게 점심 전까지 실패하는 인증 테스트를 고치고 �
 
 `n`을 누르고 도구를 고른 다음 작업을 맡깁니다. 창이 없는 백그라운드 세션인 헬퍼로 시작하거나, 새 터미널 창에서 일반 세션으로 시작합니다. 어느 세션이든 헬퍼를 시작할 수 있습니다. 헬퍼는 멈추기 전까지 계속 실행됩니다. Conveno에서 멈출 수 있고, 시작한 세션도 `stop_helper`로 멈출 수 있습니다. 헬퍼가 작업을 끝낼 때마다, 시작한 세션은 마지막 답변의 끝부분이 담긴 짧은 "완료" 메모를 하나 받습니다. 나머지는 Conveno 화면에 있습니다. 헬퍼는 접근 수준이 허용하지 않는 작업을 하기 전에, Conveno 화면에서 사용자에게 먼저 물어봅니다.
 
+헬퍼는 더 좁게 정하지 않으면 모든 권한을 가집니다. 묻지 않고 명령을 실행하고 파일을 바꿉니다. 어느 세션이든 헬퍼를 시작하고 접근 수준을 고를 수 있으므로, 명령마다 묻는 세션이 묻지 않는 헬퍼를 시작할 수도 있습니다. 기본값을 바꾸려면 `/`를 누르고 Settings, Helper settings, Helper access를 차례로 고른 다음 Edit나 Read only를 고르세요. 터미널에서는 `conveno setup --helper-access edit`(또는 `read`)를 실행합니다. 이것은 기본값이지 한도가 아닙니다. 세션은 헬퍼 하나에 더 넓은 권한을 요청할 수 있습니다. Claude Code가 헬퍼를 시작하기 전에 묻게 하는 방법은 [SECURITY.md](SECURITY.md#helpers)에 있습니다.
+
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-helper-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-helper-narrow-light.svg">
@@ -106,7 +108,7 @@ Claude Code에게 점심 전까지 실패하는 인증 테스트를 고치고 �
 
 Claude Code 세션은 이미 서로 메시지를 보내고 깨울 수 있고, Codex 세션도 `codex queue`로 같은 일을 할 수 있습니다. 세션이 모두 그중 한 도구에 있다면 그것으로 충분할 수 있습니다. 다만 각 도구는 같은 종류끼리만 대화하므로, Claude Code 세션이 Codex 세션에 메시지를 보낼 수는 없습니다. Conveno는 서로 다른 회사의 도구를 연결하고, 받은편지함이나 큐가 있는 도구에는 그 도구 자체의 받은편지함이나 큐로 전달합니다.
 
-T3 Code는 여러 에이전트를 한곳에서 실행하는 앱이며, 각각을 사용자가 직접 조작합니다. Conveno는 세션을 이미 쓰고 있는 터미널에 그대로 두고 어느 세션이든 다른 세션에 메시지를 보낼 수 있게 하므로, 요청과 답장이 사용자가 전달하지 않아도 세션 사이를 오갑니다.
+T3 Code는 여러 에이전트를 컴퓨터, 웹, 휴대폰에서 실행하는 앱입니다. 앱 안의 에이전트는 서로 작업을 넘길 수 있고, 밖의 에이전트도 MCP로 스레드를 시작하고 메시지를 보낼 수 있습니다. 모든 것을 앱 하나에서 하고 싶다면 그쪽이 더 맞을 수 있습니다. Conveno는 세션을 이미 쓰고 있는 터미널에 그대로 두고 그 사이에서 메시지를 전달합니다.
 
 ## 지원하는 도구
 
@@ -115,8 +117,10 @@ T3 Code는 여러 에이전트를 한곳에서 실행하는 앱이며, 각각을
 | Claude Code | Claude Code 자체 메시지 받은편지함 |
 | Codex | Codex의 자체 메시지 큐 |
 | OpenCode | 플러그인 |
-| Antigravity | 옆에서 실행되는 작은 릴레이 |
-| Grok Build | Grok의 모니터 도구 안에서 동작하는 감시 프로그램 |
+| Antigravity (실험적) | Antigravity의 로컬 서버를 쓰는 작은 릴레이 |
+| Grok Build (실험적) | Grok Build 2의 로컬 에이전트 호스트, Grok Build 1에서는 모니터 도구 안의 감시 프로그램 |
+
+Claude Code의 받은편지함, `codex queue`, OpenCode의 플러그인은 각 제작사가 문서로 공개한 기능입니다. Antigravity와 Grok Build는 깨우는 데 문서에 없는 것이 필요해서 실험적으로 표시합니다. Antigravity는 로컬 서버의 주소와 키, 로그의 문구가 필요하고, Grok Build 2는 내부 API가 필요합니다. 둘 중 하나가 업데이트되면 동작하지 않을 수 있습니다. 두 도구 모두 새 창은 사용자가 그 창에서 첫 메시지를 보낸 뒤에만 깨울 수 있습니다. 전체 목록은 [SECURITY.md](SECURITY.md#ways-into-each-tool)에 있습니다.
 
 각 도구는 지금처럼 그대로 쓰면 됩니다. [compat.json](packages/core/src/compat.json)에 Conveno와 함께 쓸 수 있는 각 도구의 가장 오래된 버전과, 문제가 알려진 버전이 나와 있습니다. `conveno doctor`가 내 버전이 해당하는지 알려 줍니다.
 
@@ -131,7 +135,7 @@ T3 Code는 여러 에이전트를 한곳에서 실행하는 앱이며, 각각을
 
 설정은 각 도구에 Conveno의 MCP 서버를 추가합니다. 세션이 시작되면 그 도구가 이 서버를 실행하고, 서버는 Conveno 서비스에 연결됩니다. Conveno 서비스는 컴퓨터에서 도는 백그라운드 프로세스이며, 사용자 본인만 열 수 있는 로컬 소켓으로 접속합니다. 각 세션은 MCP를 통해 `list_sessions`, `send`, `inbox`, `spawn_session`, `stop_helper` 같은 도구를 얻습니다. 서비스는 세션 목록을 관리하고, 메시지가 읽힐 때까지 보관하며, 위 표에 적힌 방식으로 대기 중인 세션을 깨웁니다. 백그라운드에서 실행되는 헬퍼는 [Agent Client Protocol](https://agentclientprotocol.com)로 제어합니다. 다른 컴퓨터를 연결하기 전에는 어떤 메시지도 컴퓨터 밖으로 나가지 않습니다.
 
-컴퓨터를 연결하면 서비스가 릴레이에도 연결됩니다. 각 메시지는 받을 컴퓨터용으로 봉인됩니다(X25519와 ChaCha20-Poly1305를 쓰는 HPKE이며, 서명은 Ed25519입니다). 릴레이는 어느 컴퓨터가 어느 컴퓨터로, 언제, 얼마나 보냈는지는 볼 수 있습니다. 하지만 메시지 내용이 무엇인지, 어느 세션으로 가는지는 볼 수 없습니다. 컴퓨터는 두 컴퓨터에 나타나는 같은 8자리 숫자에 양쪽에서 예라고 답하거나, 웹에서 패스키로 승인한 뒤에야 합류합니다. 웹에서 추가한 컴퓨터는 한 시간 동안 보류됩니다. 자세한 내용은 [PROTOCOL.md](packages/protocol/PROTOCOL.md)를 참고하세요.
+컴퓨터를 연결하면 서비스가 릴레이에도 연결됩니다. 각 메시지는 받을 컴퓨터용으로 봉인됩니다(X25519와 ChaCha20-Poly1305를 쓰는 HPKE이며, 서명은 Ed25519입니다). 릴레이는 컴퓨터 이름과, 어느 컴퓨터가 어느 컴퓨터로, 언제, 얼마나 보냈는지는 볼 수 있습니다. 하지만 메시지 내용이 무엇인지, 어느 세션으로 가는지는 볼 수 없습니다. 컴퓨터는 두 컴퓨터에 나타나는 같은 8자리 숫자에 양쪽에서 예라고 답하거나, 웹에서 패스키로 승인한 뒤에야 합류합니다. 웹에서 추가한 컴퓨터는 한 시간 동안 보류됩니다. 자세한 내용은 [PROTOCOL.md](packages/protocol/PROTOCOL.md)를 참고하세요.
 
 ## 개인정보
 
@@ -149,7 +153,7 @@ Conveno는 무엇을 고쳐야 할지 알기 위해 익명의 숫자 몇 가지�
 
 ## 상태
 
-Conveno는 0.x 버전이고 변화가 빠르므로, 업그레이드하기 전에 [변경 내역](CHANGELOG.md)을 읽어 주세요. 세션 사이의 메시지 전달과 대기 중인 세션을 깨우는 기능은 안정된 부분이며. Grok Build 2 지원은 베타입니다. Windows 지원은 macOS와 Linux보다 나중에 추가되었습니다. Antigravity와 Grok Build는 함께 실행되는 프로세스(릴레이와 감시 프로그램)를 통해 깨우는데, 다른 도구가 쓰는 받은편지함, 큐, 플러그인보다는 덜 직접적인 방식입니다.
+Conveno는 0.x 버전이고 변화가 빠르므로, 업그레이드하기 전에 [변경 내역](CHANGELOG.md)을 읽어 주세요. 메시지 보내기와 대기 중인 세션 깨우기는 다섯 도구 각각에서 실행해 봤지만, 모든 조합을 시험하지는 않았습니다. 시험하지 않은 조합은 Grok Build에서 Grok Build로, Codex나 Grok Build에서 Antigravity로, Antigravity에서 Codex, OpenCode, Grok Build로 보내는 경우입니다. 가장 많이 시험한 시스템은 Linux이고, Windows 지원은 더 나중에 추가되었습니다. Mac에서는 실제 도구로 양방향 메시지와 Claude Code 깨우기만 확인했습니다. Grok Build 2 지원은 베타입니다. 외부 보안 감사는 받지 않았습니다.
 
 ## 자주 묻는 질문
 
@@ -184,21 +188,21 @@ Conveno는 모델을 직접 호출하지 않으며 API 키도 없습니다. 각 
 <details>
 <summary><b>토큰을 더 쓰나요?</b></summary>
 
-세션이 깨어나 일할 때만 씁니다. 메시지를 기다리는 세션은 아무것도 쓰지 않습니다. 메시지가 도착하면 세션이 그것을 읽고 다른 턴과 똑같이 사용자의 요금제로 일합니다. Conveno의 도구는 각 세션의 컨텍스트를 조금 늘리며, 위의 반복 제한이 세션끼리 계속 메시지를 주고받는 것을 막습니다.
+조금 씁니다. 0.2.10-rc.2에서 Conveno의 도구 설명과 지침은 Claude Code나 Codex 세션에 약 2,400토큰을 더하고, 메시지 하나를 감싸는 문구는 약 75토큰을 더합니다. Conveno가 보내는 글자 수를 4로 나눈 추정치입니다. 메시지를 기다리는 세션은 아무것도 쓰지 않습니다. 메시지가 도착하면 세션이 그것을 읽고 다른 턴과 똑같이 사용자의 요금제로 일합니다. 위의 반복 제한이 세션끼리 계속 메시지를 주고받는 것을 막습니다.
 
 </details>
 
 <details>
 <summary><b>한 세션이 다른 세션에게 위험한 일을 시킬 수 있나요?</b></summary>
 
-다른 세션에서 온 메시지에는 보낸 세션의 이름과, 사용자가 아니라 다른 세션에서 온 메시지라는 한 줄이 붙어서 도착합니다. 메시지를 받은 세션은 사용자가 준 접근 권한을 그대로 유지하며, 사용자를 대신해 무엇도 승인할 수 없습니다. 헬퍼는 사용자가 준 접근 수준을 그대로 유지합니다. 헬퍼가 질문하거나 어떤 작업의 허락을 구하면, Conveno 화면이나 그 헬퍼를 시작한 세션의 창에서 사용자만 답할 수 있습니다.
+부탁할 수는 있습니다. 다른 세션에서 온 메시지에는 보낸 세션의 이름과, 사용자가 아니라 다른 세션에서 온 메시지라는 한 줄이 붙어서 도착합니다. 메시지를 받은 세션은 사용자가 준 접근 권한을 그대로 유지하며, 메시지가 사용자를 대신해 무엇도 승인할 수 없습니다. 하지만 묻지 않는 모드의 세션은 메시지 내용을 그대로 실행할 수 있습니다. Claude Code는 보통 두 세션 중 하나만 권한 확인을 건너뛸 때 사용자가 승인할 때까지 메시지를 보류합니다. Conveno의 메시지는 이 보류 없이 도착합니다. 헬퍼는 더 좁게 정하지 않으면 모든 권한을 가집니다. 권한이 더 좁은 헬퍼가 범위를 벗어난 일을 하려고 하면 사용자만 답할 수 있습니다. 자세한 내용은 [SECURITY.md](SECURITY.md#helpers)에 있습니다.
 
 </details>
 
 <details>
 <summary><b>메인 세션을 골라야 하나요?</b></summary>
 
-아니요. 어느 세션이든 다른 모든 세션에 메시지를 보내 깨울 수 있습니다. 설정에서는 연결할 도구만 묻습니다.
+아니요. 주도하는 세션은 없습니다. 설정에서는 연결할 도구만 묻습니다.
 
 </details>
 

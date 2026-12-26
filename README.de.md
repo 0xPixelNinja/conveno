@@ -1,4 +1,4 @@
-<!-- source: README.md sha256:2753c44ace845f595653b3f88fd192d1593566f474ae7c751344fd4e3d7193ed synced: 2026-12-25 -->
+<!-- source: README.md sha256:fd2e8b31aa4831a20050b226ad5fc20c9d8585efd15ec446665b106c85349e24 synced: 2026-12-26 -->
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-poster-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-poster-narrow-light.svg">
@@ -6,7 +6,7 @@
   <img alt="Conveno. Schluss damit, der Bote zu sein. Ihre KI-Coding-Sitzungen schreiben einander. Eine Sitzungsliste: Claude Code, Codex und OpenCode arbeiten; Antigravity ist aufgewacht; Grok Build braucht Sie." src="brand/assets/readme-poster-light.svg" width="100%">
 </picture>
 
-<p align="center">Schluss damit, Nachrichten zwischen Ihren KI-Coding-Sitzungen hin- und herzukopieren. Mit Conveno schicken sich Ihre Sitzungen von Claude Code, Codex, OpenCode, Antigravity und Grok Build gegenseitig Nachrichten. Jede Sitzung kann an jede andere senden und sie aufwecken, und Sie greifen nur ein, wenn eine von ihnen Sie etwas fragt.</p>
+<p align="center">Schluss damit, Nachrichten zwischen Ihren KI-Coding-Sitzungen hin- und herzukopieren. Mit Conveno schicken sich Ihre Sitzungen von Claude Code, Codex, OpenCode, Antigravity und Grok Build gegenseitig Nachrichten. Eine Sitzung kann einer anderen eine Nachricht senden und sie aufwecken, und Sie greifen nur ein, wenn eine von ihnen Sie etwas fragt.</p>
 
 <p align="center"><a href="https://github.com/0xPixelNinja/conveno/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/0xPixelNinja/conveno/actions/workflows/ci.yml/badge.svg"></a> <a href="https://www.npmjs.com/package/@conveno/cli"><img alt="npm" src="https://img.shields.io/npm/v/@conveno/cli?color=2346D9&label=npm"></a> <a href="packages/cli/package.json"><img alt="Node 24 oder neuer" src="https://img.shields.io/badge/node-24%2B-2346D9"></a> <a href="LICENSE"><img alt="Lizenz: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-2346D9"></a></p>
 
@@ -56,7 +56,7 @@ Sie haben eine Frage beantwortet. Niemand hat etwas von einem Fenster ins andere
 
 ### Sitzungen, die sich gegenseitig Nachrichten schicken
 
-Jede Sitzung kann eine Nachricht an jede andere Sitzung senden, auf diesem Computer oder auf einem anderen, und die Nachricht weckt sie auf. Von selbst kommt nichts zurück. Braucht eine Sitzung eine Antwort, fragt sie nach, und die andere Sitzung antwortet, so wie es auch die Sitzungen von Claude Code untereinander tun. Die empfangende Sitzung sieht den Namen des Absenders und eine Zeile, die sagt, dass die Nachricht von einer anderen Sitzung stammt und nicht von Ihnen.
+Eine Sitzung kann eine Nachricht an eine andere Sitzung senden, auf diesem Computer oder auf einem anderen, und die Nachricht weckt sie auf. Von selbst kommt nichts zurück. Braucht eine Sitzung eine Antwort, fragt sie nach, und die andere Sitzung antwortet, so wie es auch die Sitzungen von Claude Code untereinander tun. Die empfangende Sitzung sieht den Namen des Absenders und eine Zeile, die sagt, dass die Nachricht von einer anderen Sitzung stammt und nicht von Ihnen.
 
 ### Einrichtung, die jede Datei nennt
 
@@ -84,6 +84,8 @@ Die Startansicht listet jede Sitzung mit dem auf, was sie gerade tut, gruppiert 
 
 Drücken Sie `n`, wählen Sie ein Tool und geben Sie ihm eine Aufgabe. Es startet als Helfer, also als Hintergrundsitzung ohne Fenster, oder als normale Sitzung in einem neuen Terminalfenster. Auch jede Sitzung kann einen Helfer starten. Ein Helfer bleibt, bis er gestoppt wird: Sie können ihn in Conveno stoppen, und die Sitzung, die ihn gestartet hat, kann ihn mit `stop_helper` stoppen. Jedes Mal, wenn er fertig ist, erhält die Sitzung, die ihn gestartet hat, eine kurze Meldung „fertig“ mit dem Ende seiner letzten Antwort, und der Rest steht auf dem Bildschirm von Conveno. Bevor ein Helfer etwas tut, das seine Zugriffsstufe nicht abdeckt, fragt er Sie auf dem Bildschirm von Conveno.
 
+Helfer haben vollen Zugriff, wenn Sie nichts Engeres wählen: Sie führen Befehle aus und ändern Dateien, ohne zu fragen. Jede Sitzung kann einen Helfer starten und seine Stufe wählen. Eine Sitzung, die Sie vor jedem Befehl fragt, kann also einen Helfer starten, der nicht fragt. Um den Standard zu ändern, drücken Sie `/`, wählen Settings, Helper settings, Helper access und dann Edit oder Read only. Im Terminal geht es mit `conveno setup --helper-access edit` (oder `read`). Das ist ein Standard, keine Grenze: Eine Sitzung kann für einen einzelnen Helfer weiterhin mehr verlangen. [SECURITY.md](SECURITY.md#helpers) zeigt, wie Claude Code Sie fragt, bevor es einen startet.
+
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-helper-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-helper-narrow-light.svg">
@@ -106,7 +108,7 @@ Sie können 2 Computer kostenlos koppeln. Mit Pro sind es bis zu 64. Melden Sie 
 
 Sitzungen von Claude Code können einander bereits Nachrichten schicken und aufwecken, und Sitzungen von Codex können dasselbe mit `codex queue`. Wenn alle Ihre Sitzungen in einem dieser Tools laufen, reicht das vielleicht schon. Jedes Tool spricht aber nur mit seinesgleichen, eine Claude-Code-Sitzung kann also keiner Codex-Sitzung schreiben. Conveno verbindet Tools verschiedener Hersteller und liefert über den Posteingang oder die Warteschlange des jeweiligen Tools aus, wo es einen gibt.
 
-T3 Code ist eine App, die viele Agenten an einem Ort ausführt, und Sie steuern jeden davon selbst. Conveno lässt Ihre Sitzungen in den Terminals, die Sie ohnehin nutzen, und lässt jede von ihnen den anderen schreiben, sodass Anfragen und Antworten zwischen den Sitzungen wandern, ohne dass Sie sie weiterreichen müssen.
+T3 Code ist eine App, die viele Agenten ausführt, auf Ihrem Computer, im Web und vom Telefon aus. Agenten darin können einander Aufgaben übergeben, und Agenten außerhalb können über MCP Threads starten und ihnen schreiben. Wenn Sie alles in einer App haben möchten, passt sie vielleicht besser zu Ihnen. Conveno lässt Ihre Sitzungen in den Terminals, die Sie ohnehin nutzen, und gibt Nachrichten zwischen ihnen weiter.
 
 ## Funktioniert mit
 
@@ -115,8 +117,10 @@ T3 Code ist eine App, die viele Agenten an einem Ort ausführt, und Sie steuern 
 | Claude Code | Der eigene Nachrichten-Posteingang von Claude Code |
 | Codex | Die eigene Nachrichtenwarteschlange von Codex |
 | OpenCode | Ein Plugin |
-| Antigravity | Ein kleines Relay, das daneben läuft |
-| Grok Build | Ein Watcher im Monitor-Tool von Grok |
+| Antigravity (experimentell) | Ein kleines Relay, das den lokalen Server von Antigravity nutzt |
+| Grok Build (experimentell) | Der lokale Agent-Host von Grok Build 2, bei Grok Build 1 ein Watcher im Monitor-Tool |
+
+Der Posteingang von Claude Code, `codex queue` und die Plugins von OpenCode sind von ihren Herstellern dokumentiert. Antigravity und Grok Build sind experimentell, weil das Aufwecken dort Dinge braucht, die nicht dokumentiert sind: Adresse und Schlüssel des lokalen Servers von Antigravity und den Wortlaut seines Logs sowie eine interne API in Grok Build 2. Ein Update eines der beiden Tools kann das unterbrechen. Ein neues Fenster dieser Tools lässt sich erst nach Ihrer ersten Nachricht darin aufwecken. Die ganze Liste steht in [SECURITY.md](SECURITY.md#ways-into-each-tool).
 
 Sie nutzen jedes Tool weiter wie bisher. [compat.json](packages/core/src/compat.json) listet die älteste Version jedes Tools auf, die mit Conveno funktioniert, sowie alle Releases, die bekanntermaßen Probleme machen. `conveno doctor` sagt Ihnen, ob Ihre Version dazugehört.
 
@@ -131,7 +135,7 @@ Sie nutzen jedes Tool weiter wie bisher. [compat.json](packages/core/src/compat.
 
 Bei der Einrichtung wird der MCP-Server von Conveno zu jedem Tool hinzugefügt. Startet eine Sitzung, startet ihr Tool diesen Server, der sich mit dem Conveno-Dienst verbindet: einem Hintergrundprozess auf Ihrem Computer, den Sie über einen lokalen Socket erreichen, den nur Ihr Benutzer öffnen kann. Über MCP erhält jede Sitzung Tools wie `list_sessions`, `send`, `inbox`, `spawn_session` und `stop_helper`. Der Dienst führt die Sitzungsliste, hält jede Nachricht zurück, bis sie gelesen wird, und weckt untätige Sitzungen so auf, wie es die Tabelle oben beschreibt. Helfer, die im Hintergrund laufen, werden über das [Agent Client Protocol](https://agentclientprotocol.com) gesteuert. Solange Sie keinen anderen Computer koppeln, verlässt keine Nachricht Ihren Computer.
 
-Sobald Sie Computer koppeln, verbindet sich der Dienst außerdem mit einem Relay. Jede Nachricht wird für den Computer versiegelt, an den sie geht (HPKE mit X25519 und ChaCha20-Poly1305, signiert mit Ed25519). Das Relay sieht, welcher Computer wann und wie viel an welchen sendet. Es kann nicht sehen, was eine Nachricht sagt oder für welche Sitzung sie bestimmt ist. Ein Computer wird erst aufgenommen, nachdem Sie auf beiden Computern dieselbe 8-stellige Zahl mit Ja bestätigt haben oder ihn im Web mit einem Passkey genehmigen. Ein im Web hinzugefügter Computer wird eine Stunde lang zurückgehalten. Details stehen in [PROTOCOL.md](packages/protocol/PROTOCOL.md).
+Sobald Sie Computer koppeln, verbindet sich der Dienst außerdem mit einem Relay. Jede Nachricht wird für den Computer versiegelt, an den sie geht (HPKE mit X25519 und ChaCha20-Poly1305, signiert mit Ed25519). Das Relay sieht die Namen Ihrer Computer und welcher Computer wann und wie viel an welchen sendet. Es kann nicht sehen, was eine Nachricht sagt oder für welche Sitzung sie bestimmt ist. Ein Computer wird erst aufgenommen, nachdem Sie auf beiden Computern dieselbe 8-stellige Zahl mit Ja bestätigt haben oder ihn im Web mit einem Passkey genehmigen. Ein im Web hinzugefügter Computer wird eine Stunde lang zurückgehalten. Details stehen in [PROTOCOL.md](packages/protocol/PROTOCOL.md).
 
 ## Datenschutz
 
@@ -149,7 +153,7 @@ Zum Abschalten setzen Sie `DO_NOT_TRACK=1` oder `CONVENO_TELEMETRY=0`. In CI ist
 
 ## Status
 
-Conveno ist bei 0.x und ändert sich schnell, lesen Sie also das [Changelog](CHANGELOG.md), bevor Sie aktualisieren. Das Messaging zwischen Sitzungen und das Aufwecken untätiger Sitzungen sind die ausgereiften Teile. Die Unterstützung für Grok Build 2 ist in der Beta. Die Windows-Unterstützung ist neuer als die für macOS und Linux. Antigravity und Grok Build wachen über einen Prozess auf, der neben ihnen läuft (ein Relay und ein Watcher), was weniger direkt ist als der Posteingang, die Warteschlange und das Plugin der anderen Tools.
+Conveno ist bei 0.x und ändert sich schnell, lesen Sie also das [Changelog](CHANGELOG.md), bevor Sie aktualisieren. Das Senden einer Nachricht und das Aufwecken einer untätigen Sitzung wurden mit jedem der fünf Tools ausgeführt, aber nicht mit jedem Paar. Nicht getestet: Grok Build an Grok Build, Codex oder Grok Build an Antigravity und Antigravity an Codex, OpenCode oder Grok Build. Linux ist am besten getestet, die Windows-Unterstützung ist neuer. Auf einem Mac sind mit den echten Tools nur Nachrichten in beide Richtungen und das Aufwecken von Claude Code bestätigt. Die Unterstützung für Grok Build 2 ist in der Beta. Eine externe Sicherheitsprüfung gab es nicht.
 
 ## FAQ
 
@@ -184,21 +188,21 @@ Nein. Conveno zählt die Turns, die eine Sitzung ohne eine Person dazwischen aus
 <details>
 <summary><b>Verbraucht das mehr Tokens?</b></summary>
 
-Nur, wenn eine Sitzung zum Arbeiten aufwacht. Eine Sitzung, die auf eine Nachricht wartet, verbraucht nichts. Kommt eine Nachricht an, liest die Sitzung sie und arbeitet wie in jedem anderen Turn, mit Ihrem Plan. Die Tools von Conveno vergrößern den Kontext jeder Sitzung ein wenig, und das Schleifenlimit oben verhindert, dass Sitzungen, die einander ständig schreiben, endlos weiterlaufen.
+Ein wenig. In 0.2.10-rc.2 fügen die Tool-Beschreibungen und Anweisungen von Conveno einer Sitzung von Claude Code oder Codex etwa 2.400 Tokens hinzu, und der Text um eine Nachricht herum etwa 75. Das ist eine Schätzung: die Zeichen, die Conveno sendet, geteilt durch vier. Eine Sitzung, die auf eine Nachricht wartet, verbraucht nichts. Kommt eine Nachricht an, liest die Sitzung sie und arbeitet wie in jedem anderen Turn, mit Ihrem Plan. Das Schleifenlimit oben verhindert, dass Sitzungen, die einander ständig schreiben, endlos weiterlaufen.
 
 </details>
 
 <details>
 <summary><b>Kann ein Assistent einen anderen zu etwas Riskantem bringen?</b></summary>
 
-Eine Nachricht von einer anderen Sitzung kommt mit dem Namen des Absenders an und einer Zeile, die sagt, dass sie von einer anderen Sitzung stammt und nicht von Ihnen. Die empfangende Sitzung behält den Zugriff, den Sie ihr gegeben haben, und kann nichts für Sie genehmigen. Helfer behalten die Zugriffsstufe, die Sie ihnen gegeben haben. Wenn ein Helfer eine Frage stellt oder für etwas eine Berechtigung möchte, können nur Sie antworten, auf dem Bildschirm von Conveno oder im Fenster der Sitzung, die ihn gestartet hat.
+Er kann darum bitten. Eine Nachricht von einer anderen Sitzung kommt mit dem Namen des Absenders an und einer Zeile, die sagt, dass sie von einer anderen Sitzung stammt und nicht von Ihnen. Die empfangende Sitzung behält den Zugriff, den Sie ihr gegeben haben, und eine Nachricht kann nichts für Sie genehmigen. Eine Sitzung in einem Modus, der nie fragt, tut aber vielleicht einfach, was in der Nachricht steht. Claude Code hält eine Nachricht normalerweise für Ihre Zustimmung zurück, wenn nur eine der beiden Sitzungen Berechtigungsabfragen überspringt. Nachrichten von Conveno kommen ohne diesen Halt an. Helfer haben vollen Zugriff, wenn Sie nichts Engeres wählen. Will ein Helfer mit weniger Zugriff etwas, das seine Stufe nicht abdeckt, können nur Sie antworten. [SECURITY.md](SECURITY.md#helpers) erklärt das alles.
 
 </details>
 
 <details>
 <summary><b>Muss ich eine Hauptsitzung festlegen?</b></summary>
 
-Nein. Jede Sitzung kann jeder anderen Sitzung eine Nachricht schicken und sie aufwecken. Die Einrichtung fragt nur, welche Tools verbunden werden sollen.
+Nein. Keine Sitzung hat die Leitung. Die Einrichtung fragt nur, welche Tools verbunden werden sollen.
 
 </details>
 
