@@ -111,7 +111,6 @@ describe("FilteredStdin", () => {
       setEncoding: vi.fn(),
       setRawMode: vi.fn(),
       pause: vi.fn(),
-      resume: vi.fn(),
       ref: vi.fn(),
       unref: vi.fn(),
     });
@@ -152,14 +151,14 @@ describe("FilteredStdin", () => {
     expect(real.listenerCount("data")).toBe(0);
   });
 
-  it("stops reading before raw mode ends, so quitting does not crash the Windows console", () => {
+  it("ends raw mode only when closed, so quitting does not crash the Windows console", () => {
     const { real, out } = fake();
     const s = new FilteredStdin(real as never, out as never, new MouseHub());
     s.setRawMode(true);
-    expect(real.resume).toHaveBeenCalled();
     s.setRawMode(false);
-    const paused = real.pause.mock.invocationCallOrder[0] as number;
-    expect(paused).toBeLessThan(real.setRawMode.mock.invocationCallOrder[1] as number);
+    expect(real.setRawMode).not.toHaveBeenCalledWith(false);
+    s.close();
+    expect(real.setRawMode).toHaveBeenLastCalledWith(false);
   });
 
   it("flushes a lone Escape after a short wait", async () => {
