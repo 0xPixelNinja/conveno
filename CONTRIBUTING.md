@@ -98,8 +98,9 @@ Adapters live in `packages/adapters/<cli>` and implement the `Adapter` interface
    `deliveryTier: "inbox"` returns empty output, and the agent reads messages with the `inbox` tool.
    `conveno doctor` reports the tier.
 
-Use only documented, official mechanisms. Start with the CLI adapter request issue template, and add
-recorded hook payloads as test fixtures. Copy the layout of an existing adapter (`src/index.ts` plus
+Prefer mechanisms the vendor documents. If the tool has none for a job, say in the adapter's README and
+in `SECURITY.md` ("Ways into each tool") what you rely on. Start with the CLI adapter request issue
+template, and add recorded hook payloads as test fixtures. Copy the layout of an existing adapter (`src/index.ts` plus
 focused modules and tests).
 
 ### Checklist: every place a new CLI is added

@@ -1,4 +1,4 @@
-<!-- source: README.md sha256:2753c44ace845f595653b3f88fd192d1593566f474ae7c751344fd4e3d7193ed synced: 2026-12-25 -->
+<!-- source: README.md sha256:fd2e8b31aa4831a20050b226ad5fc20c9d8585efd15ec446665b106c85349e24 synced: 2026-12-26 -->
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-poster-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-poster-narrow-light.svg">
@@ -6,7 +6,7 @@
   <img alt="Conveno。不必再当传话人。你的 AI 编程会话会互相发消息。一个会话列表：Claude Code、Codex 和 OpenCode 正在工作；Antigravity 已唤醒；Grok Build 需要你。" src="brand/assets/readme-poster-light.svg" width="100%">
 </picture>
 
-<p align="center">不必再在 AI 编程会话之间复制粘贴消息。Conveno 让你的 Claude Code、Codex、OpenCode、Antigravity 和 Grok Build 会话互相发消息。任何会话都可以给其他任何会话发消息并唤醒它，只有它们需要你拿主意时，你才需要出面。</p>
+<p align="center">不必再在 AI 编程会话之间复制粘贴消息。Conveno 让你的 Claude Code、Codex、OpenCode、Antigravity 和 Grok Build 会话互相发消息。一个会话可以给另一个会话发消息并唤醒它，只有它们需要你拿主意时，你才需要出面。</p>
 
 <p align="center"><a href="https://github.com/0xPixelNinja/conveno/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/0xPixelNinja/conveno/actions/workflows/ci.yml/badge.svg"></a> <a href="https://www.npmjs.com/package/@conveno/cli"><img alt="npm" src="https://img.shields.io/npm/v/@conveno/cli?color=2346D9&label=npm"></a> <a href="packages/cli/package.json"><img alt="Node 24 或更高版本" src="https://img.shields.io/badge/node-24%2B-2346D9"></a> <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-2346D9"></a></p>
 
@@ -56,7 +56,7 @@ conveno
 
 ### 会话之间互相发消息
 
-任何会话都可以给其他任何会话发消息，无论在这台电脑还是另一台电脑，消息会唤醒对方。答复不会自动回来。会话需要答复时，就去问，对方会话再回复，就像 Claude Code 自己的会话那样。收到消息的会话会看到发送者的名字，以及一行说明：这条消息来自另一个会话，不是你。
+一个会话可以给另一个会话发消息，无论在这台电脑还是另一台电脑，消息会唤醒对方。答复不会自动回来。会话需要答复时，就去问，对方会话再回复，就像 Claude Code 自己的会话那样。收到消息的会话会看到发送者的名字，以及一行说明：这条消息来自另一个会话，不是你。
 
 ### 设置时逐个列出每个文件
 
@@ -84,6 +84,8 @@ conveno
 
 按 `n`，选一个工具，给它一个任务。它会作为协助会话启动，也就是没有窗口的后台会话；也可以作为普通会话在一个新的终端窗口里启动。任何会话也都可以启动协助会话。协助会话会一直运行，直到被停止：你可以在 Conveno 里停止它，启动它的会话也可以用 `stop_helper` 停止它。每次它完成工作，启动它的会话会收到一条简短的“已完成”通知，附上它最后一次回答的结尾，其余内容在 Conveno 的界面上。协助会话遇到超出其访问级别的操作，会先在 Conveno 的界面上询问你。
 
+除非你选择更低的级别，否则协助会话拥有完全访问权限：运行命令、修改文件都不会询问。任何会话都可以启动协助会话并选择它的级别，所以一个每条命令都会问你的会话，也可以启动一个不询问的协助会话。要更改默认值，请按 `/`，依次选择 Settings、Helper settings、Helper access，再选 Edit 或 Read only。在终端里可以运行 `conveno setup --helper-access edit`（或 `read`）。这是默认值，不是上限：会话仍然可以为某个协助会话要求更高的权限。如何让 Claude Code 在启动前先问你，见 [SECURITY.md](SECURITY.md#helpers)。
+
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-helper-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-helper-narrow-light.svg">
@@ -106,7 +108,7 @@ conveno
 
 Claude Code 的会话本来就能互相发消息、互相唤醒，Codex 的会话也能用 `codex queue` 做到。如果你的会话都在其中一种工具里，这可能就够了。不过每种工具只能和同类对话，所以 Claude Code 会话没法给 Codex 会话发消息。Conveno 把不同公司的工具连在一起，并且在工具自带收件箱或队列的地方，通过它们自己的收件箱或队列投递消息。
 
-T3 Code 是一个在同一处运行多个代理的应用，每一个都要你自己去操作。Conveno 让你的会话留在你已经在用的终端里，并让其中任何一个给其他会话发消息，所以请求和答复会在会话之间流转，不用你来传递。
+T3 Code 是一个运行多个代理的应用，可以在电脑、网页和手机上使用。其中的代理可以互相交接任务，外部的代理也可以通过 MCP 启动它的线程并发消息。如果你想把一切放在一个应用里，它可能更适合你。Conveno 让你的会话留在你已经在用的终端里，并在它们之间传递消息。
 
 ## 支持的工具
 
@@ -115,8 +117,10 @@ T3 Code 是一个在同一处运行多个代理的应用，每一个都要你自
 | Claude Code | Claude Code 自带的消息收件箱 |
 | Codex | Codex 自带的消息队列 |
 | OpenCode | 插件 |
-| Antigravity | 在旁边运行的小型中继 |
-| Grok Build | Grok 监视工具中的观察程序 |
+| Antigravity（实验性） | 使用其本地服务器的小型中继 |
+| Grok Build（实验性） | Grok Build 2 的本地代理主机；在 Grok Build 1 上是监视工具中的观察程序 |
+
+Claude Code 的收件箱、`codex queue` 和 OpenCode 的插件都有各自厂商的文档。Antigravity 和 Grok Build 标为实验性，因为唤醒它们要用到没有文档的东西：Antigravity 本地服务器的地址和密钥以及它日志的措辞，还有 Grok Build 2 的内部 API。其中任何一个工具更新后，都可能失效。这两个工具的新窗口，要等你在里面发出第一条消息之后才能被唤醒。完整列表见 [SECURITY.md](SECURITY.md#ways-into-each-tool)。
 
 你照常使用各个工具即可。[compat.json](packages/core/src/compat.json) 列出了每个工具能配合 Conveno 使用的最低版本，以及已知有问题的版本。`conveno doctor` 会告诉你自己的版本是否在其中。
 
@@ -131,7 +135,7 @@ T3 Code 是一个在同一处运行多个代理的应用，每一个都要你自
 
 设置会把 Conveno 的 MCP 服务器添加到每个工具中。会话启动时，它的工具会启动这个服务器，服务器再连接到 Conveno 服务。Conveno 服务是你电脑上的一个后台进程，通过只有你的用户才能打开的本地套接字访问。每个会话通过 MCP 获得 `list_sessions`、`send`、`inbox`、`spawn_session` 和 `stop_helper` 等工具。该服务保存会话列表，在消息被读取前一直保留，并按上表所述的方式唤醒空闲会话。在后台运行的协助会话通过 [Agent Client Protocol](https://agentclientprotocol.com) 驱动。在你关联另一台电脑之前，没有任何消息离开你的电脑。
 
-关联电脑之后，服务还会连接到中继。每条消息都会为目标电脑加密封装（HPKE，使用 X25519 和 ChaCha20-Poly1305，并用 Ed25519 签名）。中继能看到哪台电脑发给哪台电脑、何时发送、数据量多大，但看不到消息的内容，也看不到消息发给哪个会话。只有当你在两台电脑上都对同一个 8 位数字选择是，或在网页上用通行密钥批准之后，这台电脑才会加入。从网页添加的电脑会被暂缓一小时。详情见 [PROTOCOL.md](packages/protocol/PROTOCOL.md)。
+关联电脑之后，服务还会连接到中继。每条消息都会为目标电脑加密封装（HPKE，使用 X25519 和 ChaCha20-Poly1305，并用 Ed25519 签名）。中继能看到你的电脑名称、哪台电脑发给哪台电脑、何时发送、数据量多大，但看不到消息的内容，也看不到消息发给哪个会话。只有当你在两台电脑上都对同一个 8 位数字选择是，或在网页上用通行密钥批准之后，这台电脑才会加入。从网页添加的电脑会被暂缓一小时。详情见 [PROTOCOL.md](packages/protocol/PROTOCOL.md)。
 
 ## 隐私
 
@@ -149,7 +153,7 @@ Conveno 会发送几个匿名数字，好让我们知道该修什么。在 Conve
 
 ## 状态
 
-Conveno 处于 0.x 阶段，变化很快，升级前请先阅读[更新日志](CHANGELOG.md)。会话之间的消息传递和唤醒空闲会话是已经稳定的部分。Grok Build 2 的支持目前是 beta。Windows 的支持比 macOS 和 Linux 更新一些。Antigravity 和 Grok Build 通过与它们并行运行的进程（一个中继和一个观察程序）来唤醒，这不如其他工具所用的收件箱、队列和插件直接。
+Conveno 处于 0.x 阶段，变化很快，升级前请先阅读[更新日志](CHANGELOG.md)。发送消息和唤醒空闲会话在五个工具上都运行过，但并非每种组合都测试过。未测试的有：Grok Build 到 Grok Build，Codex 或 Grok Build 到 Antigravity，以及 Antigravity 到 Codex、OpenCode 或 Grok Build。Linux 是测试最多的系统，Windows 的支持较新。在 Mac 上，用真实工具只确认了双向消息和唤醒 Claude Code。Grok Build 2 的支持目前是 beta。尚未经过外部安全审计。
 
 ## 常见问题
 
@@ -184,21 +188,21 @@ Conveno 自己不调用任何模型，也没有 API 密钥。每个会话都在�
 <details>
 <summary><b>这会消耗更多 token 吗？</b></summary>
 
-只在会话被唤醒去工作时才会。等待消息的会话不消耗任何东西。消息到达后，它会读取消息并像其他任何一轮一样工作，计入你的套餐。Conveno 的工具会给每个会话的上下文增加一点内容，上面说的循环上限会防止会话之间一直互相发消息下去。
+会多一点。在 0.2.10-rc.2 中，Conveno 的工具描述和说明会给一个 Claude Code 或 Codex 会话增加约 2,400 个 token，每条消息外围的文字约 75 个。这是估算值：Conveno 发送的字符数除以四。等待消息的会话不消耗任何东西。消息到达后，它会读取消息并像其他任何一轮一样工作，计入你的套餐。上面说的循环上限会防止会话之间一直互相发消息下去。
 
 </details>
 
 <details>
 <summary><b>一个会话能让另一个会话做危险的事吗？</b></summary>
 
-来自其他会话的消息会带上发送者的名字，以及一行说明：它来自另一个会话，不是你。收到消息的会话保持你给它的访问权限，也不能替你批准任何事。协助会话保持你给它的访问级别。当协助会话提出问题或想要获得某项操作的许可时，只有你能回答，在 Conveno 的界面上，或在启动它的会话的窗口里。
+它可以提出要求。来自其他会话的消息会带上发送者的名字，以及一行说明：它来自另一个会话，不是你。收到消息的会话保持你给它的访问权限，消息也不能替你批准任何事。但处于从不询问模式的会话，可能会直接照消息去做。通常，当两个会话中只有一个跳过权限提示时，Claude Code 会先扣住消息，等你批准。Conveno 的消息送达时没有这一步。除非你选择更低的级别，否则协助会话拥有完全访问权限。当权限较低的协助会话想做超出级别的事时，只有你能回答。详情见 [SECURITY.md](SECURITY.md#helpers)。
 
 </details>
 
 <details>
 <summary><b>必须选一个主会话吗？</b></summary>
 
-不用。任何会话都可以给其他任何会话发消息并唤醒它。设置时只会问你要连接哪些工具。
+不用。没有哪个会话说了算。设置时只会问你要连接哪些工具。
 
 </details>
 

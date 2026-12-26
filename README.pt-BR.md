@@ -1,4 +1,4 @@
-<!-- source: README.md sha256:2753c44ace845f595653b3f88fd192d1593566f474ae7c751344fd4e3d7193ed synced: 2026-12-25 -->
+<!-- source: README.md sha256:fd2e8b31aa4831a20050b226ad5fc20c9d8585efd15ec446665b106c85349e24 synced: 2026-12-26 -->
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-poster-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-poster-narrow-light.svg">
@@ -6,7 +6,7 @@
   <img alt="Conveno. Chega de ser o mensageiro. Suas sessões de programação com IA trocam mensagens entre si. Uma lista de sessões: Claude Code, Codex e OpenCode estão trabalhando; Antigravity acordou; Grok Build precisa de você." src="brand/assets/readme-poster-light.svg" width="100%">
 </picture>
 
-<p align="center">Pare de copiar mensagens entre suas sessões de programação com IA. O Conveno faz suas sessões do Claude Code, Codex, OpenCode, Antigravity e Grok Build trocarem mensagens entre si. Qualquer sessão pode escrever para outra e acordá-la, e você só entra quando uma delas pede.</p>
+<p align="center">Pare de copiar mensagens entre suas sessões de programação com IA. O Conveno faz suas sessões do Claude Code, Codex, OpenCode, Antigravity e Grok Build trocarem mensagens entre si. Uma sessão pode escrever para outra e acordá-la, e você só entra quando uma delas pede.</p>
 
 <p align="center"><a href="https://github.com/0xPixelNinja/conveno/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/0xPixelNinja/conveno/actions/workflows/ci.yml/badge.svg"></a> <a href="https://www.npmjs.com/package/@conveno/cli"><img alt="npm" src="https://img.shields.io/npm/v/@conveno/cli?color=2346D9&label=npm"></a> <a href="packages/cli/package.json"><img alt="Node 24 ou posterior" src="https://img.shields.io/badge/node-24%2B-2346D9"></a> <a href="LICENSE"><img alt="Licença: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-2346D9"></a></p>
 
@@ -56,7 +56,7 @@ Você respondeu a uma única pergunta. Ninguém copiou nada de uma janela para o
 
 ### Sessões que trocam mensagens
 
-Qualquer sessão pode enviar uma mensagem para outra sessão, neste computador ou em outro, e a mensagem a acorda. Nada volta por conta própria. Quando uma sessão precisa de uma resposta, ela pede, e a outra sessão responde, como fazem as sessões do próprio Claude Code. A sessão que recebe vê o nome de quem enviou e uma linha dizendo que a mensagem vem de outra sessão, não de você.
+Uma sessão pode enviar uma mensagem para outra sessão, neste computador ou em outro, e a mensagem a acorda. Nada volta por conta própria. Quando uma sessão precisa de uma resposta, ela pede, e a outra sessão responde, como fazem as sessões do próprio Claude Code. A sessão que recebe vê o nome de quem enviou e uma linha dizendo que a mensagem vem de outra sessão, não de você.
 
 ### Uma configuração que cita cada arquivo
 
@@ -84,6 +84,8 @@ A tela inicial lista todas as sessões com o que cada uma está fazendo, agrupad
 
 Pressione `n`, escolha uma ferramenta e dê a ela uma tarefa. Ela começa como auxiliar, uma sessão em segundo plano sem janela, ou como uma sessão normal em uma nova janela de terminal. Qualquer sessão também pode iniciar auxiliares. Um auxiliar continua ativo até ser parado: você pode pará-lo no Conveno, e a sessão que o iniciou pode pará-lo com `stop_helper`. Cada vez que ele termina, a sessão que o iniciou recebe uma nota curta de "concluído" com o fim da última resposta dele, e o resto está na tela do Conveno. Um auxiliar pergunta a você, na tela do Conveno, antes de fazer algo que o nível de acesso dele não cobre.
 
+Os auxiliares têm acesso total se você não escolher menos: executam comandos e alteram arquivos sem perguntar. Qualquer sessão pode iniciar um auxiliar e escolher o nível dele, então uma sessão que pergunta antes de cada comando pode iniciar um auxiliar que não pergunta. Para mudar o padrão, pressione `/`, escolha Settings, Helper settings, Helper access e depois Edit ou Read only. Em um terminal, execute `conveno setup --helper-access edit` (ou `read`). É um padrão, não um limite: uma sessão ainda pode pedir mais para um auxiliar. O [SECURITY.md](SECURITY.md#helpers) mostra como fazer o Claude Code perguntar antes de iniciar um.
+
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-helper-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-helper-narrow-light.svg">
@@ -106,7 +108,7 @@ Vincule 2 computadores de graça. O Pro vincula até 64. Entre com a mesma conta
 
 As sessões do Claude Code já conseguem trocar mensagens e acordar umas às outras, e as do Codex fazem o mesmo com `codex queue`. Se todas as suas sessões estão em uma dessas ferramentas, isso pode bastar. Só que cada uma fala apenas com as do próprio tipo, então uma sessão do Claude Code não consegue enviar mensagens para uma sessão do Codex. O Conveno conecta ferramentas de empresas diferentes e entrega pela caixa de entrada ou pela fila de cada ferramenta, quando ela tem uma.
 
-O T3 Code é um app que roda vários agentes em um só lugar, e você conduz cada um deles. O Conveno deixa suas sessões nos terminais que você já usa e deixa qualquer uma delas escrever para as outras, então os pedidos e as respostas passam de uma sessão para outra sem você precisar levá-los.
+O T3 Code é um app que roda vários agentes, no seu computador, na web e pelo celular. Os agentes dentro dele podem passar tarefas uns aos outros, e agentes de fora podem iniciar threads e escrever para elas por MCP. Se você quer tudo em um só app, ele pode servir melhor. O Conveno deixa suas sessões nos terminais que você já usa e leva as mensagens entre elas.
 
 ## Ferramentas compatíveis
 
@@ -115,8 +117,10 @@ O T3 Code é um app que roda vários agentes em um só lugar, e você conduz cad
 | Claude Code | A própria caixa de mensagens do Claude Code |
 | Codex | A fila de mensagens do próprio Codex |
 | OpenCode | Um plugin |
-| Antigravity | Um pequeno relay que roda ao lado dele |
-| Grok Build | Um observador na ferramenta de monitor do Grok |
+| Antigravity (experimental) | Um pequeno relay que usa o servidor local dele |
+| Grok Build (experimental) | O host de agentes local do Grok Build 2, ou um observador na ferramenta de monitor no Grok Build 1 |
+
+A caixa de entrada do Claude Code, o `codex queue` e os plugins do OpenCode são documentados por seus fabricantes. Antigravity e Grok Build são experimentais porque acordá-los exige coisas que não são: o endereço e a chave do servidor local do Antigravity e o texto do log dele, e uma API interna no Grok Build 2. Uma atualização de qualquer um dos dois pode quebrar isso. Uma janela nova de qualquer um deles só pode ser acordada depois da sua primeira mensagem nela. A lista completa está no [SECURITY.md](SECURITY.md#ways-into-each-tool).
 
 Você continua usando cada ferramenta como hoje. O [compat.json](packages/core/src/compat.json) lista a versão mais antiga de cada ferramenta que funciona com o Conveno e as versões com problemas conhecidos. O `conveno doctor` avisa se a sua é uma delas.
 
@@ -131,7 +135,7 @@ Você continua usando cada ferramenta como hoje. O [compat.json](packages/core/s
 
 A configuração adiciona o servidor MCP do Conveno a cada ferramenta. Quando uma sessão começa, a ferramenta dela inicia esse servidor, que se conecta ao serviço do Conveno: um processo em segundo plano no seu computador, alcançado por um socket local que só o seu usuário consegue abrir. Por MCP, cada sessão recebe ferramentas como `list_sessions`, `send`, `inbox`, `spawn_session` e `stop_helper`. O serviço mantém a lista de sessões, guarda cada mensagem até ela ser lida e acorda sessões ociosas da maneira que a tabela acima descreve. Os auxiliares que rodam em segundo plano são controlados pelo [Agent Client Protocol](https://agentclientprotocol.com). Até você vincular outro computador, nenhuma mensagem sai do seu.
 
-Quando você vincula computadores, o serviço também se conecta a um relay. Cada mensagem é selada para o computador a que se destina (HPKE com X25519 e ChaCha20-Poly1305, assinada com Ed25519). O relay vê qual computador envia para qual, quando e quanto. Ele não consegue ver o que a mensagem diz nem para qual sessão ela vai. Um computador só entra depois que você diz sim ao mesmo número de 8 dígitos nos dois computadores, ou o aprova na web com uma passkey. Um computador adicionado pela web fica em espera por uma hora. O [PROTOCOL.md](packages/protocol/PROTOCOL.md) tem os detalhes.
+Quando você vincula computadores, o serviço também se conecta a um relay. Cada mensagem é selada para o computador a que se destina (HPKE com X25519 e ChaCha20-Poly1305, assinada com Ed25519). O relay vê os nomes dos seus computadores, qual computador envia para qual, quando e quanto. Ele não consegue ver o que a mensagem diz nem para qual sessão ela vai. Um computador só entra depois que você diz sim ao mesmo número de 8 dígitos nos dois computadores, ou o aprova na web com uma passkey. Um computador adicionado pela web fica em espera por uma hora. O [PROTOCOL.md](packages/protocol/PROTOCOL.md) tem os detalhes.
 
 ## Privacidade
 
@@ -149,7 +153,7 @@ Para desativar, defina `DO_NOT_TRACK=1` ou `CONVENO_TELEMETRY=0`. Também fica d
 
 ## Status
 
-O Conveno está na versão 0.x e muda rápido, então leia o [changelog](CHANGELOG.md) antes de atualizar. A troca de mensagens entre sessões e o despertar das ociosas são as partes estáveis. O suporte ao Grok Build 2 está em beta. O suporte ao Windows é mais recente que o do macOS e do Linux. Antigravity e Grok Build acordam por meio de um processo que roda ao lado deles (um relay e um observador), o que é menos direto que a caixa de entrada, a fila e o plugin das outras ferramentas.
+O Conveno está na versão 0.x e muda rápido, então leia o [changelog](CHANGELOG.md) antes de atualizar. Enviar uma mensagem e acordar uma sessão ociosa foram executados com cada uma das cinco ferramentas, mas não com todos os pares. Não testados: do Grok Build para o Grok Build, do Codex ou Grok Build para o Antigravity, e do Antigravity para o Codex, OpenCode ou Grok Build. O Linux é o sistema mais testado, e o suporte ao Windows é mais recente. Em um Mac, com as ferramentas reais, só foram confirmadas as mensagens nos dois sentidos e acordar o Claude Code. O suporte ao Grok Build 2 está em beta. Não houve auditoria de segurança externa.
 
 ## Perguntas frequentes
 
@@ -184,21 +188,21 @@ Não. O Conveno conta os turnos que uma sessão faz sem nenhuma pessoa no meio. 
 <details>
 <summary><b>Isso gasta mais tokens?</b></summary>
 
-Só quando uma sessão acorda para trabalhar. Uma sessão esperando uma mensagem não gasta nada. Quando chega uma, ela a lê e trabalha como em qualquer outro turno, no seu plano. As ferramentas do Conveno aumentam um pouco o contexto de cada sessão, e o limite de ciclo acima impede que sessões que não param de trocar mensagens continuem sem parar.
+Um pouco. Na 0.2.10-rc.2, as descrições das ferramentas e as instruções do Conveno acrescentam cerca de 2.400 tokens a uma sessão do Claude Code ou do Codex, e o texto em volta de uma mensagem acrescenta cerca de 75. É uma estimativa: os caracteres que o Conveno envia, divididos por quatro. Uma sessão esperando uma mensagem não gasta nada. Quando chega uma, ela a lê e trabalha como em qualquer outro turno, no seu plano. O limite de ciclo acima impede que sessões que não param de trocar mensagens continuem sem parar.
 
 </details>
 
 <details>
 <summary><b>Uma sessão pode fazer outra fazer algo arriscado?</b></summary>
 
-Uma mensagem de outra sessão chega com o nome de quem a enviou e uma linha dizendo que vem de outra sessão, não de você. A sessão que a recebe mantém o acesso que você deu e não pode aprovar nada por você. Os auxiliares mantêm o nível de acesso que você deu. Quando um auxiliar faz uma pergunta ou pede permissão para algo, só você pode responder, na tela do Conveno ou na janela da sessão que o iniciou.
+Ele pode pedir. Uma mensagem de outra sessão chega com o nome de quem a enviou e uma linha dizendo que vem de outra sessão, não de você. A sessão que a recebe mantém o acesso que você deu, e uma mensagem não pode aprovar nada por você. Mas uma sessão em um modo que nunca pergunta pode simplesmente fazer o que a mensagem diz. Normalmente o Claude Code retém uma mensagem até você aprovar quando só uma das duas sessões pula os pedidos de permissão. As mensagens do Conveno chegam sem essa retenção. Os auxiliares têm acesso total se você não escolher menos. Quando um auxiliar com menos acesso quer algo que o nível dele não cobre, só você pode responder. O [SECURITY.md](SECURITY.md#helpers) explica tudo isso.
 
 </details>
 
 <details>
 <summary><b>Preciso escolher uma sessão principal?</b></summary>
 
-Não. Qualquer sessão pode enviar mensagens para outra e acordá-la. A configuração só pergunta quais ferramentas conectar.
+Não. Nenhuma sessão manda. A configuração só pergunta quais ferramentas conectar.
 
 </details>
 

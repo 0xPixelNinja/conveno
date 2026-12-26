@@ -1,4 +1,4 @@
-<!-- source: README.md sha256:2753c44ace845f595653b3f88fd192d1593566f474ae7c751344fd4e3d7193ed synced: 2026-12-25 -->
+<!-- source: README.md sha256:fd2e8b31aa4831a20050b226ad5fc20c9d8585efd15ec446665b106c85349e24 synced: 2026-12-26 -->
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-poster-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-poster-narrow-light.svg">
@@ -6,7 +6,7 @@
   <img alt="Conveno. Berhenti jadi kurir pesan. Sesi coding AI Anda saling berkirim pesan. Daftar sesi: Claude Code, Codex, dan OpenCode sedang bekerja; Antigravity baru bangun; Grok Build membutuhkan Anda." src="brand/assets/readme-poster-light.svg" width="100%">
 </picture>
 
-<p align="center">Berhenti menyalin pesan di antara sesi coding AI Anda. Conveno membuat sesi Claude Code, Codex, OpenCode, Antigravity, dan Grok Build Anda saling berkirim pesan. Sesi mana pun bisa mengirim ke sesi lain dan membangunkannya, dan Anda hanya turun tangan saat salah satunya bertanya kepada Anda.</p>
+<p align="center">Berhenti menyalin pesan di antara sesi coding AI Anda. Conveno membuat sesi Claude Code, Codex, OpenCode, Antigravity, dan Grok Build Anda saling berkirim pesan. Sebuah sesi bisa mengirim pesan ke sesi lain dan membangunkannya, dan Anda hanya turun tangan saat salah satunya bertanya kepada Anda.</p>
 
 <p align="center"><a href="https://github.com/0xPixelNinja/conveno/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/0xPixelNinja/conveno/actions/workflows/ci.yml/badge.svg"></a> <a href="https://www.npmjs.com/package/@conveno/cli"><img alt="npm" src="https://img.shields.io/npm/v/@conveno/cli?color=2346D9&label=npm"></a> <a href="packages/cli/package.json"><img alt="Node 24 atau lebih baru" src="https://img.shields.io/badge/node-24%2B-2346D9"></a> <a href="LICENSE"><img alt="Lisensi: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-2346D9"></a></p>
 
@@ -56,7 +56,7 @@ Anda menjawab satu pertanyaan. Tidak ada yang menyalin apa pun dari satu jendela
 
 ### Sesi yang saling berkirim pesan
 
-Sesi mana pun bisa mengirim pesan ke sesi lain, di komputer ini atau di komputer lain, dan pesan itu membangunkannya. Tidak ada yang kembali dengan sendirinya. Saat sebuah sesi membutuhkan jawaban, ia bertanya, dan sesi lain membalas, seperti sesi Claude Code sendiri. Sesi penerima melihat nama pengirim dan satu baris yang menyatakan bahwa pesan itu berasal dari sesi lain, bukan dari Anda.
+Sebuah sesi bisa mengirim pesan ke sesi lain, di komputer ini atau di komputer lain, dan pesan itu membangunkannya. Tidak ada yang kembali dengan sendirinya. Saat sebuah sesi membutuhkan jawaban, ia bertanya, dan sesi lain membalas, seperti sesi Claude Code sendiri. Sesi penerima melihat nama pengirim dan satu baris yang menyatakan bahwa pesan itu berasal dari sesi lain, bukan dari Anda.
 
 ### Pengaturan yang menyebutkan setiap file
 
@@ -84,6 +84,8 @@ Beranda mencantumkan setiap sesi beserta apa yang sedang dikerjakannya, dikelomp
 
 Tekan `n`, pilih tool, lalu beri tugas. Ia dimulai sebagai pembantu, yaitu sesi latar belakang tanpa jendela, atau sebagai sesi biasa di jendela terminal baru. Sesi mana pun juga bisa memulai pembantu. Pembantu tetap ada sampai dihentikan: Anda bisa menghentikannya di Conveno, dan sesi yang memulainya bisa menghentikannya dengan `stop_helper`. Setiap kali selesai, sesi yang memulainya menerima satu catatan singkat "selesai" berisi akhir jawaban terakhirnya, dan sisanya ada di layar Conveno. Pembantu bertanya kepada Anda di layar Conveno sebelum melakukan apa pun yang tidak tercakup oleh tingkat aksesnya.
 
+Pembantu punya akses penuh kecuali Anda memilih yang lebih sempit: mereka menjalankan perintah dan mengubah file tanpa bertanya. Sesi mana pun bisa memulai pembantu dan memilih tingkatnya, jadi sesi yang bertanya sebelum setiap perintah bisa memulai pembantu yang tidak bertanya. Untuk mengubah default, tekan `/`, pilih Settings, Helper settings, Helper access, lalu Edit atau Read only. Di terminal, jalankan `conveno setup --helper-access edit` (atau `read`). Ini default, bukan batas: sesi tetap bisa meminta lebih untuk satu pembantu. [SECURITY.md](SECURITY.md#helpers) menunjukkan cara membuat Claude Code bertanya kepada Anda sebelum memulainya.
+
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-helper-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-helper-narrow-light.svg">
@@ -106,7 +108,7 @@ Tautkan 2 komputer secara gratis. Pro menautkan hingga 64. Masuk dengan akun yan
 
 Sesi Claude Code sudah bisa saling berkirim pesan dan saling membangunkan, dan sesi Codex bisa melakukan hal yang sama dengan `codex queue`. Jika semua sesi Anda ada di salah satu tool itu, mungkin itu sudah cukup. Namun masing-masing hanya berbicara dengan sesama jenisnya, jadi sesi Claude Code tidak bisa mengirim pesan ke sesi Codex. Conveno menghubungkan tool dari perusahaan yang berbeda, dan mengirimkan pesan lewat inbox atau antrean bawaan tiap tool jika tool itu punya.
 
-T3 Code adalah aplikasi yang menjalankan banyak agen di satu tempat, dan Anda mengendalikan masing-masing sendiri. Conveno membiarkan sesi Anda tetap di terminal yang sudah Anda pakai dan membiarkan sesi mana pun mengirim pesan ke yang lain, sehingga permintaan dan balasan berpindah antarsesi tanpa Anda meneruskannya.
+T3 Code adalah aplikasi yang menjalankan banyak agen, di komputer Anda, di web, dan dari ponsel. Agen di dalamnya bisa saling menyerahkan tugas, dan agen di luarnya bisa memulai thread dan mengirim pesan ke thread itu lewat MCP. Jika Anda ingin semuanya dalam satu aplikasi, itu mungkin lebih cocok. Conveno membiarkan sesi Anda tetap di terminal yang sudah Anda pakai dan meneruskan pesan di antaranya.
 
 ## Bekerja dengan
 
@@ -115,8 +117,10 @@ T3 Code adalah aplikasi yang menjalankan banyak agen di satu tempat, dan Anda me
 | Claude Code | Inbox pesan bawaan Claude Code |
 | Codex | Antrean pesan bawaan Codex |
 | OpenCode | Sebuah plugin |
-| Antigravity | Relay kecil yang berjalan di sampingnya |
-| Grok Build | Sebuah watcher di tool monitor milik Grok |
+| Antigravity (eksperimental) | Relay kecil yang memakai server lokalnya |
+| Grok Build (eksperimental) | Host agen lokal Grok Build 2, atau watcher di tool monitor pada Grok Build 1 |
+
+Inbox Claude Code, `codex queue`, dan plugin OpenCode didokumentasikan oleh pembuatnya. Antigravity dan Grok Build bersifat eksperimental karena membangunkannya memerlukan hal yang tidak didokumentasikan: alamat dan kunci server lokal Antigravity serta kata-kata di log-nya, dan API internal di Grok Build 2. Pembaruan salah satunya bisa merusak ini. Jendela baru dari keduanya baru bisa dibangunkan setelah pesan pertama Anda di jendela itu. Daftar lengkapnya ada di [SECURITY.md](SECURITY.md#ways-into-each-tool).
 
 Anda tetap memakai setiap tool seperti sekarang. [compat.json](packages/core/src/compat.json) mencantumkan versi terlama dari setiap tool yang bekerja dengan Conveno, dan rilis mana pun yang diketahui menimbulkan masalah. `conveno doctor` memberi tahu Anda jika versi Anda termasuk di antaranya.
 
@@ -131,7 +135,7 @@ Anda tetap memakai setiap tool seperti sekarang. [compat.json](packages/core/src
 
 Pengaturan menambahkan server MCP Conveno ke setiap tool. Saat sebuah sesi dimulai, tool-nya menjalankan server itu, yang terhubung ke layanan Conveno: proses latar belakang di komputer Anda, yang dijangkau lewat socket lokal yang hanya bisa dibuka oleh pengguna Anda. Lewat MCP, setiap sesi mendapat tool seperti `list_sessions`, `send`, `inbox`, `spawn_session`, dan `stop_helper`. Layanan menyimpan daftar sesi, menahan setiap pesan sampai dibaca, dan membangunkan sesi idle dengan cara yang dijelaskan tabel di atas. Pembantu yang berjalan di latar belakang dikendalikan lewat [Agent Client Protocol](https://agentclientprotocol.com). Sampai Anda menautkan komputer lain, tidak ada pesan yang keluar dari komputer Anda.
 
-Setelah Anda menautkan komputer, layanan juga terhubung ke relay. Setiap pesan disegel untuk komputer tujuannya (HPKE dengan X25519 dan ChaCha20-Poly1305, ditandatangani dengan Ed25519). Relay melihat komputer mana yang mengirim ke komputer mana, kapan, dan berapa banyak. Relay tidak dapat melihat isi pesan atau sesi mana yang dituju. Sebuah komputer baru bergabung setelah Anda menjawab ya pada angka 8 digit yang sama di kedua komputer, atau menyetujuinya di web dengan passkey. Komputer yang ditambahkan dari web ditahan selama satu jam. [PROTOCOL.md](packages/protocol/PROTOCOL.md) memuat detailnya.
+Setelah Anda menautkan komputer, layanan juga terhubung ke relay. Setiap pesan disegel untuk komputer tujuannya (HPKE dengan X25519 dan ChaCha20-Poly1305, ditandatangani dengan Ed25519). Relay melihat nama komputer Anda, komputer mana yang mengirim ke komputer mana, kapan, dan berapa banyak. Relay tidak dapat melihat isi pesan atau sesi mana yang dituju. Sebuah komputer baru bergabung setelah Anda menjawab ya pada angka 8 digit yang sama di kedua komputer, atau menyetujuinya di web dengan passkey. Komputer yang ditambahkan dari web ditahan selama satu jam. [PROTOCOL.md](packages/protocol/PROTOCOL.md) memuat detailnya.
 
 ## Privasi
 
@@ -149,7 +153,7 @@ Untuk mematikannya, setel `DO_NOT_TRACK=1` atau `CONVENO_TELEMETRY=0`. Fitur ini
 
 ## Status
 
-Conveno masih di versi 0.x dan berubah cepat, jadi baca [changelog](CHANGELOG.md) sebelum memperbarui. Pengiriman pesan antarsesi dan pembangunan sesi idle adalah bagian yang sudah mapan. Dukungan Grok Build 2 masih beta. Dukungan Windows lebih baru daripada macOS dan Linux. Antigravity dan Grok Build bangun lewat proses yang berjalan di sampingnya (sebuah relay dan sebuah watcher), yang kurang langsung dibandingkan inbox, antrean, dan plugin yang dipakai tool lain.
+Conveno masih di versi 0.x dan berubah cepat, jadi baca [changelog](CHANGELOG.md) sebelum memperbarui. Mengirim pesan dan membangunkan sesi idle sudah dijalankan dengan kelima tool, tetapi tidak dengan setiap pasangan. Belum diuji: Grok Build ke Grok Build, Codex atau Grok Build ke Antigravity, dan Antigravity ke Codex, OpenCode, atau Grok Build. Linux adalah sistem yang paling banyak diuji, dan dukungan Windows lebih baru. Di Mac, dengan tool sungguhan, baru pesan dua arah dan membangunkan Claude Code yang sudah dipastikan. Dukungan Grok Build 2 masih beta. Belum ada audit keamanan dari pihak luar.
 
 ## FAQ
 
@@ -184,21 +188,21 @@ Tidak. Conveno menghitung giliran yang dijalankan sebuah sesi tanpa campur tanga
 <details>
 <summary><b>Apakah ini memakai lebih banyak token?</b></summary>
 
-Hanya saat sebuah sesi bangun untuk bekerja. Sesi yang menunggu pesan tidak memakai apa pun. Saat pesan tiba, sesi membacanya dan bekerja seperti giliran lainnya, dengan paket Anda. Tool Conveno menambah sedikit konteks di setiap sesi, dan batas perulangan di atas menghentikan sesi yang terus saling berkirim pesan agar tidak berjalan tanpa henti.
+Sedikit. Di 0.2.10-rc.2, deskripsi tool dan instruksi Conveno menambah sekitar 2.400 token ke sesi Claude Code atau Codex, dan teks di sekitar satu pesan menambah sekitar 75. Ini perkiraan: jumlah karakter yang dikirim Conveno dibagi empat. Sesi yang menunggu pesan tidak memakai apa pun. Saat pesan tiba, sesi membacanya dan bekerja seperti giliran lainnya, dengan paket Anda. Batas perulangan di atas menghentikan sesi yang terus saling berkirim pesan agar tidak berjalan tanpa henti.
 
 </details>
 
 <details>
 <summary><b>Bisakah satu asisten membuat asisten lain melakukan hal berisiko?</b></summary>
 
-Pesan dari sesi lain tiba dengan nama pengirim dan satu baris yang menyatakan bahwa pesan itu dari sesi lain, bukan dari Anda. Sesi yang menerimanya tetap memiliki akses yang Anda berikan, dan tidak bisa menyetujui apa pun atas nama Anda. Pembantu tetap memiliki tingkat akses yang Anda berikan. Saat pembantu mengajukan pertanyaan atau meminta izin untuk sesuatu, hanya Anda yang bisa menjawab, di layar Conveno atau di jendela sesi yang memulainya.
+Ia bisa meminta. Pesan dari sesi lain tiba dengan nama pengirim dan satu baris yang menyatakan bahwa pesan itu dari sesi lain, bukan dari Anda. Sesi yang menerimanya tetap memiliki akses yang Anda berikan, dan pesan tidak bisa menyetujui apa pun atas nama Anda. Namun sesi dalam mode yang tidak pernah bertanya bisa saja langsung melakukan isi pesan. Biasanya Claude Code menahan pesan untuk persetujuan Anda bila hanya satu dari dua sesi yang melewati permintaan izin. Pesan Conveno tiba tanpa penahanan itu. Pembantu punya akses penuh kecuali Anda memilih yang lebih sempit. Saat pembantu dengan akses lebih sempit menginginkan sesuatu di luar tingkatnya, hanya Anda yang bisa menjawab. [SECURITY.md](SECURITY.md#helpers) menjelaskan semua ini.
 
 </details>
 
 <details>
 <summary><b>Apakah saya harus memilih sesi utama?</b></summary>
 
-Tidak. Sesi mana pun bisa mengirim pesan ke sesi lain dan membangunkannya. Pengaturan hanya menanyakan tool mana yang akan dihubungkan.
+Tidak. Tidak ada sesi yang memegang kendali. Pengaturan hanya menanyakan tool mana yang akan dihubungkan.
 
 </details>
 
