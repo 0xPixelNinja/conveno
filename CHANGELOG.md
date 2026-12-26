@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Stopping an update while npm unpacks files no longer leaves half a copy, or no `conveno` command at all. The version you had is put back, or the new one is kept if it was already complete.
+- Windows: quitting the app no longer crashes the console, and its closing line shows.
+
 ## 0.2.10-rc.2 (2026-12-26)
 
 ### Changed

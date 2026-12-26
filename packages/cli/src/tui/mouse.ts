@@ -369,8 +369,12 @@ export class FilteredStdin extends Readable {
     // Data is pushed from the real stdin.
   }
 
+  /**
+   * The terminal's own raw mode ends in `close`, after Ink has left the app's screen. Ending it
+   * before starts a line read on Windows, and leaving the screen during one crashes the console.
+   */
   setRawMode(on: boolean): this {
-    this.real.setRawMode?.(on);
+    if (on && !this.shut) this.real.setRawMode?.(true);
     this.raw = on;
     this.isRaw = on;
     this.report(on && this.hub.enabled);
@@ -412,8 +416,9 @@ export class FilteredStdin extends Readable {
     this.hub.attachReporter(undefined);
     try {
       this.real.pause();
+      this.real.setRawMode?.(false);
     } catch {
-      // Nothing to pause.
+      // The terminal is gone.
     }
     this.out.write(DISABLE_SEQ);
     this.reporting = false;
@@ -459,6 +464,7 @@ export function createMouseInput(
   const restore = (): void => {
     try {
       out.write(DISABLE_SEQ);
+      (real as RealStdin).setRawMode?.(false);
     } catch {
       // The terminal is gone.
     }

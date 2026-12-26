@@ -151,6 +151,16 @@ describe("FilteredStdin", () => {
     expect(real.listenerCount("data")).toBe(0);
   });
 
+  it("ends raw mode only when closed, so quitting does not crash the Windows console", () => {
+    const { real, out } = fake();
+    const s = new FilteredStdin(real as never, out as never, new MouseHub());
+    s.setRawMode(true);
+    s.setRawMode(false);
+    expect(real.setRawMode).not.toHaveBeenCalledWith(false);
+    s.close();
+    expect(real.setRawMode).toHaveBeenLastCalledWith(false);
+  });
+
   it("flushes a lone Escape after a short wait", async () => {
     const { real, out } = fake();
     const s = new FilteredStdin(real as never, out as never, new MouseHub());
