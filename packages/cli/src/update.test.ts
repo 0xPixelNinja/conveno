@@ -1,5 +1,6 @@
 import {
   chmodSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -372,6 +373,57 @@ describe("runUpdate", () => {
     expect(log).toEqual(["stop", `install ${NEW}`, `start ${OLD}`]);
     expect(readdirSync(bin)).toEqual(["conveno"]);
     expect(readdirSync(dirname(pkg()))).toEqual(["cli"]);
+  });
+
+  describe("when npm is cut off while it unpacks", () => {
+    const aside = () => join(dirname(pkg()), ".cli-AbC1");
+    /** The new copy has its first files only; the old one and its command are moved aside. */
+    const cutOff = (bin: string, spoil?: () => void) => (version: string) => {
+      if (version !== NEW) {
+        writeFileSync(join(bin, "conveno"), "old");
+        rmSync(pkg(), { recursive: true });
+        return undefined;
+      }
+      renameSync(pkg(), aside());
+      renameSync(join(bin, "conveno"), join(bin, ".conveno-XyZ2"));
+      put(NEW);
+      spoil?.();
+      return { code: 1 };
+    };
+    const start = (spoil?: () => void) => {
+      const bin = join(dir, "bin");
+      mkdirSync(bin);
+      writeFileSync(join(bin, "conveno"), "old");
+      const w = world({ onInstall: cutOff(bin, spoil) });
+      writeFileSync(join(pkg(), "dist", "chunk.js"), "");
+      return { ...w, bin };
+    };
+
+    it("keeps the old version and its command, not the half unpacked new one", async () => {
+      const { run, log, bin } = start();
+      expect(await runUpdate(run)).toMatchObject({ kind: "failed", still: OLD });
+      expect(log).toEqual(["stop", `install ${NEW}`, `start ${OLD}`]);
+      expect(readdirSync(bin)).toEqual(["conveno"]);
+      expect(readdirSync(dirname(pkg()))).toEqual(["cli"]);
+      expect(existsSync(join(pkg(), "dist", "chunk.js"))).toBe(true);
+    });
+
+    it("installs the old version again when the copy moved aside has files missing", async () => {
+      const { run, log } = start(() => rmSync(join(aside(), "dist", "chunk.js")));
+      expect(await runUpdate(run)).toMatchObject({ kind: "failed", still: OLD });
+      expect(log.slice(-2)).toEqual([`install ${OLD}`, `start ${OLD}`]);
+    });
+
+    it("clears what an earlier cut off update left aside before it installs", async () => {
+      const { run } = world({
+        onInstall: () => {
+          expect(existsSync(aside())).toBe(false);
+          return undefined;
+        },
+      });
+      put("0.2.5", aside());
+      expect(await runUpdate(run)).toEqual({ kind: "done" });
+    });
   });
 
   it("starts a second time when an old AI window had started its own version", async () => {

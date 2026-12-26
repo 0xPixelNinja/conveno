@@ -277,30 +277,82 @@ export function canWrite(dir: string): boolean {
   }
 }
 
+/** A copy on disk as it was found: its version, and how many files it has. */
+interface Found {
+  version: string;
+  files: number;
+}
+
+function lookAt(dir: string): Found | undefined {
+  const version = installedVersion(dir);
+  if (version === undefined) return undefined;
+  try {
+    return { version, files: readdirSync(dir, { recursive: true }).length };
+  } catch {
+    return undefined;
+  }
+}
+
+/** Windows can hold a file for a moment after the process that used it ended. */
+async function move(from: string, to: string): Promise<void> {
+  for (let left = 10; ; left--) {
+    try {
+      return renameSync(from, to);
+    } catch (e) {
+      const busy = ["EPERM", "EBUSY", "EACCES"].includes((e as NodeJS.ErrnoException).code ?? "");
+      if (!busy || left === 0) throw e;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+  }
+}
+
+const asideOf = (dir: string): string[] =>
+  readdirSync(dirname(dir))
+    .filter((n) => n.startsWith(`.${basename(dir)}-`))
+    .map((n) => join(dirname(dir), n));
+
+/** Copies an earlier install left aside. npm uses the same name again and would mix the two. */
+function clearAside(dir: string): void {
+  try {
+    for (const d of asideOf(dir)) rmSync(d, { recursive: true, force: true });
+  } catch {
+    // Still in use: a mixed copy has another number of files, and is not put back.
+  }
+}
+
 /**
  * npm moves the old copy and its commands aside (`.cli-<hash>`, `.conveno-<hash>`) while it
- * downloads. Cut off then, it leaves them there: put `version` back, with no network needed.
+ * downloads. Cut off then, it leaves them there: put them back, with no network needed. Only a
+ * copy that is still what `was` says: npm copies file by file when Windows will not move a folder.
  */
-function putBackMovedAside(dir: string, version: string): void {
+async function putBackMovedAside(dir: string, was: Found): Promise<void> {
   try {
-    const scope = dirname(dir);
-    const aside = readdirSync(scope)
-      .filter((n) => n.startsWith(`.${basename(dir)}-`))
-      .map((n) => join(scope, n))
-      .find((d) => installedVersion(d) === version);
-    if (!aside) return;
-    rmSync(dir, { recursive: true, force: true });
-    renameSync(aside, dir);
-    const above = dirname(dirname(scope));
+    const whole = (d: string): boolean => {
+      const found = lookAt(d);
+      return found?.version === was.version && found.files === was.files;
+    };
+    let half: string | undefined;
+    if (!whole(dir)) {
+      const aside = asideOf(dir).find(whole);
+      if (!aside) return;
+      if (existsSync(dir)) {
+        half = join(dirname(dir), `.${basename(dir)}-unfinished`);
+        await move(dir, half);
+      }
+      await move(aside, dir);
+    }
+    const above = dirname(dirname(dirname(dir)));
     const bin = basename(above) === "lib" ? join(dirname(above), "bin") : above;
     for (const name of readdirSync(bin)) {
       const command = /^\.(conveno(?:\.cmd|\.ps1)?)-[^.]+$/.exec(name)?.[1];
       if (!command) continue;
       rmSync(join(bin, command), { force: true });
-      renameSync(join(bin, name), join(bin, command));
+      await move(join(bin, name), join(bin, command));
     }
+    // Last: it takes seconds, and a closed Windows terminal leaves only a few.
+    if (half) rmSync(half, { recursive: true, force: true });
   } catch {
-    // The install of `version` that comes next says what is wrong.
+    // The install of the old version that comes next says what is wrong.
   }
 }
 
@@ -376,6 +428,7 @@ export async function runUpdate(r: UpdateRun): Promise<UpdateOutcome> {
   };
 
   const before = await onDisk();
+  const was = before && lookAt(await globalCopy(installer, dir, r.install));
   // The files can be newer than the app that is open.
   const previous = before && before.version !== r.version ? before.version : r.current;
 
@@ -422,17 +475,23 @@ export async function runUpdate(r: UpdateRun): Promise<UpdateOutcome> {
       still,
     };
   };
+  /**
+   * Only the copy from before is trusted. A cut off install can leave the new one with its first
+   * files in place and thousands missing.
+   */
   const giveUp = async (reason: string, command = step.display): Promise<UpdateOutcome> => {
-    let copy = await onDisk();
-    if (!copy && installer === "npm") {
-      putBackMovedAside(dir, previous);
-      copy = await onDisk();
-    }
-    return copy ? settle(reason, command, copy) : goBack(reason, command);
+    if (was && installer === "npm") await putBackMovedAside(dir, was);
+    const at = await globalCopy(installer, dir, r.install);
+    const found = lookAt(at);
+    const copy = await onDisk();
+    return copy && was && found?.version === was.version && found.files === was.files
+      ? settle(reason, command, copy)
+      : goBack(reason, command);
   };
 
   // Best effort: if it does not stop, the install says so below.
   await r.stopService().catch(() => undefined);
+  if (was && installer === "npm") clearAside(dir);
   const res = await runSteps([step], r.install, r.onLine, r.signal);
   if (!res.ok) {
     if (r.signal?.aborted) return giveUp("The update was stopped before it finished.", "");
