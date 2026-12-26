@@ -14,15 +14,20 @@ export interface MenuContext {
   };
   /** The detail is docked on the right, so "Show details" has nothing to open. */
   docked: boolean;
-  /** A newer Conveno is known and not installed yet. */
-  update: boolean;
 }
 
-const item = (group: string, id: string, label: string, hint?: string): ChoiceItem => ({
+const item = (
+  group: string,
+  id: string,
+  label: string,
+  hint?: string,
+  keywords?: string,
+): ChoiceItem => ({
   id,
   label,
   group,
   ...(hint ? { hint } : {}),
+  ...(keywords ? { keywords } : {}),
 });
 
 /**
@@ -51,10 +56,17 @@ export function menuItems(ctx: MenuContext): ChoiceItem[] {
     item("Settings", "limits", "Limits"),
     item("Settings", "account", "Account"),
     item("Settings", "computers", "Other computers"),
-    item("Conveno", "service", "Background service"),
-    ...(ctx.update ? [item("Conveno", "update", "Update Conveno", "u")] : []),
+    item("Conveno", "restart", "Restart Conveno", undefined, "daemon background service"),
+    item(
+      "Conveno",
+      "service",
+      "Stop or start Conveno",
+      undefined,
+      "background service daemon restart version",
+    ),
+    item("Conveno", "update", "Update Conveno", "u", "version"),
     item("Conveno", "uninstall", "Uninstall Conveno"),
-    item("Conveno", "quit", "Quit", "q"),
+    item("Conveno", "quit", "Quit (Conveno keeps running)", "q"),
   ];
 }
 

@@ -77,7 +77,9 @@ describe("the update notice", () => {
   it("says to restart once the update is installed", async () => {
     const m = mount({ state: { update: { ...OUT, installed: true } } });
     await flush();
-    expect(m.frame()).toContain("Conveno 0.2.2 is installed. Restart Conveno to use it.");
+    expect(m.frame()).toContain(
+      "Conveno 0.2.2 is installed. Close Conveno and open it again to use it.",
+    );
     expect(m.lines().at(-1)).not.toContain("u update");
   });
 });
@@ -162,11 +164,12 @@ describe("the update action", () => {
     await m.press("u", () => expect(m.frame()).toContain("Couldn't check for updates."));
   });
 
-  it("is in the menu only while a newer one is known", async () => {
+  it("is in the menu whether or not a newer one is known", async () => {
     const none = mount();
     await none.press("/", () => expect(none.frame()).toContain("What would you like"));
     await flush();
-    expect(none.frame()).not.toContain("Update Conveno");
+    for (const ch of "update") none.r.stdin.write(ch);
+    await vi.waitFor(() => expect(none.frame()).toContain("Update Conveno"));
     const m = mount({ state: { update: OUT } });
     await m.press("/", () => expect(m.frame()).toContain("What would you like"));
     await flush();
@@ -185,7 +188,8 @@ describe("the key bar", () => {
     expect(bar).toContain("enter message");
     expect(bar).toContain("? keys");
     expect(bar).toContain("/ menu");
-    expect(cellWidth(bar.trimEnd())).toBeLessThanOrEqual(78);
+    // A column of padding, then up to 78 of keys.
+    expect(cellWidth(bar.trimEnd())).toBeLessThanOrEqual(79);
   });
 
   it("keeps the most useful keys at 60 columns", async () => {

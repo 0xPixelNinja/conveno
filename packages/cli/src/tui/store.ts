@@ -133,7 +133,7 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
   const live = (): ConvenoClient => {
     if (held || (state.connection === "stopped" && state.service?.heldStopped)) {
       throw new Error(
-        "Conveno's background service is stopped. Start it from Background service in the menu.",
+        "Conveno's background service is stopped. Start it from Stop or start Conveno in the menu.",
       );
     }
     if (state.connection === "stopped") {

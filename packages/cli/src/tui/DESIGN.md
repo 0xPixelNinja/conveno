@@ -294,13 +294,14 @@ One screen, laid out by breakpoint with the kit (see `kit/index.ts`), using the 
   dialogs always name the session), space details, and `x` remove (it asks in a
   yes/no dialog), `r` rename (a `DialogPrompt` that starts from the name), `n` start a helper, `s` stop a helper (a yes/no dialog, Keep it the default; any background helper on this computer, whoever started it), `u` update Conveno, `c` check setup, `f` fix, `ctrl+p` or `/` menu, `?` all keys, `q` quit
   (sessions keep running). Key bar items are clickable. At 80 columns the bar shows `↑↓ move ·
-  enter message · space peek · n new helper · / menu · ? keys`; keys are dropped lowest priority
-  first (`q`, `x`, `r`, then `a`), at 60 only `enter`, `n`, `/` and `?` stay. `u update`
+  enter message · space peek · n new helper · / menu · ? keys · q quit`; keys are dropped lowest
+  priority first (`r`, `x`, then `a`), and `q quit` stays. `u update`
   joins the bar, and stays, while an update waits.
 - Menu (ctrl+p or `/`), a large dialog you narrow by typing, in groups. A group's heading is a
   quiet sentence-case word in a column left of the group's first row, so a heading costs no row,
   is never selectable and the arrows only visit rows. Filtering keeps the heading on the first
-  match of each group; the heading text itself is not searched. Groups, in order:
+  match of each group; the heading text itself is not searched. A row can also match hidden words
+  (daemon, service, background, restart, version). Groups, in order:
   - This session: Send a message · Show details · Rename · Stop this helper (only
     a helper on this computer) · Remove this session. With nothing selected (empty home) the
     group is gone. Show details is also gone while the detail is docked.
@@ -311,11 +312,12 @@ One screen, laid out by breakpoint with the kit (see `kit/index.ts`), using the 
     back to Helper settings, then to the menu) · Account · Other computers. Helper access
     says where questions show: on Conveno's screen and in the window of the session that started
     the helper. Only you answer them.
-  - Conveno: Update Conveno (only while a newer version is known and not installed; `u` works
-    always) · Uninstall Conveno · Quit.
+  - Conveno: Restart Conveno (restarts the background service at once, on the service screen;
+    a stopped one is left stopped) · Stop or start Conveno · Update Conveno (`u`, always) ·
+    Uninstall Conveno · Quit (Conveno keeps running).
   Every row shows the key home has for it. Every screen and question the menu opens is a dialog
-  over it, so Esc comes back. A `DialogSelect` opened with `back` says `esc back` in its key bar, not `esc close`. At 80x24 the longest menu (a helper selected) fits whole; with an
-  update on top it scrolls by one row. `fit-audit` has the menu cases (empty, helper, update,
+  over it, so Esc comes back. A `DialogSelect` opened with `back` says `esc back` in its key bar, not `esc close`. At 80x24 the menu starts right under the header so it fits whole with a
+  helper selected; with a question waiting too it scrolls by one row. `fit-audit` has the menu cases (empty, helper, update,
   filtering).
 - Start a helper (`n`): pick a tool (only ones that are set up and can run in the background; one
   tool skips the question), type the task, then a summary with Start, Where (in the background, or
@@ -358,6 +360,9 @@ One screen, laid out by breakpoint with the kit (see `kit/index.ts`), using the 
   (`LinkPrompt` in Home): Not me in front, keys ignored for 800 ms, esc puts it off. Signed out: a
   short prompt with "Sign in". The free plan links 2 computers: a third one is turned away, and the
   list offers "Get Pro" (or "Subscribe" after a plan ended) next to the note.
+- Stop or start: the stop question says it stays stopped until you start it or log in again.
+- After quitting, one line in the normal terminal says whether Conveno still runs or is stopped,
+  and the command to change that. Not after an uninstall.
 - Account: signing out asks first in a yes/no dialog, "Stay signed in" the default.
 - Uninstall: a yes/no dialog ("This removes Conveno from all your AI tools and stops it. Your
   tools keep working as before.", Keep Conveno the default), then Working rows, then exits.

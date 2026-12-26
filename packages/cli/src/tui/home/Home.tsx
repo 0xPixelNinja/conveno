@@ -128,6 +128,16 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
   // A save closes the screen and the menu under it, back to home.
   const done = (): void => dialog.clear();
 
+  /* ---------- quitting ---------- */
+
+  // An uninstall or a restart under way: nothing true to say about the service after quitting.
+  const unsettled = useRef({ uninstall: false, service: false });
+  const [onServiceBusy] = useState(() => (busy: boolean) => {
+    unsettled.current.service = busy;
+  });
+  const quit = (): void =>
+    onQuit(unsettled.current.uninstall || unsettled.current.service ? "" : undefined);
+
   /* ---------- actions ---------- */
 
   const target = (): typeof sel => {
@@ -494,10 +504,16 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
         />,
         "Limits",
       );
-    else if (id === "service")
+    else if (id === "service" || id === "restart")
       open(
-        <ServiceScreen store={store} deps={deps} onBack={goBack} />,
-        "Background service",
+        <ServiceScreen
+          store={store}
+          deps={deps}
+          onBack={goBack}
+          restart={id === "restart"}
+          onBusy={onServiceBusy}
+        />,
+        id === "restart" ? "Restart Conveno" : "Stop or start Conveno",
         "medium",
       );
     else if (id === "models") models();
@@ -512,7 +528,8 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
           yes="Remove it"
           no="Keep Conveno"
           defaultNo
-          onYes={() =>
+          onYes={() => {
+            unsettled.current.uninstall = true;
             open(
               <UninstallScreen
                 deps={deps}
@@ -520,8 +537,8 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
                 onFinish={(farewell) => onQuit(farewell)}
               />,
               "Uninstall Conveno",
-            )
-          }
+            );
+          }}
         />,
         { title: "Uninstall Conveno", size: "small", back },
       );
@@ -529,7 +546,7 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
       if (id === "fix") startFix();
       else if (id === "menu") openMenu();
       else if (id === "keys") openKeys();
-      else if (id === "quit") onQuit();
+      else if (id === "quit") quit();
       return false;
     }
     return true;
@@ -554,6 +571,7 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
     "computers",
     "account",
     "service",
+    "restart",
     "uninstall",
   ]);
   const fromMenu = (id: string): void => {
@@ -577,13 +595,13 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
               }
             : {}),
           docked,
-          update: !!state.update && !state.update.installed,
         })}
         onSelect={fromMenu}
         closeOnSelect={false}
         placeholder="Type to narrow the list"
       />,
-      { title: "What would you like to do?", size: "large" },
+      // In a 24-row window the whole menu needs to start right under the header.
+      { title: "What would you like to do?", size: "large", ...(rows <= 25 ? { top: 1 } : {}) },
     );
   }
 
@@ -656,7 +674,7 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
 
   useInput((input, key) => {
     // A prompt with text in it clears that first.
-    if (key.ctrl && input === "c" && !dialog.drafting()) onQuit();
+    if (key.ctrl && input === "c" && !dialog.drafting()) quit();
   });
 
   useKeys((input, key) => {
@@ -678,7 +696,7 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
     if (input === "f") return startFix();
     if (input === "/") return openMenu();
     if (input === "?") return openKeys();
-    if (input === "q") return onQuit();
+    if (input === "q") return quit();
   });
 
   /* ---------- layout ---------- */
@@ -764,7 +782,7 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
         ...updateKey,
         { k: "/", label: "menu", send: "/", priority: 10 },
         { k: "?", label: "keys", send: "?" },
-        { k: "q", label: "quit", send: "q", priority: 1 },
+        { k: "q", label: "quit", send: "q", priority: 9 },
       ]
     : [
         { k: "↑↓", label: "move", priority: 6 },
@@ -772,21 +790,21 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
           ? { k: "enter", label: "last answer", send: "\r", priority: 9 }
           : { k: "enter", label: "message", send: "\r", priority: 9 },
         ...(sel?.helper && !sel.remote
-          ? [{ k: "m", label: "message", send: "m", priority: 4 }]
+          ? [{ k: "m", label: "message", send: "m", priority: 6 }]
           : []),
         ...((sel?.needsYou?.length ?? 0) > 0
           ? [{ k: "y", label: "answer", send: "y", priority: 10 }]
           : []),
         { k: "a", label: "activity", send: "a", priority: showActivity ? 5 : 7 },
         ...(docked ? [] : [{ k: "space", label: "peek", send: " ", priority: 7 }]),
-        { k: "r", label: "rename", send: "r", priority: 3 },
+        { k: "r", label: "rename", send: "r", priority: 1 },
         { k: "n", label: "new helper", send: "n", priority: 8 },
         { k: "x", label: "remove", send: "x", priority: 2 },
         ...(problems.length > 0 ? [{ k: "f", label: "fix", send: "f", priority: 8 }] : []),
         ...updateKey,
         { k: "/", label: "menu", send: "/", priority: 10 },
         { k: "?", label: "keys", send: "?" },
-        { k: "q", label: "quit", send: "q", priority: 1 },
+        { k: "q", label: "quit", send: "q", priority: 9 },
       ];
 
   const selRow = sel
@@ -859,7 +877,7 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
       <Text wrap="truncate" {...tint(k.c.entry)}>
         {cut(
           u.installed
-            ? `Conveno ${u.latest} is installed. Restart Conveno to use it.`
+            ? `Conveno ${u.latest} is installed. Close Conveno and open it again to use it.`
             : `Conveno ${u.latest} is out. Press u to update.`,
           width,
           k.ascii,

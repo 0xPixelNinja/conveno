@@ -17,6 +17,8 @@ export interface ChoiceItem {
   id: string;
   label: string;
   hint?: string;
+  /** More words `DialogSelect` matches when you type. Never shown. */
+  keywords?: string;
   disabled?: boolean;
   /**
    * A quiet heading for a run of rows (`DialogSelect`): it sits in a column left of the first row

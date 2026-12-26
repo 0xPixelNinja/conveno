@@ -8,6 +8,7 @@ import { replaceStaleDaemon } from "../daemon.js";
 import { daemonProblem } from "../daemonError.js";
 import { cmd, fail } from "../fmt.js";
 import { App } from "./App.js";
+import type { AppState } from "./contract.js";
 import { chooseStart } from "./entry.js";
 import { createMouseInput } from "./mouse.js";
 import { createStore } from "./store.js";
@@ -36,6 +37,17 @@ export function glyphSafeStdout(
       return typeof v === "function" ? v.bind(target) : v;
     },
   });
+}
+
+/** The line left in the terminal after the app closes, from what the app already knows. */
+export function closingLine(connection: AppState["connection"]): string | undefined {
+  if (connection === "ready") {
+    return "Conveno is still running, so your AI tools stay connected. To stop it: conveno daemon stop";
+  }
+  if (connection === "stopped") {
+    return "Conveno is stopped. Your AI tools can't reach each other. To start it: conveno daemon start";
+  }
+  return undefined;
 }
 
 /** `start: "setup"` opens the onboarding at the tool list; otherwise it picks onboarding or home. */
@@ -96,6 +108,8 @@ export async function runTui(ctx: Ctx, opts: { start?: "setup" } = {}): Promise<
       },
     );
     await app.waitUntilExit();
+    // A farewell of its own (uninstall, a stopped setup) replaces this; "" says nothing.
+    farewell ??= closingLine(store.getState().connection);
     return 0;
   } catch (e) {
     return fail(ctx, {
